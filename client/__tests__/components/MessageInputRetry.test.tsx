@@ -126,6 +126,20 @@ describe('MessageInput — 送れなかった音声・写真をもう一度送�
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
+  it('★ 改善ループ 140: 録音している間は音を掴む (読み上げが録音に入らない)。送ったら離す', async () => {
+    const { isAudioHeld } = await import('../../src/utils/audioExclusive');
+    api.uploadVoice.mockResolvedValueOnce({});
+    render(<MessageInput roomId="r1" />);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getAudioTracks: () => [], getTracks: () => [] }) },
+      configurable: true,
+    });
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '音声で送る' })[0]); });
+    expect(isAudioHeld()).toBe(true);
+    await act(async () => { fireEvent.click(await screen.findByTestId('voice-send-stub')); });
+    await waitFor(() => expect(isAudioHeld()).toBe(false));
+  });
+
   it('★★ 写真の送信に失敗しても同じ: 選んだ写真が残り、「もう一度送る」で同じ写真を送る', async () => {
     api.uploadMedia.mockRejectedValueOnce(new Error('切れました')).mockResolvedValueOnce({});
     const { container } = render(<MessageInput roomId="r1" />);

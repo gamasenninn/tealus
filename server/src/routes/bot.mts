@@ -1007,7 +1007,8 @@ router.get('/messages/:id/edit-history', scopeByMessage, requireUuidId, async (r
       created_at: msg.created_at,
       created_at_local: formatLocalTime(msg.created_at),
       // ★ 改善ループ 139: 音声・動画は本文が空。道具の説明 (1 件の全文は current_content) に合わせ、最新の文字起こしを入れる
-      current_content: msg.content || (() => { const v = transResult.rows[transResult.rows.length - 1]; return v ? (v.formatted_text ?? v.raw_text) : null; })(),
+      //   やり直し中・失敗の新しい版は本文が空なので、本文のある最後の版を使う (改善ループ 140)
+      current_content: msg.content || [...transResult.rows].reverse().map((v) => v.formatted_text || v.raw_text).find(Boolean) || null,
       text_edit_history: editsResult.rows,
       voice_transcription_versions: transResult.rows,
     });
@@ -1291,7 +1292,7 @@ router.post('/mark-read', async (req, res) => {
        JOIN room_members rm ON rm.room_id = m.room_id AND rm.user_id = $2
        WHERE m.id = ANY($1::uuid[])
        ORDER BY m.created_at DESC`,
-      [message_ids.filter(isUuid), userId]
+      [[...new Set(message_ids.filter(isUuid))], userId]
     );
 
     // 部屋ごとに、いちばん新しい 1 件まで既読位置を進める (以前は全体で 1 件 = 1 部屋だけ進んだ)
@@ -1303,7 +1304,7 @@ router.post('/mark-read', async (req, res) => {
     }
 
     logger.info(`Bot mark-read: ${found.rows.length}/${message_ids.length} messages, ${seen.size} rooms`);
-    res.json({ success: true, count: found.rows.length, ignored: message_ids.length - found.rows.length, rooms: seen.size });
+    res.json({ success: true, count: found.rows.length, ignored: new Set(message_ids).size - found.rows.length, rooms: seen.size });
   } catch (err) {
     logger.error('Bot mark-read error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });

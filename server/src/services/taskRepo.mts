@@ -83,7 +83,8 @@ export async function listTasks(ownerId: string, opts: { status?: string; roomId
 }
 
 /** タスクは ID (UUID) でも、画面の番号 (会社全体の通し番号) でも指せる。AI が利用者の「12 番」をそのまま渡しても通る (改善ループ 139) */
-const isTaskNumber = (id: string) => /^[1-9][0-9]{0,9}$/.test(id);
+// 9 桁まで (列は INTEGER。10 桁を通すと 2147483648 以上で DB の範囲エラー = 500 になった。改善ループ 140)
+const isTaskNumber = (id: string) => /^[1-9][0-9]{0,8}$/.test(id);
 
 export async function getTask(id: string, ownerId: string): Promise<TaskRow | null> {
   if (!isUuid(id) && !isTaskNumber(id)) return null;

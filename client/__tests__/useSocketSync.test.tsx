@@ -45,7 +45,7 @@ vi.mock('../src/services/attention', () => {
 const setUsing = (v: boolean) => { att.using = v; for (const cb of [...att.cbs]) cb(document.visibilityState === 'visible' && v); };
 vi.mock('../src/services/api', () => ({ api: { markRead: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock('../src/services/browserTts', () => ({ speakAuto: vi.fn() }));
-vi.mock('../src/services/ttsAudioPlayer', () => ({ playTtsSrc: vi.fn() }));
+vi.mock('../src/services/ttsAudioPlayer', () => ({ playTtsSrc: vi.fn(), ttsGeneration: () => 0 }));
 
 // 記録型の fake socket
 type Handler = (data?: unknown) => void;

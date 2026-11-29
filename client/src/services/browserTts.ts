@@ -7,6 +7,7 @@
  */
 
 import { TTS_VOLUME_BOOST } from '../constants/ui';
+import { notifyAudioStarted, subscribeAudioStarted } from '../utils/audioExclusive';
 import { useTtsStore } from '../stores/ttsStore';
 
 let currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -33,9 +34,15 @@ if (typeof window !== 'undefined' && window.speechSynthesis) {
   cachedJaVoice = pickJaVoice();
 }
 
+// ★ 改善ループ 140: ブラウザ読み上げも「同時に 1 つだけ」の合図に入る (音声メッセージ・会話モードと重なっていた)
+const SELF_ID = 'tts-browser';
+let unsubscribeOther: (() => void) | null = null;
+
 function speakInternal(text: string): void {
   if (!text || typeof window === 'undefined' || !window.speechSynthesis) return;
   cancel();
+  notifyAudioStarted(SELF_ID);
+  if (!unsubscribeOther) unsubscribeOther = subscribeAudioStarted(SELF_ID, () => cancel());
   const u = new SpeechSynthesisUtterance(text);
   const voice = cachedJaVoice || pickJaVoice();
   if (voice) u.voice = voice;

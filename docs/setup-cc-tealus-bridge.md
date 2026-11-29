@@ -290,10 +290,10 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 | `delete_room` | グループルーム削除 (creator + solo member のみ) |
 | `list_rooms` | 参加中ルーム一覧 |
 | `join_room` | ルームに参加 |
-| `mark_read` | 既読化 (部屋ごとに、渡した中でいちばん新しい投稿まで進める。`count` は実際に効いた件数) |
+| `mark_read` | 既読化 (本体 11-29 以降: 部屋ごとに、渡した中でいちばん新しい投稿まで進める。`count` は実際に効いた件数) |
 | `list_tasks` | 頼んだ人のタスク一覧 (docs/16)。区分に保留 (`held`) もある |
 | `add_task` | タスクを足す (部屋・元の投稿・期限。保留には入れられない) |
-| `update_task` | タスクを直す。`task_id` は ID でも画面の番号 (12 など) でもよい。部屋を外すときは `room_id: ""` (済み・保留の出し入れは人だけ) |
+| `update_task` | タスクを直す (済み・保留の出し入れは人だけ)。★ 本体 11-29 以降は `task_id` に画面の番号 (12 など) も、部屋を外す `room_id: ""` も通るが、v0.20.0 の道具の説明にはまだ書いていない (AI は自分からは使わない) |
 
 詳細は [tealus-mcp README](https://github.com/gamasenninn/tealus-mcp#readme) 参照。
 

@@ -26,6 +26,7 @@ import './MessageInput.css';
 import { unlockAudio } from '../../services/audioContext';
 import { replyBarText } from '../../utils/replyQuote';
 import { notifyFailure } from '../../stores/confirmStore';
+import { holdAudio, releaseAudio } from '../../utils/audioExclusive';
 import { arrivedAfter, lastMessageId } from '../../services/failedSend';
 
 /**
@@ -448,6 +449,15 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
     });
     uploadFiles(named);
   };
+
+  // ★ 改善ループ 140: 録音している間は音を掴む。鳴っているもの (読み上げ・音声メッセージ) は止まり、自動の読み上げは始まらない。
+  //   掴まないと AI の返事の読み上げが録音に入り、トランシーバーではそのまま相手全員に流れた
+  useEffect(() => {
+    if (!recorderStream) return;
+    const id = `rec:${roomId}`;
+    holdAudio(id);
+    return () => releaseAudio(id);
+  }, [recorderStream, roomId]);
 
   const handleMicClick = async () => {
     unlockAudio();   // ★ #562 タップの中で (await より前に) 音量ゲージの AudioContext を動かし始める (iPhone)

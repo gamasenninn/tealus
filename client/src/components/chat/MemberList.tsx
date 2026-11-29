@@ -8,6 +8,7 @@ import { Pencil } from 'lucide-react';
 import RoomSettings from './RoomSettings';
 import { canInviteToRoom, canDeleteRoom } from '../../utils/permissions';
 import type { RoomMember, User } from '../../types';
+import { isEmbeddedInSameApp } from '../../utils/embedded';
 import './MemberList.css';
 
 // server の room members 応答は user_id を持ち、role は room 内 role ('admin' | 'member')。
@@ -101,7 +102,8 @@ function MemberList({ roomId, onClose }: MemberListProps) {
     if (!ok) return;
     try {
       await api.leaveRoom(roomId);
-      navigate('/talk');
+      // ★ 改善ループ 140: マルチトークのパネルでは移らない (一覧の無い「左から選んで」だけの画面で行き止まりになった)。外側がパネルを閉じる
+      if (!isEmbeddedInSameApp()) navigate('/talk');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -124,7 +126,7 @@ function MemberList({ roomId, onClose }: MemberListProps) {
     try {
       await api.deleteRoom(roomId);
       await useRoomStore.getState().fetchRooms();
-      navigate('/talk');
+      if (!isEmbeddedInSameApp()) navigate('/talk');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }

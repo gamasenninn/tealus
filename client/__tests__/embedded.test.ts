@@ -1,7 +1,7 @@
 /**
  * #509 親が同じ Tealus のパネルの中かを見分ける
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { isEmbeddedInSameApp } from '../src/utils/embedded';
 
 describe('isEmbeddedInSameApp (#509)', () => {
@@ -31,14 +31,38 @@ describe('isEmbeddedInSameApp (#509)', () => {
 });
 
 
-describe('openLinksInNewTab (改善ループ 139)', () => {
-  it('★ パネルの中では target の無いリンクを新しいタブで開く (base target=_blank を 1 つだけ)', async () => {
+describe('パネルの中のリンク (改善ループ 139・140)', () => {
+  const link = (href: string, attrs: Record<string, string> = {}) => {
+    const a = document.createElement('a');
+    a.setAttribute('href', href);
+    for (const [k, v] of Object.entries(attrs)) a.setAttribute(k, v);
+    document.body.appendChild(a);
+    return a;
+  };
+
+  it('★ http(s) のページへ移るリンクは新しいタブへ', async () => {
+    const { shouldOpenInNewTab } = await import('../src/utils/embedded');
+    expect(shouldOpenInNewTab(link('https://example.com/x'))).toBe(true);
+    expect(shouldOpenInNewTab(link('/rooms/r1?msg=m1'))).toBe(true);
+  });
+
+  it('★ ページ内の「#」(脚注・目次)・mailto:・target 付き・download はそのまま', async () => {
+    const { shouldOpenInNewTab } = await import('../src/utils/embedded');
+    expect(shouldOpenInNewTab(link('#fn-1'))).toBe(false);
+    expect(shouldOpenInNewTab(link('mailto:a@example.com'))).toBe(false);
+    expect(shouldOpenInNewTab(link('https://example.com', { target: '_self' }))).toBe(false);
+    expect(shouldOpenInNewTab(link('/media/x.pdf', { download: '' }))).toBe(false);
+  });
+
+  it('押したら新しいタブで開き、パネルは移らない', async () => {
     const { openLinksInNewTab } = await import('../src/utils/embedded');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     openLinksInNewTab(document);
-    openLinksInNewTab(document);
-    const bases = document.querySelectorAll('base[data-panel-links]');
-    expect(bases).toHaveLength(1);
-    expect((bases[0] as HTMLBaseElement).target).toBe('_blank');
-    bases[0].remove();
+    const a = link('https://example.com/y');
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledWith('https://example.com/y', '_blank', 'noopener');
+    open.mockRestore();
   });
 });

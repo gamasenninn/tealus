@@ -37,7 +37,12 @@ let playCounter = 0;
 /**
  * 現在再生中の TTS を停止する (UI の stop button から呼ばれる)
  */
+/** 止めるボタンで進む番号。読み上げを取りに行く側は行く前に覚え、戻ったとき違っていたら鳴らさない (改善ループ 140) */
+let generation = 0;
+export function ttsGeneration(): number { return generation; }
+
 export function stopCurrentTts(): void {
+  generation += 1;
   if (unsubscribeOther) { unsubscribeOther(); unsubscribeOther = null; }
   if (currentAudio) {
     try {

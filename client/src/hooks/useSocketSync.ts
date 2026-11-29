@@ -6,7 +6,7 @@ import { getSocket, joinRoom, leaveRoom, isSocketDisconnectedAfterConnect } from
 import { api } from '../services/api';
 import { isAttending, onAttentionChange } from '../services/attention';
 import { speakAuto } from '../services/browserTts';
-import { playTtsSrc } from '../services/ttsAudioPlayer';
+import { playTtsSrc, ttsGeneration } from '../services/ttsAudioPlayer';
 import { isAudioHeld } from '../utils/audioExclusive';
 import { withMe } from '../utils/reactionMe';
 import type { Message, MessageTag, Reaction, LinkPreview, Transcription } from '../types';
@@ -280,6 +280,7 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
       if (localStorage.getItem('ttsReadAloud') !== 'on') return;
       // ★ 会話モードが掴んでいる間は始めない (#413)。**取りに行きもしない** (無駄な取得をしない)
       if (isAudioHeld()) return;
+      const gen = ttsGeneration();   // ★ 改善ループ 140: 取りに行っている間に「止める」・会話モード・録音・通話が始まったら鳴らさない
 
       try {
         const token = localStorage.getItem('token');
@@ -291,6 +292,7 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
           return;
         }
         const blob = await res.blob();
+        if (gen !== ttsGeneration() || isAudioHeld()) return;
         const blobUrl = URL.createObjectURL(blob);
         // Web Audio API 経由で再生 (TTS_VOLUME_BOOST > 1.0 の boost を効かせる)
         playTtsSrc(blobUrl, {

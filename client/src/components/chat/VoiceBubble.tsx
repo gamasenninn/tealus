@@ -53,7 +53,8 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     const playHandler = (e: Event) => {
       if ((e as CustomEvent<{ messageId: string }>).detail.messageId === message.id) {
         const audio = audioRef.current;
-        if (audio) { audio.play()?.catch(() => setIsPlaying(false)); setIsPlaying(true); }
+        // ★ 改善ループ 140: 連続再生の 2 本目以降も「始めた」を知らせる (知らせないと読み上げ・添付音声と重なった)
+        if (audio) { window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } })); audio.play()?.catch(() => setIsPlaying(false)); setIsPlaying(true); }
       }
     };
     window.addEventListener('voice:edit', editHandler);

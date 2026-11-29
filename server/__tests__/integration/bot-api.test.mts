@@ -1595,9 +1595,15 @@ describe('Bot API', () => {
       expect(res.body.current_content).toBe('user corrected');
     });
 
+    it('★ 改善ループ 140: 文字起こしのやり直し中 (本文の無い新しい版) でも、本文のある最後の版を返す', async () => {
+      await getTestPool().query(`INSERT INTO voice_transcriptions (message_id, version, status) VALUES ($1, 3, 'pending')`, [voiceMsgId]);
+      const res = await request(app).get(`/api/bot/messages/${voiceMsgId}/edit-history`).set('Authorization', `Bearer ${bot.token}`);
+      expect(res.body.current_content).toBe('user corrected');
+    });
+
     it('★ 改善ループ 139: mark-read の count は実際に効いた件数 (入っていない部屋・ID の形でないものは数えない)', async () => {
       const ok = await request(app).post('/api/bot/mark-read').set('Authorization', `Bearer ${bot.token}`)
-        .send({ message_ids: [textMsgId, 'not-a-uuid', '00000000-0000-0000-0000-000000000000'] });
+        .send({ message_ids: [textMsgId, textMsgId, 'not-a-uuid', '00000000-0000-0000-0000-000000000000'] });   // 重ねても水増ししない
       expect(ok.status).toBe(200);
       expect(ok.body.count).toBe(1);
       expect(ok.body.ignored).toBe(2);
