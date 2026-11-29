@@ -176,11 +176,12 @@ export function useMessageScroll(roomId: string): UseMessageScrollResult {
   }, [roomId, hasMore]);
 
   const markVisibleAsRead = useCallback(() => {
-    const unreadIds = messages
-      .filter((m) => m.sender_id !== user!.id)
-      .map((m) => m.id);
-    if (unreadIds.length > 0) {
-      api.markRead(roomId, unreadIds).then(() => {
+    // ★ 改善ループ 142 (承認 6): 送るのは一番新しい他の人の投稿 1 件だけ (messages は古い順)。
+    //   既読は部屋ごとの位置 1 つなので、それで足りる。以前は読み込んだ全部を送り、本体が全部を数えて
+    //   新着のたびに部屋じゅうへ配っていた (配る範囲は本体が既読の位置から決める)
+    const newest = messages.findLast((m) => m.sender_id !== user!.id);
+    if (newest) {
+      api.markRead(roomId, [newest.id]).then(() => {
         // mark-read 後に room list を再 fetch → App Badge を即更新 (badge spike、5/12)
         // ★ つながっていれば取り直さない (改善ループ 37)。本体の unread:changed がこのタブにも届き、そちらで取り直す
         //   (タブどうしでも分け合う)。ここでも取ると、既読 1 回でこのタブが 2 本取っていた

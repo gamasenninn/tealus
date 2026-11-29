@@ -120,6 +120,12 @@ describe('#483 部屋の外を指す口', () => {
       await until(() => !!io.sockets.adapter.rooms.get(r1)?.has(watcher.id!));
       const got: Array<Record<string, unknown>> = [];
       watcher.on('message:read', (p: { read_counts: Record<string, unknown> }) => { got.push(p.read_counts); });
+      // ★ 改善ループ 142: 配るのは既読の位置が動いた範囲だけになった。上の REST の試験で a の位置は m1new まで進んでいて、
+      //   そのままでは動かず何も配られない。位置を m1old に戻し、m1new だけが範囲に入るようにする (m3 は別の部屋なので入らない)
+      await getTestPool().query(
+        `UPDATE room_read_cursors SET last_read_message_id = $3,
+           last_read_at = (SELECT created_at + interval '1 millisecond' FROM messages WHERE id = $3)
+         WHERE room_id = $1 AND user_id = $2`, [r1, a.id, m1old]);
       sender.emit('message:read', { room_id: r1, message_ids: [m1new, m3, 'x'] });
       await until(() => got.length > 0);
       await new Promise((r) => setTimeout(r, 200));   // 2 通目が来ないことも見る

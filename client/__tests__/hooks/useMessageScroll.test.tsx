@@ -89,11 +89,43 @@ describe('useMessageScroll — 画面が見えているときだけ、まとめ�
     expect(fetchRooms).toHaveBeenCalled();
   });
 
-  it('見えている間は、投稿が増えたら今までどおりまとめて既読にする', () => {
+  // ★ 改善ループ 142 (承認 6): 送るのは一番新しい他の人の投稿 1 件だけ。既読は部屋ごとの位置 1 つなので、それで足りる。
+  //   読み込んだ全部を送ると、本体が全部を数えて部屋じゅうへ配っていた (配る範囲は本体が位置から決める)
+  it('見えている間は、投稿が増えたら既読にする (送るのは一番新しい 1 件だけ)', () => {
     const { rerender } = openRoom();
     messages = [...messages, { id: 'm1', sender_id: 'other' }];
     rerender();
-    expect(api.markRead).toHaveBeenCalledWith('room1', ['m0', 'm1']);
+    expect(api.markRead).toHaveBeenCalledWith('room1', ['m1']);
+  });
+
+  it('★ 一番新しいのが自分の投稿なら、その前の他の人の投稿を送る', () => {
+    const { rerender } = openRoom();
+    messages = [...messages, { id: 'm1', sender_id: 'other' }, { id: 'mine', sender_id: 'u1' }];
+    rerender();
+    expect(api.markRead).toHaveBeenCalledWith('room1', ['m1']);
+  });
+
+  it('★ 自分の投稿しか無ければ送らない', () => {
+    messages = [{ id: 'mine0', sender_id: 'u1' }];
+    const { rerender } = openRoom();
+    messages = [...messages, { id: 'mine1', sender_id: 'u1' }];
+    rerender();
+    expect(api.markRead).not.toHaveBeenCalled();
+  });
+
+  it('★ 上へ古い便を読み足しても、古い ID は送らない', () => {
+    messages = [{ id: 'm5', sender_id: 'other' }];
+    const { rerender } = openRoom();
+    // 古い便が前に入る (loadMore)。そのあと新着が来ても、送るのは一番新しい 1 件だけ
+    messages = [{ id: 'm1', sender_id: 'other' }, { id: 'm2', sender_id: 'other' }, ...messages];
+    rerender();
+    messages = [...messages, { id: 'm6', sender_id: 'other' }];
+    rerender();
+    for (const call of vi.mocked(api.markRead).mock.calls) {
+      expect(call[1]).not.toContain('m1');
+      expect(call[1]).not.toContain('m2');
+    }
+    expect(api.markRead).toHaveBeenLastCalledWith('room1', ['m6']);
   });
 
   // ★ #474 の残り: 裏のタブが自分で読み込み直したとき (新しい版への更新など) も、開いた部屋をまとめて既読にしていた。
@@ -191,7 +223,7 @@ describe('useMessageScroll — 画面に出ていても、人が使っていな�
     act(() => { vi.runAllTimers(); });
     expect(api.markRead).not.toHaveBeenCalled();
     act(() => setUsing(true));
-    expect(api.markRead).toHaveBeenCalledWith('room1', ['m0', 'm1']);
+    expect(api.markRead).toHaveBeenCalledWith('room1', ['m1']);   // ★ 改善ループ 142: 一番新しい 1 件だけ
   });
 });
 

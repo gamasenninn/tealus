@@ -9,7 +9,7 @@ import { isGuest } from '../utils/permissions.mts';
 import { badIdMessage } from '../utils/uuid.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { announceUnreadChanged } from '../services/unreadChanged.mts';
-import { countReads, advanceReadCursor } from '../services/readCounts.mts';
+import { countReads, advanceReadCursor, advanceReadCursorAndListChanged } from '../services/readCounts.mts';
 import { getIo } from '../io-registry.mts';
 
 export const router = express.Router({ mergeParams: true });
@@ -42,6 +42,7 @@ async function requireMemberOrAnnouncementReader(req: Request, res: Response, ne
  * POST /api/rooms/:id/read
  * Mark messages as read (cursor-based).
  * Accepts message_ids array — advances cursor to the latest among them.
+ * ★ 改善ループ 142: 部屋に配る「既読 N」は、位置が動いた範囲 (前の位置 < 時刻 <= 新しい位置、自分以外、新しい 50 件まで)
  */
 router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Response) => {
   const roomId = req.params.id;
@@ -64,10 +65,15 @@ router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Re
     );
 
     if (latestMsg.rows.length > 0) {
-      await advanceReadCursor(pool, String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at);   // ★ 改善ループ 69
       // ★ 部屋を開いている人の「既読 N」へ (socket の message:read と同じ。ホームで読んだお知らせが投稿者の画面で動かなかった)
-      const counts = await countReads(String(roomId), message_ids);
-      getIo().to(String(roomId)).emit('message:read', { room_id: String(roomId), read_counts: counts });
+      // ★ 改善ループ 142 (承認 6): 配るのは既読の位置が動いた範囲の投稿だけ (送られた ID を全部ではない)。
+      //   動かなければ配らない。画面は一番新しい 1 件だけを送ってくる
+      const changed = await advanceReadCursorAndListChanged(
+        String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, Boolean(res.locals.publishedOnly));
+      if (changed.length > 0) {
+        const counts = await countReads(String(roomId), changed);
+        getIo().to(String(roomId)).emit('message:read', { room_id: String(roomId), read_counts: counts });
+      }
     }
 
     announceUnreadChanged(userId, String(roomId));   // ★ #532

@@ -46,3 +46,34 @@ export async function advanceReadCursor(db: Queryable, roomId: string, userId: s
     [roomId, userId, messageId, createdAt],
   );
 }
+
+/**
+ * 既読の位置を進め、位置が動いて「既読 N」が変わった投稿の ID を返す (改善ループ 142、承認 6)。
+ * ★ 既読は人ごと・部屋ごとの位置 1 つなので、位置が 古い → 新しい に動いたとき数が変わるのは
+ *   古い < 時刻 <= 新しい にある自分以外の投稿だけ。以前は画面が読み込んだ全部の ID を数えて配り、
+ *   新着が 1 件来るたびに数の変わらない投稿まで部屋じゅうへ流していた
+ * ★ 位置が動かなければ空 (配らない)。前の位置が無ければ下限なし。新しい 50 件まで (「すべて既読」と同じ)
+ * ★ publishedOnly (お知らせをメンバーでない人が読んだ) なら公開された投稿だけ
+ * ★ 位置は文字のまま受け渡す (JS の Date にするとマイクロ秒が落ち、境目の便が外れる)
+ */
+export async function advanceReadCursorAndListChanged(
+  roomId: string, userId: string, messageId: string, createdAt: string | Date, publishedOnly = false,
+): Promise<string[]> {
+  const before = await pool.query<{ at: string }>(
+    'SELECT last_read_at::text AS at FROM room_read_cursors WHERE room_id = $1 AND user_id = $2',
+    [roomId, userId],
+  );
+  const old = before.rows[0]?.at ?? null;
+  await advanceReadCursor(pool, roomId, userId, messageId, createdAt);
+  const changed = await pool.query<{ id: string }>(
+    `SELECT m.id FROM messages m
+       JOIN room_read_cursors rrc ON rrc.room_id = m.room_id AND rrc.user_id = $2
+      WHERE m.room_id = $1 AND m.sender_id != $2 AND m.is_deleted = false
+        AND m.created_at <= rrc.last_read_at
+        AND ($3::timestamptz IS NULL OR m.created_at > $3::timestamptz)
+        AND ($4::boolean = false OR m.is_published = true)
+      ORDER BY m.created_at DESC LIMIT 50`,
+    [roomId, userId, old, publishedOnly],
+  );
+  return changed.rows.map((r) => r.id);
+}
