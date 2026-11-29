@@ -84,7 +84,7 @@ Claude Code の MCP 設定ファイル (`~/.claude.json` または同等の場�
   "mcpServers": {
     "tealus": {
       "command": "npx",
-      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.20.0"],
+      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.21.0"],
       "env": {
         "TEALUS_API_URL": "http://localhost:3000",
         "TEALUS_USER_ID": "AI_AGENT",
@@ -220,7 +220,7 @@ node -e "require('dotenv').config(); console.log(require('jsonwebtoken').sign({u
         "tealus": {
           "type": "stdio",
           "command": "npx",
-          "args": ["-y", "github:gamasenninn/tealus-mcp#v0.20.0"],
+          "args": ["-y", "github:gamasenninn/tealus-mcp#v0.21.0"],
           "env": { "TEALUS_API_URL": "...", "TEALUS_USER_ID": "...", "TEALUS_PASSWORD": "..." }
         },
         "tealus-http": {
@@ -267,7 +267,7 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 
 ## 提供される MCP tool (22 個 + 設定したときだけ出る send_file)
 
-[tealus-mcp v0.20.0 時点](https://github.com/gamasenninn/tealus-mcp)。★ タスクの道具 3 つは v0.19.0 から。班の `.mcp.json` が古い版に固定されていると出ない (改善ループ 139 で 19 個の班を見つけた)。**ツール数は版で変わる**ので、`/mcp` の表示と食い違うときは自分の tealus-mcp の版を確認すること:
+[tealus-mcp v0.21.0 時点](https://github.com/gamasenninn/tealus-mcp)。★ タスクの道具 3 つは v0.19.0 から。班の `.mcp.json` が古い版に固定されていると出ない (改善ループ 139 で 19 個の班を見つけた)。**ツール数は版で変わる**ので、`/mcp` の表示と食い違うときは自分の tealus-mcp の版を確認すること:
 
 | Tool | 用途 |
 |---|---|
@@ -293,7 +293,7 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 | `mark_read` | 既読化 (本体 11-29 以降: 部屋ごとに、渡した中でいちばん新しい投稿まで進める。`count` は実際に効いた件数) |
 | `list_tasks` | 頼んだ人のタスク一覧 (docs/16)。区分に保留 (`held`) もある |
 | `add_task` | タスクを足す (部屋・元の投稿・期限。保留には入れられない) |
-| `update_task` | タスクを直す (済み・保留の出し入れは人だけ)。★ 本体 11-29 以降は `task_id` に画面の番号 (12 など) も、部屋を外す `room_id: ""` も通るが、v0.20.0 の道具の説明にはまだ書いていない (AI は自分からは使わない) |
+| `update_task` | タスクを直す (済み・保留の出し入れは人だけ)。`task_id` は ID でも画面の番号 (12 など) でもよい。部屋を外すときは `room_id: ""` (本体 11-29 以降・v0.21.0 の説明に書いてある) |
 
 詳細は [tealus-mcp README](https://github.com/gamasenninn/tealus-mcp#readme) 参照。
 
