@@ -30,10 +30,11 @@ Tealus は **LINE ライクな直感 UI のオープンソース社内メッセ�
 ```bash
 git clone https://github.com/gamasenninn/tealus.git
 cd tealus
-docker-compose up -d
+docker compose up -d
 cd server && cp .env.example .env && npm install && npm run migrate && npm run dev   # ★ migrate を忘れると空の DB で上がり、登録が 500
 # 別ターミナル
 cd client && npm install && npm run dev
+# ★ Windows の PowerShell 5.1 は && が使えません。&& の所で行を分けて 1 つずつ打ってください
 # 管理画面 (/system) を使うなら 1 回だけ (postinstall で dashboard/dist を作る)
 cd dashboard && npm install
 ```
@@ -151,7 +152,7 @@ cd tealus
 ### 2. Docker 起動（PostgreSQL）
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 これにより以下が起動します:
@@ -442,7 +443,7 @@ README 冒頭のスクリーンショットと同じ画面がそのまま再現�
 ```bash
 cd server
 
-# テスト用DB起動済みであること（docker-compose up -d）
+# テスト用DB起動済みであること（docker compose up -d）
 npm test           # 全テスト実行
 npm run test:watch # ウォッチモード
 ```

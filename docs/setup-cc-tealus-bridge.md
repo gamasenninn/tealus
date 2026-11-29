@@ -640,6 +640,8 @@ http mode の接続コマンドは、受け取った便を `~/.claude/.cc-stream
    - ★ Git Bash から `herdr agent prompt <班> "/exit"` を打つと、`/exit` がパスと見なされて `C:/Program Files/Git/exit` に化ける。`MSYS_NO_PATHCONV=1` を付ける
 4. **配達役に登録** — `~/.tealus/courier/bridges.json` に `{ "project", "adapter": "herdr", "agent", "enabled": true, "dry_run": false }`。
    まず `dry_run` を省いて (= 空回し) 様子を見てもよい。配達役を起こし直すと読み込む (★ 止めるのは配達役の番号だけ。`lock-*.json` に pid がある)
+   - ★ **最初の起動**: `cd courier && npm install && npm start`。Windows ならログオン時の自動起動 `courier/scripts/start.ps1` が同じことをする (Linux・Mac は systemd / launchd などで `npm start` を起こす)
+   - 読む環境変数 (どれも任意。`.env` は読まないので起動する側で渡す): `COURIER_DIR` (既定 `~/.tealus/courier`) / `CC_QUEUE_DIR` (既定 `~/.tealus/cc-queue`、本体の `CC_QUEUE_DIR` と同じ場所にする) / `COURIER_DRY_RUN=1` (全部空回し) / `HERDR_BIN` (既定 `herdr`)
 5. **起動時に戻す** — `~/.tealus/herdr-agents.json` に `{ "agent", "label", "cwd", "resume" }`。ログオン時の自動起動 (`courier/scripts/start.ps1`) が、
    居ない Claude を同じ会話の続きで起こし直す (herdr はサーバを起こし直すと workspace は戻すが Claude は戻さない)
 6. **試しの便** — 班の部屋で `@cc-<班>` を 1 通。`~/.tealus/courier/events-YYYYMMDD.jsonl` に `delivered`、部屋に班の返事が来れば終わり。

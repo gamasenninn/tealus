@@ -26,7 +26,7 @@ Tealus はサーバをビルドレス実行（Node の型ストリッピング�
 git describe --tags        # 例: v0.5.0
 
 # DB のバックアップ（任意だが本番では推奨。docker-compose で PostgreSQL を動かしている場合）
-docker-compose exec -T postgres pg_dump -U tealus tealus > backup-$(date +%Y%m%d).sql
+docker compose exec -T postgres pg_dump -U tealus tealus > backup-$(date +%Y%m%d).sql
 ```
 
 > ★ **Windows の PowerShell 5.1 では上の `>` を使わないでください**。`>` が文字コードを変えて、ダンプが壊れます ([#566](https://github.com/gamasenninn/tealus/issues/566))。
@@ -37,7 +37,7 @@ docker-compose exec -T postgres pg_dump -U tealus tealus > backup-$(date +%Y%m%d
 > docker cp tealus_postgres:/tmp/backup.dump .\backup.dump
 > ```
 
-> ★ **コンテナ名は構成で違います**。ここの例は開発用の `docker-compose.yml` (`tealus_postgres`)。本番用の `docker-compose.full.yml` で動かしているなら **`tealus_postgres_prod`** に読み替え、`docker-compose exec` には `-f docker-compose.full.yml` を付けます。迷ったら `docker ps` で名前を確かめてください。
+> ★ **コンテナ名は構成で違います**。ここの例は開発用の `docker-compose.yml` (`tealus_postgres`)。本番用の `docker-compose.full.yml` で動かしているなら **`tealus_postgres_prod`** に読み替え、`docker compose exec` には `-f docker-compose.full.yml` を付けます。迷ったら `docker ps` で名前を確かめてください。
 
 ### 1. コードを取得
 

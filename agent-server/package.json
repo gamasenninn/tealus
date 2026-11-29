@@ -9,7 +9,7 @@
   "main": "src/index.mts",
   "scripts": {
     "start": "node src/index.mts",
-    "dev": "nodemon -e js,mjs,json,mts src/index.mts",
+    "dev": "node --watch src/index.mts",
     "test": "jest --runInBand --forceExit",
     "test:watch": "jest --runInBand --watch",
     "typecheck": "tsc --noEmit",
