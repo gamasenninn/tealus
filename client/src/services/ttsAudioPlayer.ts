@@ -12,7 +12,7 @@
  */
 import { TTS_VOLUME_BOOST } from '../constants/ui';
 import { useTtsStore } from '../stores/ttsStore';
-import { notifyAudioStarted, subscribeAudioStarted } from '../utils/audioExclusive';
+import { notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted, isAudioHeld } from '../utils/audioExclusive';
 import { getSharedAudioContext } from './audioContext';
 
 // ★ #562 AudioContext は画面で 1 つ (iPhone はタップの中で作らないと止まったまま)。TtsButton が押した直後に unlockAudio() する
@@ -129,6 +129,9 @@ export function playTtsSrc(src: string, { onEnded, onError }: PlayTtsOptions = {
       currentAudio = null;
       useTtsStore.getState().setPlaying(false);
       if (unsubscribeOther) { unsubscribeOther(); unsubscribeOther = null; }
+      // ★ 改善ループ 142: 読み終わったら画面を点けたままにする指定を離す (始めたときに合図で取らせている)。
+      //   会話モード・通話が掴んでいる間は、その人たちの点灯なので離さない
+      if (!isAudioHeld()) notifyAudioStopped();
     }
     release(onEnded);
   };

@@ -144,7 +144,9 @@ describe('タスク一覧 (docs/16)', () => {
       expect(b.status).toBe(200);
       expect(b.body.task.note).toBe('AI から');
       expect((await as(other).patch(`/api/tasks/${t.number}`, { title: 'x' })).status).toBe(404);
+      expect((await as(other).del(`/api/tasks/${t.number}`)).status).toBe(404);   // 他人の番号では消せない
       expect((await as(me).del(`/api/tasks/${t.number}`)).status).toBe(200);
+      expect((await as(me).get('/api/tasks')).body.tasks.some((x: { id: string }) => x.id === t.id)).toBe(false);
       expect((await as(me).patch('/api/tasks/2147483648', { title: 'x' })).status).toBe(404);   // INTEGER の外は 404 (500 でなく)
     });
 

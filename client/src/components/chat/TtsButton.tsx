@@ -69,10 +69,12 @@ function TtsButton({ text, roomId }: TtsButtonProps) {
 
     busyRef.current = true;
     const gen = ttsGeneration();
+    const heldAtPress = isAudioHeld();
     try {
       const blob = await api.synthesizeTts(text, roomId);
-      // ★ 改善ループ 141: 合成を待つ間に止められた・録音や通話が始まったら鳴らさない (押した時点では掴まれていなかったもの)
-      if (gen !== ttsGeneration() || isAudioHeld()) return;
+      // ★ 改善ループ 141: 合成を待つ間に止められた・録音や通話が「押したあとに」始まったら鳴らさない。
+      //   ★ 142: 押した時点で掴まれていた (通話中・会話モード中に自分で押した) なら、手で押したものなので今までどおり鳴らす
+      if (gen !== ttsGeneration() || (!heldAtPress && isAudioHeld())) return;
       const url = URL.createObjectURL(blob);
       // Web Audio API 経由で再生 (TTS_VOLUME_BOOST > 1.0 の boost が効く)
       const audio = playTtsSrc(url, {

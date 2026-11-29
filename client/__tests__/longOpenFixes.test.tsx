@@ -29,12 +29,24 @@ describe('開きっぱなしの画面の通話 (改善ループ 141)', () => {
     expect(result.current.getCallUrl()).toContain('token=fresh-token');   // 通話中は変えない (窓を開き直さない)
   });
 
-  it('★ 通話の窓を開けなかったら、知らせて通話を終える', () => {
+  it('★ 改善ループ 142: 通話の窓を開けなかったら知らせる。通話は終えず (相手まで切らない)、音も掴まない', async () => {
+    const { isAudioHeld } = await import('../src/utils/audioExclusive');
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const onEnd = vi.fn();
     render(<CallWindow callUrl="/rtc/?room=r1" onEnd={onEnd} />);
-    expect(onEnd).toHaveBeenCalled();
+    expect(onEnd).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalled();
+    expect(isAudioHeld()).toBe(false);
+    open.mockRestore();
+  });
+
+  it('★ 通話の窓が開けたら音を掴み、閉じたら離す', async () => {
+    const { isAudioHeld } = await import('../src/utils/audioExclusive');
+    const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false, close: vi.fn() } as unknown as Window);
+    const { unmount } = render(<CallWindow callUrl="/rtc/?room=r1" onEnd={vi.fn()} />);
+    expect(isAudioHeld()).toBe(true);
+    unmount();
+    expect(isAudioHeld()).toBe(false);
     open.mockRestore();
   });
 });

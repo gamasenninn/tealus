@@ -32,7 +32,6 @@ function PlacedPushOnboarding(props: Omit<React.ComponentProps<typeof PushOnboar
 import ForcePasswordChange from './components/auth/ForcePasswordChange';
 import TtsStopButton from './components/common/TtsStopButton';
 import DesktopShell from './components/layout/DesktopShell';
-import { holdAudio, releaseAudio } from './utils/audioExclusive';
 import './index.css';
 
 function PrivateRoute({ children }: { children: ReactNode }) {
@@ -71,13 +70,7 @@ function App() {
   //   入るのを防ぐため (2026-08-29)。置くだけで挙動は変わらず、使うのは CSS 側。
   useVisualViewportVars();
 
-  // ★ 改善ループ 140: 通話している間は音を掴む。元の窓の読み上げ・音声メッセージが通話のマイクに入っていた
-  const inCall = !!activeCall;
-  useEffect(() => {
-    if (!inCall) return;
-    holdAudio('call');
-    return () => releaseAudio('call');
-  }, [inCall]);
+  // ★ 改善ループ 140→142: 通話の間は音を掴む。掴むのは通話の窓 (CallWindow) が開けたときだけ
 
   useEffect(() => {
     initialize();
