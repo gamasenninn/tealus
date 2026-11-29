@@ -1,3 +1,4 @@
+import { useLocalToday } from '../../hooks/useLocalToday';
 import './DateSeparator.css';
 
 interface DateSeparatorProps {
@@ -10,6 +11,7 @@ interface DateSeparatorProps {
 }
 
 function DateSeparator({ date, hidden, onClick, sticky }: DateSeparatorProps) {
+  useLocalToday();   // ★ 改善ループ 141: 開きっぱなしで日付が変わったら「今日」「昨日」を描き直す
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr);
     const now = new Date();

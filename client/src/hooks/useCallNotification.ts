@@ -4,6 +4,7 @@ import { useAuthStore } from '../stores/authStore';
 import { useCapabilityStore } from '../stores/capabilityStore';
 import { notify } from '../stores/confirmStore';
 import { isEmbeddedInSameApp } from '../utils/embedded';
+import { api } from '../services/api';
 
 // --- Socket.IO / CustomEvent payload (client が消費するフィールドのみ最小型付け) ---
 
@@ -15,6 +16,9 @@ export interface IncomingCall {
 
 export interface ActiveCall {
   roomId: string;
+  /** 通話を始めたときの鍵 (改善ループ 141。store の鍵は読み込み時のままで、数日開いた画面では期限切れになり通話がつながらなかった。
+   *  通話中に鍵が延びても URL を変えない = 窓を開き直さないよう、始めたときに 1 回だけ取る) */
+  token?: string;
   video?: boolean;
   audio?: boolean;
 }
@@ -107,7 +111,7 @@ export function useCallNotification(): UseCallNotificationResult {
   useEffect(() => {
     const handleCallStart = (e: Event) => {
       const { roomId, video = true, audio = true } = (e as CustomEvent<{ roomId?: string; video?: boolean; audio?: boolean }>).detail;
-      if (roomId) setActiveCall({ roomId, video, audio });
+      if (roomId) setActiveCall({ roomId, video, audio, token: api.token ?? undefined });
     };
     window.addEventListener('call:start', handleCallStart);
     return () => window.removeEventListener('call:start', handleCallStart);
@@ -117,7 +121,7 @@ export function useCallNotification(): UseCallNotificationResult {
     const socket = getSocket();
     if (!socket) return;
     socket.emit('call:start', { roomId });
-    setActiveCall({ roomId });
+    setActiveCall({ roomId, token: api.token ?? undefined });
   }, []);
 
   const acceptCall = useCallback(() => {
@@ -126,7 +130,7 @@ export function useCallNotification(): UseCallNotificationResult {
     //   サーバーは発信者 1 人の通話だと思い込み、見出しは「待機中」のまま・発信者が切ると「終了」になる
     const socket = getSocket();
     if (socket) socket.emit('call:start', { roomId: incomingCall.roomId, join: true });   // ★ #535 入るだけ (無ければ始めない)
-    setActiveCall({ roomId: incomingCall.roomId });
+    setActiveCall({ roomId: incomingCall.roomId, token: api.token ?? undefined });
     setIncomingCall(null);
   }, [incomingCall]);
 
@@ -149,8 +153,9 @@ export function useCallNotification(): UseCallNotificationResult {
   }, [activeCall]);
 
   const getCallUrl = useCallback(() => {
-    if (!activeCall || !token) return null;
-    let url = `/rtc/?room=${activeCall.roomId}&token=${encodeURIComponent(token)}`;
+    const t = activeCall?.token ?? token;
+    if (!activeCall || !t) return null;
+    let url = `/rtc/?room=${activeCall.roomId}&token=${encodeURIComponent(t)}`;
     if (activeCall.video === false) url += '&video=false';
     if (activeCall.audio === false) url += '&audio=false';
     return url;

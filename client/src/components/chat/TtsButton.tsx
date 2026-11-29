@@ -4,7 +4,8 @@ import { api } from '../../services/api';
 import { notify } from '../../stores/confirmStore';
 import * as browserTts from '../../services/browserTts';
 import { getConfig } from '../../services/clientConfig';
-import { playTtsSrc, stopCurrentTts as stopTtsPlayback, isCurrentTts } from '../../services/ttsAudioPlayer';
+import { playTtsSrc, stopCurrentTts as stopTtsPlayback, isCurrentTts, ttsGeneration } from '../../services/ttsAudioPlayer';
+import { isAudioHeld } from '../../utils/audioExclusive';
 import { unlockAudio } from '../../services/audioContext';
 
 // ★ #664 「いま鳴っている音」は ttsAudioPlayer の 1 つだけを見る (以前はここにも写しがあった)。
@@ -67,8 +68,11 @@ function TtsButton({ text, roomId }: TtsButtonProps) {
     }
 
     busyRef.current = true;
+    const gen = ttsGeneration();
     try {
       const blob = await api.synthesizeTts(text, roomId);
+      // ★ 改善ループ 141: 合成を待つ間に止められた・録音や通話が始まったら鳴らさない (押した時点では掴まれていなかったもの)
+      if (gen !== ttsGeneration() || isAudioHeld()) return;
       const url = URL.createObjectURL(blob);
       // Web Audio API 経由で再生 (TTS_VOLUME_BOOST > 1.0 の boost が効く)
       const audio = playTtsSrc(url, {

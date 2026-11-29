@@ -1,3 +1,4 @@
+import { useLocalToday, TASKS_CHANGED } from '../../hooks/useLocalToday';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useMultiTalkStore, roomClickAction } from '../../stores/multiTalkStore';
@@ -18,7 +19,7 @@ import { useEscapeToClose } from '../../hooks/useEscapeToClose';
 import './RoomList.css';
 import { roomPreview } from '../../utils/replyQuote';
 import { roomTabs, filterRoomsByTab, hiddenRoomsInTab, loadRoomTab, saveRoomTab } from '../../utils/roomTabs';
-import { localToday, countOverdue } from '../../utils/taskDue';
+import { countOverdue } from '../../utils/taskDue';
 
 // ★ 6/7 Day 22 PM: room 一覧 tab 切替 (= user voice 13:1X、Option C 同型 class 複製)
 // ★ 2026-11-13: タブの決まりは utils/roomTabs.ts (お客様の部屋のタブ・窓口のいる部屋をほかのタブから外す・選んだタブを覚える)
@@ -50,17 +51,26 @@ function RoomList() {
   // ★ タスク 33: 「タスク」のボタンに期限切れの件数 (docs/16 §5)。一覧を開くたびに 1 回引く。引けなければ出さない
   const [overdueTasks, setOverdueTasks] = useState(0);
   const guest = isGuest(user);
+  // ★ 改善ループ 141: 最初の 1 回しか引かず、PC で一覧を出しっぱなしだと日付が変わっても・タスクを済みにしても数字が古いままだった。
+  //   日付が変わったとき・タスクの画面で直したとき (合図) に引き直す
+  const today = useLocalToday();
+  const [tasksTick, setTasksTick] = useState(0);
+  useEffect(() => {
+    const on = () => setTasksTick((n) => n + 1);
+    window.addEventListener(TASKS_CHANGED, on);
+    return () => window.removeEventListener(TASKS_CHANGED, on);
+  }, []);
   useEffect(() => {
     if (!user?.id || guest) return;
     let alive = true;
     (async () => {
       try {
         const data = await api.listTasks();
-        if (alive) setOverdueTasks(countOverdue(data.tasks || [], localToday()));
+        if (alive) setOverdueTasks(countOverdue(data.tasks || [], today));
       } catch { /* 数字が出ないだけ。一覧の画面は邪魔しない */ }
     })();
     return () => { alive = false; };
-  }, [user?.id, guest]);
+  }, [user?.id, guest, today, tasksTick]);
   const confirm = useConfirm();
   const [showCreate, setShowCreate] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());

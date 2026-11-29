@@ -7,7 +7,7 @@
  */
 
 import { TTS_VOLUME_BOOST } from '../constants/ui';
-import { notifyAudioStarted, subscribeAudioStarted } from '../utils/audioExclusive';
+import { notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted } from '../utils/audioExclusive';
 import { useTtsStore } from '../stores/ttsStore';
 
 let currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -58,6 +58,7 @@ function speakInternal(text: string): void {
     if (currentUtterance === u) {
       currentUtterance = null;
       useTtsStore.getState().setPlaying(false);
+      notifyAudioStopped();   // ★ 改善ループ 141: 読み終わったら画面を点けたままにする指定を離す (始めたときに合図で取られる)
     }
   };
   u.onerror = () => {

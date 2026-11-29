@@ -12,12 +12,13 @@
  *   「元の会話」は元の投稿のある部屋 (source_room_id) へ飛ぶので、部屋を変えてもつなぎは残す (改善ループ 138。最初は外していた)
  *   絞っている部屋のタスクが表示から消えても (済み・保留へ切り替え)、絞りの選択肢には残す (見えない絞りで足すと見失う)
  */
+import { useLocalToday, notifyTasksChanged } from '../../hooks/useLocalToday';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Printer, Plus, ChevronsDownUp, ChevronsUpDown, ChevronRight } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Task, TaskSection } from '../../types';
-import { localToday, dueState, dueLabel, countOverdue } from '../../utils/taskDue';
+import { dueState, dueLabel, countOverdue } from '../../utils/taskDue';
 import './TaskPage.css';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
@@ -71,6 +72,8 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const [room, setRoom] = useState('');
   const [roomLabel, setRoomLabel] = useState('');
   const [loading, setLoading] = useState(true);
+  // 印刷の「〜時点」は引けた時刻 (改善ループ 141。以前は最後に描き直した時刻で、中身と食い違った)
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [reloading, setReloading] = useState(false);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
@@ -89,6 +92,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     try {
       const data = await api.listTasks(s ? { status: s } : {});
       setTasks(data.tasks || []);
+      setLoadedAt(new Date());
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -105,6 +109,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     try {
       const data = await api.listTasks(status ? { status } : {});
       setTasks(data.tasks || []);
+      setLoadedAt(new Date());
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -126,6 +131,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     setTasks((ts) => ts.map((x) => (x.id === t.id ? { ...x, status: next, ai_suggests_done: done ? false : x.ai_suggests_done } : x)));
     try {
       await api.updateTask(t.id, { status: next });
+      notifyTasksChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       load(status);
@@ -138,6 +144,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     try {
       await api.addTask({ title, section: newSection, room_id: addRoom ? addRoom.key : null });
       setNewTitle(''); setAdding(false);
+      notifyTasksChanged();
       load(status);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -171,6 +178,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       setTasks((ts) => ts.map((x) => (x.id === t.id ? { ...x, ...fields, ...(res?.task ?? {}) } as Task : x)));
       setEditing(null);
       setError('');
+      notifyTasksChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -178,7 +186,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
   // 保留は数えない (時間稼ぎが効くように。一覧には出す)
   const remaining = tasks.filter((t) => t.status !== 'done' && t.section !== 'held').length;
-  const today = localToday();
+  const today = useLocalToday();   // ★ 改善ループ 141: 開きっぱなしで 0 時を越しても印が前の日のままにならない
   const overdue = countOverdue(tasks, today);
   return (
     <div className={embedded ? 'task-page embedded' : 'task-page'}>
@@ -195,7 +203,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       </header>
 
       <h1 className="task-print-title print-only">
-        タスク <span>{new Date().toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })} 時点</span>
+        タスク <span>{(loadedAt ?? new Date()).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })} 時点</span>
       </h1>
 
       <div className="task-filters no-print">

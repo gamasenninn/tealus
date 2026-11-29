@@ -42,6 +42,7 @@ import { tealusApiUrlForCurrentRequester } from '../lib/requesterContext.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import { FILESYSTEM_MCP_PACKAGE, TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.mts';
 import { readRoomConfig, readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { todayLine } from '../lib/todayLine.mts';
 import { moveCodexRollout, codexHomePath } from '../lib/codexRollout.mts';
 
 /** CodexOptions.config (mcp_servers 等) の TOML 互換値型。SDK は型を export していないため
@@ -349,6 +350,12 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
       const normalizedPath = workspacePath.replace(/\\/g, '/');
       systemPrompt += `\n\n## ワークスペース\nファイル操作ツールを使う際は、以下のパスを使ってください:\n${normalizedPath}`;
     }
+
+    // ★ 改善ループ 141: 今日の日付 (v2 には時刻の道具が無い。タスクの期限を「明日まで」から直すときに使う)
+    systemPrompt += `
+
+## 今日
+${todayLine()}`;
 
     // thread 開始 (per-message 都度新規)
     // sandboxMode='danger-full-access' を試行: workspace-write + networkAccessEnabled=true

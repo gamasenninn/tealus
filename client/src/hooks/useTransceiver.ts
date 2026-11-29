@@ -7,6 +7,7 @@ import type {
   RtpCapabilities, RtpParameters, MediaKind,
 } from 'mediasoup-client/types';
 import { useAuthStore } from '../stores/authStore';
+import { api } from '../services/api';
 import { useRoomStore } from '../stores/roomStore';
 import { useCapabilityStore } from '../stores/capabilityStore';
 import { getSharedAudioContext, unlockAudio } from '../services/audioContext';
@@ -219,7 +220,8 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       // WebSocket 接続
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsPath = '/rtc/ws';
-      const ws = new WebSocket(`${protocol}//${location.host}${wsPath}?token=${encodeURIComponent(token)}`);
+      // ★ 改善ループ 141: つなぐ瞬間の鍵 (store の鍵は読み込み時のままで、数日開いた画面では期限切れになり断られた)
+      const ws = new WebSocket(`${protocol}//${location.host}${wsPath}?token=${encodeURIComponent(api.token ?? token ?? '')}`);
       wsRef.current = ws;
 
       await new Promise((resolve, reject) => {

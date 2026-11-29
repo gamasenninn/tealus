@@ -2,7 +2,7 @@
  * ★ タスク 33: 上のメニューの「タスク」に、期限切れがあれば赤い数字 (docs/16 §5)
  * ★ 引けなかったら何も出さない (一覧の画面を邪魔しない)
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -45,6 +45,16 @@ describe('RoomList — タスクの期限切れの数', () => {
     expect(badge.textContent).toBe('2');
     expect(badge.closest('button')?.getAttribute('title')).toBe('タスク');
     expect(api.listTasks).toHaveBeenCalledWith();
+  });
+
+  it('★ 改善ループ 141: タスクの画面で直したら (合図) 引き直す。PC で一覧を出しっぱなしでも数字が古くならない', async () => {
+    api.listTasks.mockResolvedValueOnce({ tasks: [{ id: 'a', status: 'open', due_date: '2026-11-29' }] });
+    renderList();
+    await screen.findByLabelText('期限切れ 1 件');
+    api.listTasks.mockResolvedValueOnce({ tasks: [{ id: 'a', status: 'done', due_date: '2026-11-29' }] });
+    const { notifyTasksChanged } = await import('../../src/hooks/useLocalToday');
+    act(() => notifyTasksChanged());
+    await waitFor(() => expect(screen.queryByLabelText(/期限切れ/)).toBeNull());
   });
 
   it('期限切れが無ければ出さない', async () => {

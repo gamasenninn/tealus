@@ -14,6 +14,7 @@ vi.mock('../../src/services/ttsAudioPlayer', () => ({
   playTtsSrc: (...a: unknown[]) => playTtsSrc(...(a as [])),
   stopCurrentTts: () => stopCurrentTts(),
   isCurrentTts: (a: unknown) => a !== null && a === current,
+  ttsGeneration: () => 0,
 }));
 vi.mock('../../src/services/clientConfig', () => ({ getConfig: () => ({ tts_provider: 'aivis-cloud' }) }));
 vi.mock('../../src/services/audioContext', () => ({ unlockAudio: vi.fn() }));
