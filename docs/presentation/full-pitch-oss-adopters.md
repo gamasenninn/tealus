@@ -1,6 +1,6 @@
 ---
 marp: true
-theme: default
+theme: tealus
 paginate: true
 header: 'Tealus — 人と AI が同じテーブルで働く社内 messenger'
 footer: '2026 / OSS / MIT License'
@@ -21,11 +21,13 @@ Full Pitch: OSS 採用検討者向け (Audience 1)
 - demo-scenarios.md (Section 3 の Demo)
 -->
 
+<!-- _class: cover -->
+
 # Tealus
 
 ## 人と AI が同じテーブルで働く社内 messenger
 
-### Docker 1 台で NAS にデプロイ、OSS、自社運用可能
+### NAS 1 台に Docker でデプロイ。データは社内に置いたまま
 
 <!--
 [スピーカーノート]
@@ -40,15 +42,7 @@ Audience の関心軸 = 「自社で運用できる、AI 標準装備の messeng
 
 ---
 
-## 自己紹介と項目
-
-- Tealus = OSS の社内 messenger
-- 設計起点: **AI ネイティブ + 自社運用 + Self-improving**
-- 開発期間: 2026-04 〜 (active development)
-- v0.1.0 公開: 2026-04-26
-- 本日時点 (2026-04-30): v0.1.x マイルストーン進行中
-
-### 今日のお話 (35 min)
+## 今日のお話 (35 min)
 
 1. なぜ Tealus が必要か (5 min)
 2. Tealus の 4 つの設計柱 (5 min)
@@ -61,34 +55,40 @@ Audience の関心軸 = 「自社で運用できる、AI 標準装備の messeng
 
 ---
 
+<!-- _class: section -->
+
 # 1. なぜ Tealus が必要か
 
 ---
+
+<!-- _class: compare -->
 
 ## 既存社内 messenger の 3 つの限界
 
 | | LINE WORKS / LINE | Slack / Teams | Mattermost / Rocket.Chat |
 |---|:---:|:---:|:---:|
 | データ主権 | ❌ | △ | ✅ |
-| AI ネイティブ設計 | ❌ | △ (後付け bot) | ❌ |
+| AI ネイティブ設計 | △ (別製品) | △ (後付け bot) | △ |
 | 使うほど賢くなる | ❌ | ❌ | ❌ |
 
-→ **どれかが必ず欠けている**
+*2026-11・当方調べ。各製品の標準機能で比較（△ = 追加契約・プラグインで可）*
+
+→ **3 つを同時に満たすものは、見当たりませんでした**
 
 ---
 
-## 限界 1: データ主権の不在
+## 限界 1: 会話も音声も、社外のサーバーにある
 
 - 業務メモ、音声、議論はすべて **SaaS のサーバー上**
 - AI 連携も「**SaaS が AI に渡す**」形式
-- 自社のデータが学習素材になる構造から逃げられない
+- データの扱いは SaaS の規約しだいで、自社では決められない
 - SaaS が outage、ポリシー変更、値上げした時、止まる
 
 **自社のデータは自社で持ちたい**
 
 ---
 
-## 限界 2: AI が後付け
+## 限界 2: AI は、あとから繋いだ bot のまま
 
 - 既存 messenger は **人と人のコミュニケーション**のために設計
 - AI は **bot として接続される後付けの存在**
@@ -99,16 +99,18 @@ Audience の関心軸 = 「自社で運用できる、AI 標準装備の messeng
 
 ---
 
-## 限界 3: 進化が買い替え依存
+## 限界 3: 溜まるだけで、賢くはならない
 
 - 既存 messenger は **使い込むほど蓄積するが、賢くなりはしない**
 - タグ付け、整理、議事録は手動
 - AI 連携も「便利だが永続的に賢くなる」構造を持たない
-- 「賢く」したいなら別 SaaS、別 tool、別 messenger に乗り換え
+- 「賢く」したいと、追加の契約や別ツールが必要になりがち
 
 **使うほど成長する messenger が欲しい**
 
 ---
+
+<!-- _class: section -->
 
 # 2. Tealus の 4 つの設計柱
 
@@ -120,60 +122,62 @@ Audience の関心軸 = 「自社で運用できる、AI 標準装備の messeng
 柱 1: Self-hosted   (データ主権)
 柱 2: AI-Native     (AI と人の対等)
 柱 3: Self-Improving (使うほど賢くなる)
-柱 4: Phased Evolution (Phase 1-5 の連続進化)
+柱 4: Phased Evolution (Phase 1-4 実装済・5 は構想)
 ```
 
-これらが **同時に揃っている** messenger は他にない。
+これらを **同時に狙っている** messenger は、ほかにあまりありません。
 
 ---
 
-## 柱 1: Self-hosted (データ主権)
+## 柱 1: 自社の NAS で動く — Self-hosted
 
 - **自社の NAS / Linux / Mac で動く**
 - Docker compose 1 コマンド (`docker-compose -f docker-compose.full.yml up`)
 - 対応: Synology / QNAP / UGREEN / 一般 Linux / Mac mini
-- メッセージ・音声・AI 連携すべて手元で完結
-- SaaS に依存しない、SaaS の outage で止まらない
+- メッセージも音声も **手元に保存**（文字起こし・整形は OpenAI API を使用、設定で無効化可）
+- メッセージのやり取りは外部 SaaS が止まっても動く（AI 機能は OpenAI 障害時は止まる）
 
 ---
 
-## 柱 2: AI-Native
+## 柱 2: AI が最初からメンバー — AI-Native
 
 - 設計の最初から **AI を前提**
-- MCP (Model Context Protocol) で **11 ツール** が統一 interface
+- MCP (Model Context Protocol) で **22 ツール** が統一 interface
 - **Light agent** (gpt-4o-mini) と **Deep agent** (Claude Code) 両方統合
 - 業務メモは **AI の組織記憶**、過去議論を AI が引ける
-- AI が組織を能動的に編成 (`create_room` / `delete_room`)
+- AI も部屋の作成・削除ができる (`create_room` / `delete_room`)
 
 → **AI が「対等なメンバー」として messenger 内で働く**
 
 ---
 
-## 柱 3: Self-Improving (使うほど賢くなる)
+## 柱 3: 直した分だけ、組織の言葉を覚える
 
 - 文字起こしの編集履歴 = **無料のラベル付き訓練データ**
 - AI が編集ペアから **組織固有 alias** を自動学習
 - vocabulary / guidelines は外部 JSON、組織ごとに自然進化
-- 「使うほど」が **抽象**ではなく **実測**で確認 (9.3 倍効率)
+- 「使うほど」を、抽象ではなく **実運用で確認**（編集履歴から組織語彙を自動学習）
 
 → **時間とともに organization-specific に育つ**
 
 ---
 
-## 柱 4: Phased Evolution
+## 柱 4: 乗り換えずに、段階的に育てる
 
 ```
 Phase 1: 人と人がメッセージを交換する
 Phase 2: より豊かに (スタンプ、音声、リアクション、文字起こし)
 Phase 3: AI が対等なメンバーとして参加する
 Phase 4: 声で繋がる (通話、トランシーバー、TTS)
-Phase 5: 感謝を交換する (感謝経済、ブロックチェーン token)
+Phase 5: 感謝を交換する (感謝経済・ブロックチェーン、構想)
 ```
 
 各 Phase は **同じ messenger / 同じ DB / 同じ思想**で連続。
 → 買い替えではなく **1 つの project が成長**する。
 
 ---
+
+<!-- _class: section demo -->
 
 # 3. Demo
 
@@ -185,11 +189,11 @@ Phase 5: 感謝を交換する (感謝経済、ブロックチェーン token)
 
 - 農機販売店の業務メモルーム
 - 過去 1 ヶ月の業務無線が文字起こし済
-- vocabulary 37 件、guidelines 9 件 (Step 14 まで蓄積)
+- vocabulary 37 件、guidelines 9 件（2026-04 時点の実データ）
 
 ---
 
-## Phase 1: 録音 (live)
+## Step 1: 録音 (live)
 
 🎤 「**ガマさん、ビレッジ側の田植機を取りに来てください**」
 
@@ -205,7 +209,7 @@ Phase 5: 感謝を交換する (感謝経済、ブロックチェーン token)
 
 ---
 
-## Phase 2: vocabulary なし vs あり
+## Step 2: vocabulary なし vs あり
 
 | | Whisper raw_text | AI 整形 formatted_text |
 |---|---|---|
@@ -217,7 +221,7 @@ Phase 5: 感謝を交換する (感謝経済、ブロックチェーン token)
 
 ---
 
-## Phase 3: 検索 (search_messages MCP)
+## Step 3: 検索 (search_messages MCP)
 
 ```
 > @tealus search_messages q="田植機" since="2026-04-01"
@@ -231,7 +235,7 @@ vocabulary なしだと「タウン駅」「耐雨機」「タオル液」等で
 
 ---
 
-## Phase 4: 自動学習サイクル
+## Step 4: 自動学習サイクル
 
 ```
 1. 新誤転写: 「タウン液」 (Whisper の新ブレ)
@@ -246,14 +250,16 @@ vocabulary なしだと「タウン駅」「耐雨機」「タオル液」等で
 
 ---
 
-## Phase 5: 1 年後
+## Step 5: 続けていくと（見込み）
 
-- vocabulary は数百件、guidelines は数十件まで成長
+- 続ければ vocabulary・guidelines は増えていく想定
 - 組織の独自語彙が **辞書として永続化**
-- 新人が入っても、**先輩の語彙を AI が記憶**
+- 蓄積が進むほど、**先輩の語彙を引き継ぎやすくなる**
 - 「**人と AI の混合チーム OS**」の core
 
 ---
+
+<!-- _class: section -->
 
 # 4. アーキテクチャ
 
@@ -264,28 +270,29 @@ vocabulary なしだと「タウン駅」「耐雨機」「タオル液」等で
 ```
 [PWA (React)] ──── [Nginx] ──── [Node.js (Express + Socket.IO)]
                                          │
-                ┌─────────────────────────┼─────────┐
-                ▼                         ▼         ▼
-          [PostgreSQL]               [OpenAI API] [Aivis (TTS)]
+                ┌───────────┬─────────────┼─────────┐
+                ▼           ▼             ▼         ▼
+          [PostgreSQL]  [Redis]    [OpenAI API] [Aivis (TTS)]
                                   Whisper, gpt-4o-mini
                                          │
               ┌──────────────────────────┼─────────────┐
               ▼                          ▼             ▼
        [Light Agent]              [Deep Agent]   [tealus-mcp]
-       (agent-server)             (Claude Code)  11 MCP tools
+       (agent-server)             (Claude Code)  22 MCP tools
 ```
 
 **標準 web stack に AI / MCP を統合した clean な構成**
 
 ---
 
-## 技術 stack — 「特殊技術ゼロ」
+## 技術 stack — よく使う技術だけ
 
 | 層 | 技術 |
 |---|---|
 | Frontend | **React + Vite**、PWA、Service Worker |
 | Backend | **Node.js (Express + Socket.IO)** |
 | Database | **PostgreSQL** (RLS で行単位制御) |
+| Cache | **Redis** (WebSocket Pub/Sub、在席状態) |
 | AI | **OpenAI API** + Claude Code + MCP |
 | Deploy | **Docker** (NAS / Linux / Mac) |
 | 通話 (任意) | **mediasoup SFU** |
@@ -298,25 +305,23 @@ vocabulary なしだと「タウン駅」「耐雨機」「タオル液」等で
 
 | compose | 起動内容 | 用途 |
 |---|---|---|
-| `docker-compose.yml` | Postgres のみ | 開発者環境 |
+| `docker-compose.yml` | Postgres + Redis のみ | 開発者環境 |
 | **`docker-compose.full.yml`** | + Node サービス全部 | **NAS / 本番採用者** |
 | `docker-compose.rtc.yml` | + rtc-server (mediasoup) | 通話まで含む完全構成 |
 
-**1 ファイル paste & build** で立ち上がる、NAS UI 親和性◎
+**1 ファイル paste & build** で立ち上がる（Synology / QNAP / UGREEN で確認）
 
 ---
 
-## MCP エコシステム (11 ツール)
+## MCP エコシステム (22 ツール)
 
 ```
-Read tools:        Write tools:
-- send_message     - mark_tag_done
-- send_image       - create_room
-- get_messages     - delete_room
-- get_message_media
-- list_rooms       Other:
-- search_messages  - join_room
-                   - mark_read
+送る:   send_message / send_image / send_form / send_text_as_file / edit_message / generate_and_send_image
+読む:   get_messages / search_messages / read_document / get_message_media / get_message_edit_history
+文字化: transcribe_media
+部屋:   list_rooms / join_room / create_room / delete_room
+タスク: list_tasks / add_task / update_task
+タグ・既読: list_tags / mark_tag_done / mark_read
 ```
 
 **`npx -y github:gamasenninn/tealus-mcp`** 1 行で導入。
@@ -324,23 +329,29 @@ Light/Deep agent 両対応。
 
 ---
 
+<!-- _class: section -->
+
 # 5. 競合比較
 
 ---
 
-## 機能比較表
+<!-- _class: compare -->
+
+## 何が、同時に手に入るか
 
 | 観点 | LINE WORKS | Slack / Teams | Discord | Mattermost | **Tealus** |
 |---|:---:|:---:|:---:|:---:|:---:|
 | 自社運用 | ❌ | △ (Enterprise) | ❌ | ✅ | **✅** |
-| AI ネイティブ設計 | ❌ | △ (後付け) | ❌ | ❌ | **✅** |
+| AI ネイティブ設計 | △ | △ (後付け) | ❌ | △ | **✅** |
 | AI と人の対等性 | ❌ | ❌ | ❌ | ❌ | **✅** |
 | 使うほど賢くなる | ❌ | ❌ | ❌ | ❌ | **✅** |
-| 業務無線統合 | ❌ | ❌ | ❌ | ❌ | **✅** |
-| Phase 1-5 連続設計 | ❌ | ❌ | ❌ | ❌ | **✅** |
+| 業務無線統合 | △ | △ | ❌ | ❌ | **✅** |
 | OSS | ❌ | ❌ | ❌ | ✅ | **✅** |
+| 商用サポート・SLA | ✅ | ✅ | ❌ | △ | **❌** |
 
-→ **Tealus は「△」が一つも無い** = 同時達成は他に存在しない
+*2026-11・当方調べ。各製品の標準機能で比較（△ = 追加契約・プラグインで可）*
+
+→ **自社運用・AI・無線は Tealus で 1 つに。サポートやアプリはこれから**
 
 ---
 
@@ -353,9 +364,11 @@ Light/Deep agent 両対応。
 - AI 後付けで満足するなら Slack でも → **データ主権 + 自社運用** が Tealus 優位
 
 ### LINE / LINE WORKS で困っている人へ
-- 業務効率化したいなら → **すべての軸**で Tealus 優位
+- 業務効率化したいなら → **データ主権・AI・無線**の軸で Tealus 優位
 
 ---
+
+<!-- _class: section -->
 
 # 6. 採用方法とコスト
 
@@ -367,7 +380,7 @@ Light/Deep agent 両対応。
 # 1. clone
 git clone https://github.com/gamasenninn/tealus
 
-# 2. .env 設定 (PostgreSQL / OpenAI API key)
+# 2. .env 設定 (PostgreSQL / Redis / OpenAI API key)
 cp server/.env.example server/.env
 vim server/.env
 
@@ -386,7 +399,7 @@ npx -y github:gamasenninn/tealus-mcp
 
 | 項目 | 最低 | 推奨 |
 |---|---|---|
-| OS | Linux / Mac / NAS | NAS (Synology / QNAP) |
+| OS | Linux / Mac mini / NAS | NAS (Synology / QNAP / UGREEN) |
 | メモリ | **4 GB** | **8 GB+** |
 | ディスク | **50 GB** | **1 TB+** (50 ユーザ × 3 年メディア蓄積想定) |
 | ネット | 100 Mbps | 1 Gbps |
@@ -405,7 +418,7 @@ npx -y github:gamasenninn/tealus-mcp
 
 vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 
-→ **3-7 倍安い**、しかも **全機能フル** (実数: 10,000 / 1,500 = 6.67 倍 〜 10,000 / 3,500 = 2.86 倍)
+→ **10 人なら、月額はおよそ 1/3〜1/6**（NAS 本体・運用の手間・Claude Code を使う場合の利用料は別）
 
 ---
 
@@ -427,31 +440,31 @@ vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 }
 ```
 
-→ **Claude Code が Tealus の 11 ツールをすべて使える**
+→ **Claude Code が Tealus の 22 ツールをすべて使える**
 
 ---
+
+<!-- _class: section -->
 
 # 7. Roadmap
 
 ---
 
-## 現状 (v0.1.x、active development)
+## 現状 (v0.13.0、active development)
 
 - ✅ Phase 1-4 完了 (messenger 基本 + AI + 通話)
-- ✅ MCP 11 ツール完成
+- ✅ MCP 22 ツール
 - ✅ self-improving サイクル実機実証
-- ✅ Docker 化 Phase A 完了 (NAS デプロイ可能)
-- 🔄 v0.1.1 release tag 切り (近日)
+- ✅ Docker 化（NAS デプロイ可能）
+- 🔄 継続リリース中（最新 **v0.13.0**）
 
 ---
 
-## 次 (v0.2.0、3 ヶ月以内目安)
+## これからの方向性（最新は GitHub のロードマップで）
 
-- 🔜 Docker GHCR multi-arch publish (Phase B)
-- 🔜 LINE 連携ブリッジ
-- 🔜 Phase 4 通話品質最適化 (Simulcast 等)
-- 🔜 transcription auto-update on edit (#206 Phase 2)
-- 🔜 業務会話 thread/topic 自動集約 (#205)
+- ✅ ここまで: NAS デプロイ・AI 標準搭載・通話・タスク一覧（v0.13.0 まで）
+- 🔜 これから: 通知と運用まわりの改善を継続
+- 詳しい計画と進捗は GitHub の Issues / ロードマップで公開
 
 ---
 
@@ -464,44 +477,49 @@ vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 
 ---
 
+<!-- _class: section -->
+
 # 8. 数字と透明性
 
 ---
 
-## 数字 (2026-04-30 時点)
+<!-- _class: stat -->
+
+## 数字 (2026-11 時点)
 
 | 指標 | 数 |
 |---|---:|
-| MCP tools | **11** |
-| 自動テスト | **502+** |
-| GitHub issues | **209** |
-| commit (累積) | **600+** |
-| Phase 達成 | **1-4** |
+| MCP tools | **22** |
+| 自動テスト (CI) | **10,000+ ケース** |
+| GitHub issues | **660+** |
+| commit (累積) | **1,700+** |
 
-→ **小さい project ではない**、見れる量の透明性
+→ **経過はすべて公開リポジトリで確認できます**
 
 ---
 
 ## 透明性
 
-- ✅ **GitHub Issue tracker**: open / closed すべて、philosophy 議論も含む
+- ✅ **GitHub Issue tracker**: 設計の議論から変更まで公開
 - ✅ **設計書**: 要件定義 / DB 設計 / アーキテクチャ
 - ✅ **CHANGELOG**: Keep a Changelog 形式
 - ✅ **公式 docs**: https://docs.tealus.dev (mkdocs --strict ゼロ警告)
 
-→ **設計判断・議論・変更履歴がすべて GitHub 上で見える**。OSS としての信用設計
+→ **主な設計判断・変更履歴は GitHub で追える**。OSS としての信用設計
 
 ---
 
 ## 開発当事者 = AI + 人
 
 - 開発は 1 人 (gamasenninn) + 複数 AI session の混合チーム
-- 本体班 / ドキュメント班 / LP班 が AI 班連絡ルームで協業
-- handoff doc 文化、班間情報非対称解消の段階的 evolution path
+- 複数の AI セッションが、専用の連絡ルームで役割分担
+- 引き継ぎメモを残し、少しずつ情報の偏りを無くしていく
 
-→ **Tealus は自分で自分を作っている** (AI が AI ネイティブ messenger を)
+→ **開発者 1 人と複数の AI セッションが、Tealus の中で連絡しながら作っている**
 
 ---
+
+<!-- _class: section -->
 
 # 9. コミュニティ / 採用候補者へ
 
@@ -514,6 +532,18 @@ vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 - **研究者**: AI と人の協業の実例として
 - **思想共感者**: Teal 組織、Reinventing Organizations 派
 - **農業 / 業務無線使用業界**: 業務無線 → AI 連携を体験したい
+
+---
+
+## 向かないケース（正直に）
+
+- **すぐ使える SaaS が欲しい**: 自社で Docker を動かせる人が要ります
+- **SLA・手厚いサポートが要る**: 開発は少人数、保証はありません
+- **ネイティブアプリ必須**: PWA（ホーム画面追加・通知は可、ストア配布アプリは無し）
+- **SSO・監査・大規模運用**: これからの領域で、未検証です
+- **データを一切外に出せない**: 文字起こし・整形は OpenAI API を使います（無効化可・機能は減ります）
+
+→ **強く当てはまるなら、いまは見送りを。逆に、Docker を触れる人が 1 人いる小さなチームには合います**
 
 ---
 
@@ -533,13 +563,17 @@ vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 - tealus-mcp (`tealus-mcp`): **MIT**
 - 公式 docs (`tealus-docs`): **MIT**
 
-→ **商用利用可、改変可、再配布可、義務は著作権表示のみ**
+→ **商用利用可、改変可、再配布可。義務は著作権表示とライセンス文の同梱**
 
 ---
+
+<!-- _class: section -->
 
 # 10. Closing
 
 ---
+
+<!-- _class: claim -->
 
 ## 一行で
 
@@ -548,17 +582,20 @@ vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 ### Tealus は、
 
 - ✅ **自社で動く** (NAS / Linux / Mac、Docker 1 コマンド)
-- ✅ **AI ネイティブ** (MCP 11 ツール、Light/Deep agent)
+- ✅ **AI ネイティブ** (MCP 22 ツール、Light/Deep agent)
 - ✅ **使うほど賢くなる** (編集 → 自動学習)
 - ✅ **OSS** (MIT、自分達でいじれる)
 
 ---
+
+<!-- _class: cta dark -->
 
 ## Try it
 
 ```bash
 git clone https://github.com/gamasenninn/tealus
 cd tealus
+cp server/.env.example server/.env   # OpenAI key を設定
 docker-compose -f docker-compose.full.yml up -d
 ```
 
@@ -568,13 +605,15 @@ docker-compose -f docker-compose.full.yml up -d
 
 ---
 
+<!-- _class: plain -->
+
 ## Q&A
 
 ---
 
 <!--
 [Q&A Talking Points]
-- 録音の質、エコー対策 → Whisper SoTA、CLI --watch VOX
+- 録音の質、エコー対策 → Whisper、CLI --watch VOX
 - vocabulary を 37 件まで育てるのに 1 ヶ月? → 数日で頻出語彙、残りは mining
 - privacy → self-hosted、OpenAI 設定で OFF 可
 - OpenAI 依存代替 → local Whisper / Ollama roadmap
@@ -585,10 +624,15 @@ docker-compose -f docker-compose.full.yml up -d
 [Demo Q&A 候補は demo-scenarios.md 参照]
 -->
 
+<!-- _class: plain -->
+
 # Thank you
 
 ---
 
+<!-- _class: colophon -->
+
 ## 改訂履歴
 
+- 2026-11-29 v2: v0.13.0 に合わせて数字・比較表・表現を更新、「向かないケース」を追加、全 52 枚（LP班・音声作り直し）。
 - 2026-04-30 v1: OSS 採用検討者向け Full pitch 初版。約 45 slides、本編 35 分 + Q&A 10 分想定。Phase 0 共通素材 (philosophy / numbers / architecture / demo) を引用しつつ、audience 固有の採用判断軸 / コスト / 競合比較 / Roadmap で構成。Marp 形式 (`---` slide 区切り)。
