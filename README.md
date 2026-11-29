@@ -908,7 +908,7 @@ docker compose -f docker-compose.full.yml up -d --build   # ★ git pull だけ�
 
 #### 開発者向け補足
 
-`docker-compose.yml`（version 管理されている既存ファイル）は **開発用** で、postgres / postgres_test のみを起動する設計を維持しています。Node サービス (server / agent-server / rtc-server) は引き続き `npm run dev` でホスト直接起動、ホットリロード / nodemon が機能します。
+`docker-compose.yml`（version 管理されている既存ファイル）は **開発用** で、postgres / postgres_test のみを起動する設計を維持しています。Node サービス (server / agent-server / rtc-server) は引き続き `npm run dev` でホスト直接起動、ホットリロードが機能します (server は nodemon、agent-server は `node --watch`、rtc-server は作り直して起動するだけで見張りなし)。
 
 `docker-compose.full.yml` は **デプロイ用** で別ファイルなので、開発者フローと衝突しません。
 

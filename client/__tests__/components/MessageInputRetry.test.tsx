@@ -101,6 +101,8 @@ describe('MessageInput — 送れなかった音声・写真をもう一度送�
     await waitFor(() => expect(api.uploadVoice).toHaveBeenCalledTimes(2));
     expect(api.uploadVoice.mock.calls[0][3]).toBe('m9');
     expect(api.uploadVoice.mock.calls[1][3]).toBe('m9');
+    // ★ 改善ループ 139: 送り直しが成功したら、同じ宛先の返信の帯は消す (残すと次の投稿もその返信になる)
+    await waitFor(() => expect(useMessageStore.getState().replyTo).toBeNull());
   });
 
   it('★ 改善ループ 138: 返信なしで送って失敗 → 別の投稿に返信を選んでから「もう一度送る」でも、音声は返信にしない。選んだ返信先も消さない', async () => {

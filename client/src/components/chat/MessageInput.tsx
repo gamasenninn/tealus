@@ -497,7 +497,8 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
       await api.uploadVoice(roomId, blob, (progress) => {
         setUploadProgress(progress);
       }, replyToId);
-      if (!isRetry) clearReplyTo();
+      // 送り直しは、いま選んでいる返信先が送った宛先と同じときだけ消す (別の用で選んだものは残す。改善ループ 139)
+      if (!isRetry || (replyToId && useMessageStore.getState().replyTo?.id === replyToId)) clearReplyTo();
       collapse();   // #513 送ったら畳む (★ 2026-10-24 まで音声だけ抜けていて、返信を押して音声で返すと入力欄が残っていた)
       // Re-fetch messages and scroll to bottom
       await useMessageStore.getState().fetchMessages(roomId);
