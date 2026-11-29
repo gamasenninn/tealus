@@ -381,18 +381,45 @@ describe('TaskPage', () => {
       await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith('t3', { title: '返事を待つ', note: null, section: 'waiting', due_date: null }));
     });
 
-    it('★ 元の会話つきのタスクの部屋を変えたら、元の会話へのつなぎは外す (別の部屋へ飛んでしまうため)。その旨を出す', async () => {
+    it('★ 改善ループ 138: 元の会話つきのタスクの部屋を変えても、つなぎは残す (source_message_ids を送らない)', async () => {
       renderPage();
       await screen.findByText('ビルドしてよいか');
       fireEvent.click(within(row('ビルドしてよいか')).getByRole('button', { name: '直す' }));
       const form = within(screen.getByRole('form', { name: '直す' }));
       const sel = await form.findByLabelText('部屋') as HTMLSelectElement;
       await waitFor(() => expect(sel.options.length).toBeGreaterThan(1));
-      expect(form.queryByText(/元の会話へのつなぎは外れます/)).toBeNull();
       fireEvent.change(sel, { target: { value: '' } });
-      expect(form.getByText(/元の会話へのつなぎは外れます/)).toBeTruthy();
       fireEvent.click(form.getByRole('button', { name: '保存' }));
-      await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith('t1', expect.objectContaining({ room_id: null, source_message_ids: [] })));
+      await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith('t1', { title: 'ビルドしてよいか', note: 'よければ一言', section: 'decide', due_date: null, room_id: null }));
+    });
+
+    it('★★ 改善ループ 138: 「元の会話」は元の投稿のある部屋へ飛ぶ (タスクの部屋と違っても・部屋なしでも)', async () => {
+      api.listTasks.mockResolvedValue({ tasks: [
+        { ...TASKS[0], room_id: 'r1', source_room_id: 'r5', source_room_name: '業務メモ' },
+        { ...TASKS[3], id: 't9', title: '部屋なしの元つき', source_message_ids: ['m9'], source_room_id: 'r2', source_room_name: '業務' },
+      ] });
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      const buttons = screen.getAllByRole('button', { name: /元の会話/ });
+      expect(buttons).toHaveLength(2);
+      fireEvent.click(buttons[0]);
+      expect(navigate).toHaveBeenLastCalledWith('/rooms/r5?msg=m1');
+      fireEvent.click(buttons[1]);
+      expect(navigate).toHaveBeenLastCalledWith('/rooms/r2?msg=m9');
+    });
+
+    it('★ 改善ループ 138: 絞っている部屋のタスクが表示から消えても (保留へ切り替え)、絞りに残り、足す先もその部屋', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.change(screen.getByLabelText('部屋'), { target: { value: 'r2' } });
+      api.listTasks.mockResolvedValue({ tasks: [] });
+      fireEvent.click(screen.getByRole('button', { name: '保留', exact: true } as never));
+      await screen.findByText('タスクはありません');
+      const filter = screen.getByLabelText('部屋') as HTMLSelectElement;
+      expect(filter.value).toBe('r2');
+      expect(filter.selectedOptions[0].textContent).toBe('業務');
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      expect(screen.getByText('# 業務 に足します')).toBeTruthy();
     });
 
     it('一覧に無い部屋 (抜けた部屋など) にあるタスクでも、今の部屋を選択肢に残す', async () => {
@@ -404,6 +431,13 @@ describe('TaskPage', () => {
       await waitFor(() => expect(Array.from(sel.options).map((o) => o.textContent)).toContain('昔の部屋'));
       expect(sel.value).toBe('r9');
     });
+  });
+
+  it('★ 改善ループ 138: 済みにした保留のタスクには「保留 〜」の印を出さない', async () => {
+    api.listTasks.mockResolvedValue({ tasks: [{ ...TASKS[1], section: 'held', held_at: '2026-11-28T00:00:00Z', status: 'done' }] });
+    renderPage();
+    await screen.findByText('タスクを登録');
+    expect(document.querySelector('.task-held')).toBeNull();
   });
 
   describe('帯の中 (embedded)', () => {

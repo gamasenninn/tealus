@@ -304,6 +304,9 @@ export interface Task {
   number: number;
   room_id: string | null;
   room_name: string | null;
+  /** 元の投稿 (1 件目) のある部屋。「元の会話」はここへ飛ぶ (タスクの部屋と違うことがある。改善ループ 138) */
+  source_room_id?: string | null;
+  source_room_name?: string | null;
   title: string;
   note: string | null;
   section: TaskSection;

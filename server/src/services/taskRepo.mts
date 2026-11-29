@@ -22,6 +22,9 @@ export interface TaskRow {
   number: number;
   room_id: string | null;
   room_name: string | null;
+  /** 元の投稿 (1 件目) のある部屋。「元の会話」はここへ飛ぶ (タスクの部屋と違うことがある。改善ループ 138) */
+  source_room_id: string | null;
+  source_room_name: string | null;
   title: string;
   note: string | null;
   section: TaskSection;
@@ -46,7 +49,10 @@ export class TaskInputError extends Error {
   constructor(message: string, status: 400 | 403) { super(message); this.status = status; }
 }
 
-const SELECT = `SELECT t.*, r.name AS room_name FROM tasks t LEFT JOIN rooms r ON r.id = t.room_id`;
+const SELECT = `SELECT t.*, r.name AS room_name,
+  sm.room_id AS source_room_id, sr.name AS source_room_name
+  FROM tasks t LEFT JOIN rooms r ON r.id = t.room_id
+  LEFT JOIN messages sm ON sm.id = t.source_message_ids[1] LEFT JOIN rooms sr ON sr.id = sm.room_id`;
 /** 部屋 (名前順、部屋なしは最後) → 区分 → 並び → 古い順 */
 const ORDER = `ORDER BY (t.room_id IS NULL), r.name, t.room_id,
   array_position(ARRAY['decide','do','waiting','later','held']::varchar[], t.section), t.sort_order, t.created_at`;
@@ -127,6 +133,7 @@ export interface NewTask {
 
 export async function createTask(ownerId: string, createdBy: string, input: Record<string, unknown>): Promise<TaskRow> {
   checkFields(input, true);
+  if (input.room_id === '') input = { ...input, room_id: null };   // 空文字は「部屋なし」(以前は uuid の形で落ちて 500。改善ループ 138)
   const t = input as unknown as NewTask;
   await checkScope(ownerId, t.room_id, t.source_message_ids);
   const params = [ownerId, createdBy, t.title.trim(), t.note ?? null, t.section ?? 'do', t.room_id ?? null, [...new Set(t.source_message_ids ?? [])], t.sort_order ?? 0, t.due_date ?? null];
@@ -144,6 +151,7 @@ export async function updateTask(id: string, ownerId: string, actorId: string, p
   const cur = await getTask(id, ownerId);
   if (!cur) return null;
   checkFields(patch, false);
+  if (patch.room_id === '') patch = { ...patch, room_id: null };   // 空文字は「部屋なし」(改善ループ 138)
   if (patch.ai_suggests_done !== undefined && typeof patch.ai_suggests_done !== 'boolean') throw new TaskInputError('ai_suggests_done は true / false です', 400);
   if (patch.number !== undefined) throw new TaskInputError('番号は変えられません', 400);
   await checkScope(ownerId, patch.room_id as string | null | undefined, patch.source_message_ids as string[] | undefined);

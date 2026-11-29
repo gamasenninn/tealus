@@ -34,7 +34,7 @@ import { arrivedAfter, lastMessageId } from '../../services/failedSend';
  * ★ 部屋を移ると入力欄ごと作り直すので消える (改善ループ 64: 次の部屋へ持ち越さない)
  */
 type FailedSend = { sinceId: string | null; reason: string } & (
-  | { kind: 'voice'; blob: Blob; mimeType: string; replyToId?: string }
+  | { kind: 'voice'; blob: Blob; mimeType: string; replyToId: string | null }
   | { kind: 'media'; files: File[] }
 );
 
@@ -482,8 +482,11 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
     }
   };
 
-  // replyToId: もう一度送るときは、最初に送ったときの宛先を使う (#619)
-  const handleVoiceSend = async (blob: Blob, mimeType: string, replyToId: string | undefined = replyTo?.id) => {
+  // retryReplyTo: もう一度送るときは、最初に送ったときの宛先を使う (#619)。null = 返信なしで送ったもの。
+  // ★ 改善ループ 138: 以前は既定引数で、返信なし (undefined) の送り直しに「いま選んでいる返信先」が付き、その返信先も消していた
+  const handleVoiceSend = async (blob: Blob, mimeType: string, retryReplyTo?: string | null) => {
+    const isRetry = retryReplyTo !== undefined;
+    const replyToId = isRetry ? retryReplyTo ?? undefined : replyTo?.id;
     if (transceiver?.isProducing) transceiver.stopProducing();
     setRecorderStream(null);
 
@@ -494,14 +497,14 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
       await api.uploadVoice(roomId, blob, (progress) => {
         setUploadProgress(progress);
       }, replyToId);
-      clearReplyTo();
+      if (!isRetry) clearReplyTo();
       collapse();   // #513 送ったら畳む (★ 2026-10-24 まで音声だけ抜けていて、返信を押して音声で返すと入力欄が残っていた)
       // Re-fetch messages and scroll to bottom
       await useMessageStore.getState().fetchMessages(roomId);
       window.dispatchEvent(new CustomEvent('scroll:bottom'));
     } catch (err) {
       // #619 録音を残して「もう一度送る」を出す (以前は録り直しだった)
-      setFailedSend({ kind: 'voice', blob, mimeType, replyToId, sinceId, reason: err instanceof Error ? err.message : String(err) });
+      setFailedSend({ kind: 'voice', blob, mimeType, replyToId: replyToId ?? null, sinceId, reason: err instanceof Error ? err.message : String(err) });
     } finally {
       setIsSending(false);
       setUploadProgress(null);
@@ -717,7 +720,8 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
   const draft = text.trim().split('\n')[0];
   return (
     <div ref={containerRef} className={`message-input-container collapsible ${expanded ? 'expanded' : ''}`}>
-      {status}
+      {/* ★ 改善ループ 138: 広げている間は、失敗の帯・進み具合を広げた入力欄の中に出す (外に置くと入力欄の下に隠れ、「もう一度送る」が見えない) */}
+      {!expanded && status}
       <div className="message-input-row message-input-collapsed" aria-hidden={expanded || undefined}>
         <button
           className={`message-input-bar ${draft ? 'has-draft' : ''}`}
@@ -728,7 +732,7 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
         </button>
         {!expanded && micButton}
       </div>
-      {expanded && <div ref={sheetRef} className="message-input-sheet">{composer}</div>}
+      {expanded && <div ref={sheetRef} className="message-input-sheet">{status}{composer}</div>}
       {recorder}
     </div>
   );

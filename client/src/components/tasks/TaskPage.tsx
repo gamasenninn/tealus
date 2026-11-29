@@ -9,7 +9,8 @@
  * ★ 保留 (11-28、§8-7): 区分の 5 つ目で部屋の最後。題名だけ薄く・「保留 11/28〜」・見出しの残りの数に入れない (隠しはしない)
  * ★ 期限 (タスク 33、§8-6): 題の後ろに〆月/日・期限切れ / 今日までは字で (印刷で色が落ちても読める)。並べ替えない。各行の「直す」で題・ひとこと・区分・期限
  * ★ 部屋 (11-28 採用者の知らせ): 上で部屋を絞っているときに足したら、その部屋に入れる。「直す」で部屋も変えられる (選べるのは自分が入っている部屋)。
- *   元の会話つきのタスクの部屋を変えたら、元の会話へのつなぎは外す (つないだままだと「元の会話」が別の部屋へ飛ぶ)
+ *   「元の会話」は元の投稿のある部屋 (source_room_id) へ飛ぶので、部屋を変えてもつなぎは残す (改善ループ 138。最初は外していた)
+ *   絞っている部屋のタスクが表示から消えても (済み・保留へ切り替え)、絞りの選択肢には残す (見えない絞りで足すと見失う)
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -68,6 +69,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [status, setStatus] = useState<string | undefined>(undefined);
   const [room, setRoom] = useState('');
+  const [roomLabel, setRoomLabel] = useState('');
   const [loading, setLoading] = useState(true);
   const [reloading, setReloading] = useState(false);
   const [error, setError] = useState('');
@@ -111,7 +113,10 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     }
   };
 
-  const rooms = useMemo(() => groupByRoom(tasks).map((g) => ({ key: g.key, name: g.name })), [tasks]);
+  const rooms = useMemo(() => {
+    const list = groupByRoom(tasks).map((g) => ({ key: g.key, name: g.name }));
+    return room && !list.some((r) => r.key === room) ? [...list, { key: room, name: roomLabel }] : list;
+  }, [tasks, room, roomLabel]);
   // 足す先: 部屋を 1 つに絞っているときはその部屋 (「部屋なし」・全部のときは部屋なし)
   const addRoom = room && room !== NO_ROOM ? rooms.find((r) => r.key === room) ?? null : null;
   const shown = useMemo(() => groupByRoom(room ? tasks.filter((t) => (t.room_id ?? NO_ROOM) === room) : tasks), [tasks, room]);
@@ -160,10 +165,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     const title = draft.title.trim();
     if (!title) return;
     const fields: Parameters<typeof api.updateTask>[1] = { title, note: draft.note.trim() || null, section: draft.section, due_date: draft.due || null };
-    if (draft.room !== (t.room_id ?? '')) {
-      fields.room_id = draft.room || null;
-      if (t.source_message_ids.length > 0) fields.source_message_ids = [];
-    }
+    if (draft.room !== (t.room_id ?? '')) fields.room_id = draft.room || null;
     try {
       const res = await api.updateTask(t.id, fields);
       setTasks((ts) => ts.map((x) => (x.id === t.id ? { ...x, ...fields, ...(res?.task ?? {}) } as Task : x)));
@@ -202,7 +204,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
         ))}
         <label className="task-room-filter">
           <span className="sr-only">部屋</span>
-          <select aria-label="部屋" value={room} onChange={(e) => setRoom(e.target.value)}>
+          <select aria-label="部屋" value={room} onChange={(e) => { setRoom(e.target.value); setRoomLabel(e.target.selectedOptions[0]?.textContent ?? ''); }}>
             <option value="">部屋: すべて</option>
             {rooms.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
           </select>
@@ -252,9 +254,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                           </select>
                         </label>
                       </div>
-                      {draft.room !== (t.room_id ?? '') && t.source_message_ids.length > 0 && (
-                        <p className="task-edit-warn">部屋を変えると、元の会話へのつなぎは外れます</p>
-                      )}
+
                       <div className="task-edit-row">
                         <button type="submit" className="task-edit-save" disabled={!draft.title.trim()}>保存</button>
                         <button type="button" className="task-edit-cancel" onClick={() => setEditing(null)}>やめる</button>
@@ -262,7 +262,8 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                     </form>
                     ) : (
                     (() => {
-                    const hasNote = !!(t.note || (t.room_id && t.source_message_ids.length > 0));
+                    const srcRoom = t.source_message_ids.length > 0 ? (t.source_room_id ?? t.room_id) : null;
+                    const hasNote = !!(t.note || srcRoom);
                     const noteShown = hasNote && (!folded || opened.has(t.id));
                     return (
                     <div className="task-body">
@@ -279,16 +280,16 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                         {t.due_date && <span className="task-due">{dueLabel(t.due_date)}</span>}
                         {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
                         {dueState(t, today) === 'today' && <span className="task-due-flag today">今日まで</span>}
-                        {t.section === 'held' && t.held_at && <span className="task-held">保留 {madeOn(t.held_at)}〜</span>}
+                        {t.section === 'held' && t.held_at && t.status !== 'done' && <span className="task-held">保留 {madeOn(t.held_at)}〜</span>}
                       </div>
                       {noteShown && (
                         <div className="task-note">
                           {t.note}
-                          {t.room_id && t.source_message_ids.length > 0 && (
+                          {srcRoom && (
                             <button className="task-source no-print" onClick={() => {
                               const msgId = t.source_message_ids[0];
-                              if (embedded && onOpenSource) onOpenSource({ id: t.room_id!, name: t.room_name ?? '', msgId });
-                              else navigate(`/rooms/${t.room_id}?msg=${msgId}`);
+                              if (embedded && onOpenSource) onOpenSource({ id: srcRoom, name: (srcRoom === t.room_id ? t.room_name : t.source_room_name) ?? '', msgId });
+                              else navigate(`/rooms/${srcRoom}?msg=${msgId}`);
                             }}>元の会話 ›</button>
                           )}
                         </div>

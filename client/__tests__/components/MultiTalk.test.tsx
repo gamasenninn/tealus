@@ -40,6 +40,15 @@ describe('MultiTalk (#502)', () => {
     expect(screen.queryByRole('heading', { name: 'トーク' })).toBeNull();
   });
 
+  it('★ 改善ループ 138: お客様にはタスクのボタンも帯も出さない (本体も 403)', () => {
+    useAuthStore.setState({ user: { id: 'g', role: 'guest', display_name: '客' } } as never);
+    useMultiTalkStore.setState({ tasksOpen: true });
+    const { container } = renderMulti();
+    expect(screen.queryByTitle('タスクを出す')).toBeNull();
+    expect(screen.queryByTitle('タスクを隠す')).toBeNull();
+    expect(container.querySelector('.task-page')).toBeNull();
+  });
+
   it('★ 左の一覧からの「開いて」でパネルが増え、開いている部屋を店に知らせる', () => {
     const { container } = renderMulti();
     act(() => { useMultiTalkStore.getState().requestOpen({ id: 'r1', name: '営業' }); });

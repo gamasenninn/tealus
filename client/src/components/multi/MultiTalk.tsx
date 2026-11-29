@@ -52,6 +52,8 @@ function loadPanels(userId: string): TalkPanel[] {
 function MultiTalk() {
   const navigate = useNavigate();
   const userId = useAuthStore((s) => s.user?.id ?? 'anon');
+  // ★ 改善ループ 138: お客様はタスクを使えない (本体も 403)。左の一覧と同じく、ここでもボタンと帯を出さない
+  const isGuest = useAuthStore((s) => s.user?.role === 'guest');
   const pendingOpen = useMultiTalkStore((s) => s.pendingOpen);
   const sidebarHidden = useMultiTalkStore((s) => s.sidebarHidden);
   const tasksOpen = useMultiTalkStore((s) => s.tasksOpen);
@@ -278,8 +280,8 @@ function MultiTalk() {
         {/* ★ #507 開いている全パネルを一番下へ。中身は同じオリジンの iframe なので、部屋の画面の scroll:bottom を直接送る */}
         <button onClick={scrollAllToBottom} title="すべて最下部へ"><ArrowDownToLine size={18} /></button>
         {/* ★ docs/16 §5.1 右の帯にタスク一覧 (左の一覧を隠していても出し入れできるよう、ここにも置く) */}
-        <button className={tasksOpen ? 'active' : ''} onClick={() => useMultiTalkStore.getState().toggleTasks()}
-          title={tasksOpen ? 'タスクを隠す' : 'タスクを出す'} aria-pressed={tasksOpen}><ListChecks size={18} /></button>
+        {!isGuest && <button className={tasksOpen ? 'active' : ''} onClick={() => useMultiTalkStore.getState().toggleTasks()}
+          title={tasksOpen ? 'タスクを隠す' : 'タスクを出す'} aria-pressed={tasksOpen}><ListChecks size={18} /></button>}
         <div className="multi-toolbar-divider" />
         <button onClick={() => navigate('/talk')} title="シングルモードに戻る"><MonitorSmartphone size={18} /></button>
       </div>
@@ -392,7 +394,7 @@ function MultiTalk() {
         ))}
       </div>
 
-      {tasksOpen && (
+      {tasksOpen && !isGuest && (
         <aside className="multi-tasks" style={{ width: `${tasksWidth}px` }} aria-label="タスク">
           <div className="multi-tasks-grip" onPointerDown={startTasksResize} title="つまんで幅を変える" aria-hidden="true" />
           <div className="multi-tasks-body">

@@ -110,6 +110,42 @@ describe('タスク一覧 (docs/16)', () => {
       expect(titles).toEqual(['決める', '待ち', 'あとで', '個人']);
     });
 
+    /** 改善ループ 138: 「元の会話」は投稿のある部屋へ飛ぶ。タスクの部屋と投稿の部屋が違うことがある (AI が部屋だけ変えた・本番のタスク 8) */
+    describe('★ 元の会話の部屋 (source_room_id)', () => {
+      it('元の投稿の部屋を一覧で返す。タスクの部屋と違っても、部屋なしでも', async () => {
+        const pool = getTestPool();
+        const roomB = (await as(me).post('/api/rooms', { name: '別室', member_ids: [] })).body.room.id;
+        const msgB = (await pool.query(`INSERT INTO messages (room_id, sender_id, content, type) VALUES ($1, $2, 'b', 'text') RETURNING id`, [roomB, me.user.id])).rows[0].id;
+        await as(me).post('/api/tasks', { title: '食い違い', room_id: roomMine, source_message_ids: [msgB] });
+        await as(me).post('/api/tasks', { title: '部屋なし', source_message_ids: [msgMine] });
+        await as(me).post('/api/tasks', { title: 'つなぎなし', room_id: roomMine });
+        const ts = (await as(me).get('/api/tasks')).body.tasks as { title: string; source_room_id: string | null }[];
+        const by = (t: string) => ts.find((x) => x.title === t)!;
+        expect(by('食い違い').source_room_id).toBe(roomB);
+        expect((by('食い違い') as unknown as { source_room_name: string }).source_room_name).toBe('別室');
+        expect(by('部屋なし').source_room_id).toBe(roomMine);
+        expect(by('つなぎなし').source_room_id).toBeNull();
+      });
+
+      it('部屋を変えても元の投稿は残る (つなぎは外さない)', async () => {
+        const t = (await as(me).post('/api/tasks', { title: 'x', room_id: roomMine, source_message_ids: [msgMine] })).body.task;
+        const r = await as(me).patch(`/api/tasks/${t.id}`, { room_id: null });
+        expect(r.status).toBe(200);
+        expect(r.body.task).toEqual(expect.objectContaining({ room_id: null, source_message_ids: [msgMine], source_room_id: roomMine }));
+      });
+    });
+
+    it('★ 改善ループ 138: 部屋の指定が空文字なら「部屋なし」(以前は uuid の形で落ちて 500)', async () => {
+      const t = (await as(me).post('/api/tasks', { title: 'x', room_id: '' })).body.task;
+      expect(t.room_id).toBeNull();
+      const u = (await as(me).post('/api/tasks', { title: 'y', room_id: roomMine })).body.task;
+      const r = await as(me).patch(`/api/tasks/${u.id}`, { room_id: '' });
+      expect(r.status).toBe(200);
+      expect(r.body.task.room_id).toBeNull();
+      const b = (await asBot(me.user.id).post('/api/bot/tasks', { title: 'z', room_id: roomMine })).body.task;
+      expect((await asBot(me.user.id).patch(`/api/bot/tasks/${b.id}`, { room_id: '' })).body.task.room_id).toBeNull();
+    });
+
     /** docs/16 §8-7 (11-28): 保留は区分の 5 つ目。状態の held はやめた */
     describe('★ 保留 (区分 held)', () => {
       it('★★ 区分を保留にすると、いつ保留にしたかが入る。ほかの区分へ戻すと消える', async () => {

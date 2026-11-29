@@ -103,6 +103,27 @@ describe('MessageInput — 送れなかった音声・写真をもう一度送�
     expect(api.uploadVoice.mock.calls[1][3]).toBe('m9');
   });
 
+  it('★ 改善ループ 138: 返信なしで送って失敗 → 別の投稿に返信を選んでから「もう一度送る」でも、音声は返信にしない。選んだ返信先も消さない', async () => {
+    api.uploadVoice.mockRejectedValueOnce(new Error('切れました')).mockResolvedValueOnce({});
+    render(<MessageInput roomId="r1" />);
+    await recordAndSend();
+    act(() => { useMessageStore.getState().setReplyTo({ id: 'm7', sender_display_name: 'B', content: 'y' } as never); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'もう一度送る' })); });
+    await waitFor(() => expect(api.uploadVoice).toHaveBeenCalledTimes(2));
+    expect(api.uploadVoice.mock.calls[1][3]).toBeUndefined();
+    expect(useMessageStore.getState().replyTo?.id).toBe('m7');
+  });
+
+  it('★ 改善ループ 138: マルチトークのパネルで入力欄を広げたまま失敗したら、「もう一度送る」は広げた入力欄の中に出す (下に隠れない)', async () => {
+    api.uploadVoice.mockRejectedValueOnce(new Error('切れました'));
+    render(<MessageInput roomId="r1" collapsible />);
+    fireEvent.click(document.querySelector('.message-input-bar') as HTMLElement);
+    await recordAndSend();
+    const retry = await screen.findByRole('button', { name: 'もう一度送る' });
+    expect(retry.closest('.message-input-sheet')).toBeTruthy();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
   it('★★ 写真の送信に失敗しても同じ: 選んだ写真が残り、「もう一度送る」で同じ写真を送る', async () => {
     api.uploadMedia.mockRejectedValueOnce(new Error('切れました')).mockResolvedValueOnce({});
     const { container } = render(<MessageInput roomId="r1" />);
