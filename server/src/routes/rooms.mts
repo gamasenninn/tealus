@@ -620,7 +620,18 @@ router.put('/:id/hidden', requireMember, async (req, res) => {
 router.put('/:id', requireMemberOrSystemAdmin, requireGroup, requireRoomAdmin, async (req, res) => {
   const { id } = req.params;
   // 何を受け、何を断るかは純関数 (改善ループ 113、services/roomUpdate.mts)
-  const built = buildRoomUpdate(req.body, { isSystemAdmin: req.user!.role === 'admin' });
+  const isSystemAdmin = req.user!.role === 'admin';
+  // 通行証の付け外しを比べるため、今の app_urls を引く (システム管理者は比べないので引かない)
+  let currentAppUrls: unknown;
+  if (req.body?.app_urls !== undefined && !isSystemAdmin) {
+    try {
+      currentAppUrls = (await pool.query<{ app_urls: unknown }>('SELECT app_urls FROM rooms WHERE id = $1', [id])).rows[0]?.app_urls;
+    } catch (err) {
+      logger.error('Update room (read app_urls) error:', err);
+      return res.status(500).json({ error: E.SERVER_ERROR });
+    }
+  }
+  const built = buildRoomUpdate(req.body, { isSystemAdmin, currentAppUrls });
   if (!built.ok) return res.status(built.status).json({ error: built.error });
 
   try {

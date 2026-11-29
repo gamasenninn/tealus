@@ -38,6 +38,8 @@
 - タスク一覧: 上で部屋を絞ってから「足す」で足しても「部屋なし」に入っていた (画面がいつも部屋を空で送っていた。採用者の知らせ)。絞っている部屋に入れ、足す先を「# 部屋 に足します」と出す
 
 ### Changed
+- アプリの通行証 (docs/11) を新しく付けられるのはシステム管理者だけにした (部屋の管理者は 403。付いているものを残す・外すのはできる)
+- bot の edit-history が本文そのもの `text_content` も返す (部分置換で直す道具はこちらを使う)。transcribe_media は音声メッセージと動画だけ (添付の音声ファイルは file 型で、案内も直した)
 - agent-server の `npm run dev` を nodemon から `node --watch` に (nodemon は agent-server に入っていなかった)。`agent-server/nodemon.json` を消した。本番の `npm start` は変わらない
 - 通話の窓を開けなかったときは知らせるだけで、通話は終えない (iPhone のホーム画面アプリで開いても null が返る場合に相手まで切らないため)
 - タスクの状態 (status) の `held` をやめた (画面から入れる口が無く使われていなかった)。051 が `held` の行を区分の保留へ移す。`GET /api/tasks?status=held` は区分が保留の残りを返す (前の版の tealus-mcp の絞りのまま使える)。`status: 'held'` を書くと 400

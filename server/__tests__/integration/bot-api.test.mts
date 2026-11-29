@@ -1593,6 +1593,7 @@ describe('Bot API', () => {
         .get(`/api/bot/messages/${voiceMsgId}/edit-history`)
         .set('Authorization', `Bearer ${bot.token}`);
       expect(res.body.current_content).toBe('user corrected');
+      expect(res.body.text_content).toBeNull();   // 本文そのものは空 (部分置換の道具 edit_message はこちらを使う。改善ループ 142)
     });
 
     it('★ 改善ループ 140: 文字起こしのやり直し中 (本文の無い新しい版) でも、本文のある最後の版を返す', async () => {

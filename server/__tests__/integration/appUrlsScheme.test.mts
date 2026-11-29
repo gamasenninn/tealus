@@ -53,7 +53,9 @@ describe('app_urls / portal_links の URL の種類', () => {
     expect((await put([{ title: { a: 1 }, url: 'https://x.example.com' }])).status).toBe(400);
     expect((await put([{ title: 'A', url: 'https://x.example.com', ratio: '50' }])).status).toBe(400);
     expect((await put([{ title: 'A', url: 'https://x.example.com', pass: 'yes' }])).status).toBe(400);
-    expect((await put([{ title: 'A', url: 'https://x.example.com', ratio: 40, pass: true, auto_open: false, wake_lock: true }])).status).toBe(200);
+    expect((await put([{ title: 'A', url: 'https://x.example.com', ratio: 40, pass: false, auto_open: false, wake_lock: true }])).status).toBe(200);
+    // ★ 通行証を新しく付けられるのはシステム管理者だけ (11-29。部屋の管理者は 403)
+    expect((await put([{ title: 'A', url: 'https://x.example.com', pass: true }])).status).toBe(403);
   });
 
   it('★ 空の配列 (全部消す) は通る', async () => {

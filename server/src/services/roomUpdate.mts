@@ -20,7 +20,16 @@ export type RoomUpdateResult =
   | { ok: true; sets: Array<[string, unknown]> }
   | { ok: false; status: 400 | 403; error: string };
 
-export function buildRoomUpdate(body: Record<string, unknown>, { isSystemAdmin }: { isSystemAdmin: boolean }): RoomUpdateResult {
+/** 通行証を付けている URL の一覧 (付け外しの比べに使う) */
+function passUrls(list: unknown): Set<string> {
+  if (!Array.isArray(list)) return new Set();
+  return new Set(list.filter((o) => o && typeof o === 'object' && (o as { pass?: unknown }).pass === true).map((o) => String((o as { url?: unknown }).url)));
+}
+
+export function buildRoomUpdate(
+  body: Record<string, unknown>,
+  { isSystemAdmin, currentAppUrls }: { isSystemAdmin: boolean; currentAppUrls?: unknown },
+): RoomUpdateResult {
   const {
     name, allow_member_transcription_edit, is_announcement, app_urls, message_edit_policy,
     voice_conversation_enabled, voice_conversation_tools, voice_conversation_denied_tools, push_machine_posts,
@@ -41,6 +50,13 @@ export function buildRoomUpdate(body: Record<string, unknown>, { isSystemAdmin }
   if (is_announcement !== undefined) sets.push(['is_announcement', is_announcement]);
   if (app_urls !== undefined) {
     if (!isValidAppUrls(app_urls)) return { ok: false, status: 400, error: 'アプリの URL は http:// か https:// で始めてください' };
+    // ★ 通行証 (docs/11) を新しく付けられるのはシステム管理者だけ (お知らせと同じ扱い)。部屋の管理者は、すでに付いているものを
+    //   そのまま残す・外すことはできる。通行証を出すかは「部屋のメンバーか」で決まるので、付けられる人を絞らないと守り分けにならない
+    if (!isSystemAdmin) {
+      const before = passUrls(currentAppUrls);
+      const added = [...passUrls(app_urls)].filter((u) => !before.has(u));
+      if (added.length > 0) return { ok: false, status: 403, error: '通行証を付けられるのはシステム管理者だけです' };
+    }
     sets.push(['app_urls', JSON.stringify(app_urls)]);
   }
   if (message_edit_policy !== undefined) sets.push(['message_edit_policy', message_edit_policy]);

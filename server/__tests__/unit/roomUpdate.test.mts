@@ -23,6 +23,26 @@ describe('buildRoomUpdate', () => {
     ] });
   });
 
+  describe('★ 通行証 (docs/11) を新しく付けられるのはシステム管理者だけ (11-29 portal班の確認から)', () => {
+    const cur = [{ url: 'https://a.example/x', pass: true }, { url: 'https://b.example/y' }];
+    it('部屋の管理者が通行証を新しく付けると 403', () => {
+      const r = buildRoomUpdate({ app_urls: [...cur, { url: 'https://c.example/z', pass: true }] }, { isSystemAdmin: false, currentAppUrls: cur });
+      expect(r).toEqual({ ok: false, status: 403, error: '通行証を付けられるのはシステム管理者だけです' });
+    });
+    it('付いていなかった URL に付けるのも 403', () => {
+      const r = buildRoomUpdate({ app_urls: [cur[0], { url: 'https://b.example/y', pass: true }] }, { isSystemAdmin: false, currentAppUrls: cur });
+      expect(r.ok).toBe(false);
+    });
+    it('すでに付いているものを残す・外す・ほかを足すのは部屋の管理者でもできる', () => {
+      expect(buildRoomUpdate({ app_urls: [...cur, { url: 'https://d.example' }] }, { isSystemAdmin: false, currentAppUrls: cur }).ok).toBe(true);
+      expect(buildRoomUpdate({ app_urls: [{ url: 'https://a.example/x', pass: false }] }, { isSystemAdmin: false, currentAppUrls: cur }).ok).toBe(true);
+      expect(buildRoomUpdate({ app_urls: [] }, { isSystemAdmin: false, currentAppUrls: cur }).ok).toBe(true);
+    });
+    it('システム管理者は付けられる', () => {
+      expect(buildRoomUpdate({ app_urls: [{ url: 'https://c.example/z', pass: true }] }, { isSystemAdmin: true }).ok).toBe(true);
+    });
+  });
+
   it('何も来なければ 400', () => {
     expect(buildRoomUpdate({}, roomAdmin)).toEqual({ ok: false, status: 400, error: '更新する項目がありません' });
   });

@@ -745,8 +745,12 @@ router.get('/messages/:id/media', scopeByMessage, requireUuidId, async (req, res
       response.error = `ファイルサイズが上限 (${BOT_MEDIA_MAX_SIZE / 1024 / 1024}MB) を超えています。data_base64 は省略。`;
       // ★ #646 動画・音声は中身 (話した内容) を文字起こしで取れる。朝礼の議事録トリガーで AI が 33〜72MB の動画を取りに来て、
       //   この文面だけを受けて transcribe_media に寄り道していた (10-15〜11-07 で 16 件)。道具はこの文面をそのまま AI に渡す
-      if (/^(video|audio)\//.test(sel.mime_type || '')) {
-        response.error += ' 動画・音声の内容 (話している内容) は transcribe_media(message_id) で文字起こしを取ってください。';
+      // ★ 改善ループ 142: transcribe_media が受けるのは音声メッセージと動画だけ。添付の mp3 などは file 型で 400 になり、
+      //   この案内のとおりに呼んだ AI が行き止まりになった
+      if (/^video\//.test(sel.mime_type || '')) {
+        response.error += ' 動画の内容 (話している内容) は transcribe_media(message_id) で文字起こしを取ってください。';
+      } else if (/^audio\//.test(sel.mime_type || '')) {
+        response.error += ' 添付の音声ファイルは文字起こしできません (transcribe_media は音声メッセージと動画だけ)。内容が要るなら投稿した人に聞いてください。';
       }
     } else {
       // ★ 非同期で読む (改善ループ 13 回目)。apps の画像取得が 1 日 7 千回あり、10MB の動画なら同期の間は全員が止まる
@@ -818,10 +822,10 @@ router.post('/messages/:id/transcribe', scopeByMessage, requireUuidId, async (re
       return res.status(410).json({ error: 'メッセージは削除されています' });
     }
 
-    // 2. type check (voice / video / audio のみ対応)
-    if (!['voice', 'video', 'audio'].includes(msg.type)) {
+    // 2. type check (音声メッセージと動画のみ。投稿の種類に audio は無い。添付の mp3 などは file 型)
+    if (!['voice', 'video'].includes(msg.type)) {
       return res.status(400).json({
-        error: `${msg.type} 型はサポート対象外。voice / video / audio のみ。`,
+        error: `${msg.type} 型はサポート対象外。音声メッセージ (voice) と動画 (video) のみ。添付の音声ファイルは文字起こしできません。`,
         message_type: msg.type,
       });
     }
@@ -1008,6 +1012,9 @@ router.get('/messages/:id/edit-history', scopeByMessage, requireUuidId, async (r
       created_at_local: formatLocalTime(msg.created_at),
       // ★ 改善ループ 139: 音声・動画は本文が空。道具の説明 (1 件の全文は current_content) に合わせ、最新の文字起こしを入れる
       //   やり直し中・失敗の新しい版は本文が空なので、本文のある最後の版を使う (改善ループ 140)
+      // ★ 改善ループ 142: 本文そのもの (音声なら添えた文、無ければ null)。部分置換で直す道具 (edit_message) はこちらを使う。
+      //   current_content (音声は文字起こし) を元にすると、音声の文字起こしが本文として書き込まれてしまう
+      text_content: msg.content || null,
       current_content: msg.content || [...transResult.rows].reverse().map((v) => v.formatted_text || v.raw_text).find(Boolean) || null,
       text_edit_history: editsResult.rows,
       voice_transcription_versions: transResult.rows,
