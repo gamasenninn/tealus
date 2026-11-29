@@ -82,9 +82,13 @@ export async function listTasks(ownerId: string, opts: { status?: string; roomId
   return rows;
 }
 
+/** タスクは ID (UUID) でも、画面の番号 (会社全体の通し番号) でも指せる。AI が利用者の「12 番」をそのまま渡しても通る (改善ループ 139) */
+const isTaskNumber = (id: string) => /^[1-9][0-9]{0,9}$/.test(id);
+
 export async function getTask(id: string, ownerId: string): Promise<TaskRow | null> {
-  if (!isUuid(id)) return null;
-  const { rows } = await query<TaskRow>(`${SELECT} WHERE t.id = $1 AND t.owner_id = $2`, [id, ownerId]);
+  if (!isUuid(id) && !isTaskNumber(id)) return null;
+  const col = isUuid(id) ? 't.id' : 't.number';
+  const { rows } = await query<TaskRow>(`${SELECT} WHERE ${col} = $1 AND t.owner_id = $2`, [isUuid(id) ? id : Number(id), ownerId]);
   return rows[0] ?? null;
 }
 
@@ -177,13 +181,14 @@ export async function updateTask(id: string, ownerId: string, actorId: string, p
   else if (patch.section !== undefined && patch.section !== 'held' && cur.section === 'held') sets.push('held_at = NULL');
   if (sets.length === 0) return cur;
   sets.push('updated_at = now()');
-  params.push(id, ownerId);
+  params.push(cur.id, ownerId);
   await pool.query(`UPDATE tasks SET ${sets.join(', ')} WHERE id = $${params.length - 1} AND owner_id = $${params.length}`, params);
-  return getTask(id, ownerId);
+  return getTask(cur.id, ownerId);
 }
 
 export async function deleteTask(id: string, ownerId: string): Promise<boolean> {
-  if (!isUuid(id)) return false;
-  const r = await pool.query('DELETE FROM tasks WHERE id = $1 AND owner_id = $2', [id, ownerId]);
+  const cur = await getTask(id, ownerId);
+  if (!cur) return false;
+  const r = await pool.query('DELETE FROM tasks WHERE id = $1 AND owner_id = $2', [cur.id, ownerId]);
   return (r.rowCount ?? 0) > 0;
 }

@@ -1,5 +1,6 @@
 import { useVersionCheck } from '../../hooks/useVersionCheck';
 import { resetAppCache } from '../../services/resetAppCache';
+import { isEmbeddedInSameApp } from '../../utils/embedded';
 import './UpdateBanner.css';
 
 /**
@@ -9,7 +10,7 @@ import './UpdateBanner.css';
  * precache から古い画面を返し続ける。SW を通らない `GET /api/version` で自力で気づき、
  * ユーザーの操作で確実に載せ替える。
  */
-function UpdateBanner() {
+function UpdateBannerInner() {
   const { updateAvailable } = useVersionCheck();
 
   if (!updateAvailable) return null;
@@ -28,6 +29,14 @@ function UpdateBanner() {
       <button className="update-banner-btn" onClick={reload}>再読み込み</button>
     </div>
   );
+}
+
+/**
+ * ★ 改善ループ 139: マルチトークのパネルの中には出さず、版も確かめない (パネルごとに問い合わせていた)。
+ *   パネルの帯を押すと、そのパネルだけが新しくなり外側とほかのパネルは古いままだった。外側を読み直せばパネルも読み直される
+ */
+function UpdateBanner() {
+  return isEmbeddedInSameApp() ? null : <UpdateBannerInner />;
 }
 
 export default UpdateBanner;

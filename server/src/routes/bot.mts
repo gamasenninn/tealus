@@ -1006,7 +1006,8 @@ router.get('/messages/:id/edit-history', scopeByMessage, requireUuidId, async (r
       is_edited: msg.is_edited,
       created_at: msg.created_at,
       created_at_local: formatLocalTime(msg.created_at),
-      current_content: msg.content,
+      // ★ 改善ループ 139: 音声・動画は本文が空。道具の説明 (1 件の全文は current_content) に合わせ、最新の文字起こしを入れる
+      current_content: msg.content || (() => { const v = transResult.rows[transResult.rows.length - 1]; return v ? (v.formatted_text ?? v.raw_text) : null; })(),
       text_edit_history: editsResult.rows,
       voice_transcription_versions: transResult.rows,
     });
@@ -1284,21 +1285,25 @@ router.post('/mark-read', async (req, res) => {
   try {
     // Find the latest message and its room
     // ★ 自分がメンバーの部屋のメッセージだけ (以前はどの部屋の既読位置でも書けた)
-    const latestMsg = await pool.query<Pick<MessageRow, 'id' | 'room_id' | 'created_at'>>(
+    // ★ 改善ループ 139: count は実際に効いた件数。以前は渡した件数をそのまま返し、入っていない部屋の ID を混ぜても全部済んだように見えた
+    const found = await pool.query<Pick<MessageRow, 'id' | 'room_id' | 'created_at'>>(
       `SELECT m.id, m.room_id, m.created_at FROM messages m
        JOIN room_members rm ON rm.room_id = m.room_id AND rm.user_id = $2
        WHERE m.id = ANY($1::uuid[])
-       ORDER BY m.created_at DESC LIMIT 1`,
+       ORDER BY m.created_at DESC`,
       [message_ids.filter(isUuid), userId]
     );
 
-    if (latestMsg.rows.length > 0) {
-      const { id, room_id, created_at } = latestMsg.rows[0];
+    // 部屋ごとに、いちばん新しい 1 件まで既読位置を進める (以前は全体で 1 件 = 1 部屋だけ進んだ)
+    const seen = new Set<string>();
+    for (const { id, room_id, created_at } of found.rows) {
+      if (seen.has(room_id)) continue;
+      seen.add(room_id);
       await advanceReadCursor(pool, room_id, userId, id, created_at);   // ★ 改善ループ 69
     }
 
-    logger.info(`Bot mark-read: ${message_ids.length} messages`);
-    res.json({ success: true, count: message_ids.length });
+    logger.info(`Bot mark-read: ${found.rows.length}/${message_ids.length} messages, ${seen.size} rooms`);
+    res.json({ success: true, count: found.rows.length, ignored: message_ids.length - found.rows.length, rooms: seen.size });
   } catch (err) {
     logger.error('Bot mark-read error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });

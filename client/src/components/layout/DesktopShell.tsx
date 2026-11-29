@@ -14,6 +14,7 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import RoomList from '../room-list/RoomList';
 import { useMultiTalkStore } from '../../stores/multiTalkStore';
+import { isEmbeddedInSameApp } from '../../utils/embedded';
 import './DesktopShell.css';
 
 function DesktopShell() {
@@ -22,7 +23,9 @@ function DesktopShell() {
   // ★ #502 マルチトークのパネルの中身 (iframe の `/rooms/:id?embed=true`) では一覧を出さず、動かさない。
   //   包んでいたので、見えない RoomList がパネルの数だけ動き、通知音が重なっていた (パネル 3 枚で 4 回)。
   //   新着の音は外側の 1 つが鳴らす
-  if (new URLSearchParams(search).get('embed') === 'true') {
+  // ★ 改善ループ 139: URL だけでなく「親も同じ Tealus の画面か」でも見る。パネルの中で検索・ファイルへ移ると embed=true が落ち、
+  //   一覧が動き出して新着の音が 2 回鳴っていた
+  if (new URLSearchParams(search).get('embed') === 'true' || isEmbeddedInSameApp()) {
     return <Outlet />;
   }
   const onTalk = pathname === '/talk';

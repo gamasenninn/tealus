@@ -30,3 +30,15 @@ describe('isEmbeddedInSameApp (#509)', () => {
   });
 });
 
+
+describe('openLinksInNewTab (改善ループ 139)', () => {
+  it('★ パネルの中では target の無いリンクを新しいタブで開く (base target=_blank を 1 つだけ)', async () => {
+    const { openLinksInNewTab } = await import('../src/utils/embedded');
+    openLinksInNewTab(document);
+    openLinksInNewTab(document);
+    const bases = document.querySelectorAll('base[data-panel-links]');
+    expect(bases).toHaveLength(1);
+    expect((bases[0] as HTMLBaseElement).target).toBe('_blank');
+    bases[0].remove();
+  });
+});

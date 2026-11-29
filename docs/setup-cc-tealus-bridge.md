@@ -84,7 +84,7 @@ Claude Code の MCP 設定ファイル (`~/.claude.json` または同等の場�
   "mcpServers": {
     "tealus": {
       "command": "npx",
-      "args": ["-y", "github:gamasenninn/tealus-mcp"],
+      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.20.0"],
       "env": {
         "TEALUS_API_URL": "http://localhost:3000",
         "TEALUS_USER_ID": "AI_AGENT",
@@ -220,7 +220,7 @@ node -e "require('dotenv').config(); console.log(require('jsonwebtoken').sign({u
         "tealus": {
           "type": "stdio",
           "command": "npx",
-          "args": ["-y", "github:gamasenninn/tealus-mcp"],
+          "args": ["-y", "github:gamasenninn/tealus-mcp#v0.20.0"],
           "env": { "TEALUS_API_URL": "...", "TEALUS_USER_ID": "...", "TEALUS_PASSWORD": "..." }
         },
         "tealus-http": {
@@ -265,9 +265,9 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 - **公開**: tealus host を public expose する場合は HTTPS / reverse proxy (nginx 等) で TLS 終端必須。`<JWT>` は適切な expiry で運用、漏洩時は `JWT_SECRET` rotate で全 token 失効。
 - **詳細**: [tealus-mcp README v0.12.x](https://github.com/gamasenninn/tealus-mcp#http-transport-リモート利用-v0120) 参照。
 
-## 提供される MCP tool (19 個 + 設定したときだけ出る send_file)
+## 提供される MCP tool (22 個 + 設定したときだけ出る send_file)
 
-[tealus-mcp v0.18.0 時点](https://github.com/gamasenninn/tealus-mcp)。**ツール数は版で変わる**ので、`/mcp` の表示と食い違うときは自分の tealus-mcp の版を確認すること:
+[tealus-mcp v0.20.0 時点](https://github.com/gamasenninn/tealus-mcp)。★ タスクの道具 3 つは v0.19.0 から。班の `.mcp.json` が古い版に固定されていると出ない (改善ループ 139 で 19 個の班を見つけた)。**ツール数は版で変わる**ので、`/mcp` の表示と食い違うときは自分の tealus-mcp の版を確認すること:
 
 | Tool | 用途 |
 |---|---|
@@ -290,7 +290,10 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 | `delete_room` | グループルーム削除 (creator + solo member のみ) |
 | `list_rooms` | 参加中ルーム一覧 |
 | `join_room` | ルームに参加 |
-| `mark_read` | 既読化 |
+| `mark_read` | 既読化 (部屋ごとに、渡した中でいちばん新しい投稿まで進める。`count` は実際に効いた件数) |
+| `list_tasks` | 頼んだ人のタスク一覧 (docs/16)。区分に保留 (`held`) もある |
+| `add_task` | タスクを足す (部屋・元の投稿・期限。保留には入れられない) |
+| `update_task` | タスクを直す。`task_id` は ID でも画面の番号 (12 など) でもよい。部屋を外すときは `room_id: ""` (済み・保留の出し入れは人だけ) |
 
 詳細は [tealus-mcp README](https://github.com/gamasenninn/tealus-mcp#readme) 参照。
 
@@ -713,7 +716,7 @@ PaneDeck が知れるのは「ペインに送った」までです。**処理し
 → MCP server の登録ミス。確認順:
 
 1. `~/.claude.json` (or 設定ファイル) の JSON が valid か (構文エラーで全 MCP が読まれない可能性)
-2. `mcpServers.tealus.command` が `npx`、`args` が `["-y", "github:gamasenninn/tealus-mcp"]` か
+2. `mcpServers.tealus.command` が `npx`、`args` が `["-y", "github:gamasenninn/tealus-mcp#vX.Y.Z"]` か (★ 版を付ける。付けないと npx の手元の写し次第で版が決まる)
 3. Claude Code を再起動したか (設定変更は再起動必須)
 4. `npx clear-npx-cache` 後に再起動 (古い tealus-mcp が cache されてる可能性)
 

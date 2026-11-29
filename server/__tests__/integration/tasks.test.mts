@@ -135,6 +135,18 @@ describe('タスク一覧 (docs/16)', () => {
       });
     });
 
+    it('★ 改善ループ 139: タスクは画面の番号でも指せる (AI が「12 番」を task_id に渡すと見つからなかった)', async () => {
+      const t = (await as(me).post('/api/tasks', { title: '番号で' })).body.task;
+      const r = await as(me).patch(`/api/tasks/${t.number}`, { title: '番号で直した' });
+      expect(r.status).toBe(200);
+      expect(r.body.task.id).toBe(t.id);
+      const b = await asBot(me.user.id).patch(`/api/bot/tasks/${t.number}`, { note: 'AI から' });
+      expect(b.status).toBe(200);
+      expect(b.body.task.note).toBe('AI から');
+      expect((await as(other).patch(`/api/tasks/${t.number}`, { title: 'x' })).status).toBe(404);
+      expect((await as(me).del(`/api/tasks/${t.number}`)).status).toBe(200);
+    });
+
     it('★ 改善ループ 138: 部屋の指定が空文字なら「部屋なし」(以前は uuid の形で落ちて 500)', async () => {
       const t = (await as(me).post('/api/tasks', { title: 'x', room_id: '' })).body.task;
       expect(t.room_id).toBeNull();

@@ -6,7 +6,7 @@ import { useCapabilityStore } from './stores/capabilityStore';
 import { initLaunchFiles } from './services/launchFiles';
 import { installGlobalErrorHandlers, reportClientError } from './services/errorReport';
 import { checkBoot, forgetBoots, BOOT_LOOP_LIMIT } from './services/bootGuard';
-import { isEmbeddedInSameApp } from './utils/embedded';
+import { isEmbeddedInSameApp, openLinksInNewTab } from './utils/embedded';
 import AppErrorBoundary from './components/AppErrorBoundary';
 import './index.css';
 import './styles/markdown.css';
@@ -33,6 +33,8 @@ function storageOrNull(): Storage | null {
 //   本体へは超えた最初の 1 回だけ知らせる (止まっている間も毎回知らせると、それが新しい連打になる)
 const storage = storageOrNull();
 const boot = checkBoot(storage, isEmbeddedInSameApp());
+// ★ 改善ループ 139: マルチトークのパネルの中では、本文のリンクで パネルそのものが別のページへ移らないようにする
+if (isEmbeddedInSameApp()) openLinksInNewTab();
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 
 if (boot.looping) {

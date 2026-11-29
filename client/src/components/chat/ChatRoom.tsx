@@ -36,6 +36,7 @@ import { isCancellableStatus } from '../../utils/agentStatus';
 import { roomSearchAction } from '../../utils/searchNav';
 import { useCapabilityStore } from '../../stores/capabilityStore';
 import './ChatRoom.css';
+import { isEmbeddedInSameApp } from '../../utils/embedded';
 import { useRoomRemovedRedirect } from '../../hooks/useRoomRemovedRedirect';
 
 
@@ -69,7 +70,8 @@ function ChatRoom() {
   // Search params
   const targetMsgId = searchParams.get('msg');
   const searchKeyword = searchParams.get('q');
-  const isEmbed = searchParams.get('embed') === 'true';
+  // ★ 改善ループ 139: パネルの中で検索結果から部屋へ戻ると embed=true が落ちていた。親が同じ Tealus の画面ならパネルとして扱う
+  const isEmbed = searchParams.get('embed') === 'true' || isEmbeddedInSameApp();
   useEffect(() => {
     if (targetMsgId && messages.length > 0) {
       setTimeout(() => {

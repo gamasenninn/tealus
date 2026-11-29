@@ -3,6 +3,7 @@ import { getSocket } from '../services/socket';
 import { useAuthStore } from '../stores/authStore';
 import { useCapabilityStore } from '../stores/capabilityStore';
 import { notify } from '../stores/confirmStore';
+import { isEmbeddedInSameApp } from '../utils/embedded';
 
 // --- Socket.IO / CustomEvent payload (client が消費するフィールドのみ最小型付け) ---
 
@@ -69,7 +70,10 @@ export function useCallNotification(): UseCallNotificationResult {
       });
     };
 
-    socket.on('call:incoming', handleIncoming);
+    // ★ 改善ループ 139: マルチトークのパネルの中では着信を聞かない。全パネルに着信の画面が出て、残りを「拒否」で消すと相手の通話が切れた。
+    //   着信は外側の窓の 1 つだけが出す (パネルから掛けた通話の終わり・断りは聞く)
+    const inPanel = isEmbeddedInSameApp();
+    if (!inPanel) socket.on('call:incoming', handleIncoming);
     socket.on('call:ended', handleEnded);
     socket.on('call:rejected', handleRejected);
 

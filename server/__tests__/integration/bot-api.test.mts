@@ -1588,6 +1588,21 @@ describe('Bot API', () => {
       expect(res.body.voice_transcription_versions).toEqual([]);
     });
 
+    it('★ 改善ループ 139: 音声の current_content は最新の文字起こし (以前は本文の空を返し、道具の「全文は current_content」が効かなかった)', async () => {
+      const res = await request(app)
+        .get(`/api/bot/messages/${voiceMsgId}/edit-history`)
+        .set('Authorization', `Bearer ${bot.token}`);
+      expect(res.body.current_content).toBe('user corrected');
+    });
+
+    it('★ 改善ループ 139: mark-read の count は実際に効いた件数 (入っていない部屋・ID の形でないものは数えない)', async () => {
+      const ok = await request(app).post('/api/bot/mark-read').set('Authorization', `Bearer ${bot.token}`)
+        .send({ message_ids: [textMsgId, 'not-a-uuid', '00000000-0000-0000-0000-000000000000'] });
+      expect(ok.status).toBe(200);
+      expect(ok.body.count).toBe(1);
+      expect(ok.body.ignored).toBe(2);
+    });
+
     it('returns voice transcription versions for voice message', async () => {
       const res = await request(app)
         .get(`/api/bot/messages/${voiceMsgId}/edit-history`)
