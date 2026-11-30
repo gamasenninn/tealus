@@ -7,6 +7,7 @@
 import pg from 'pg';
 import { pool } from '../db/pool.mts';
 import { isUuid } from '../utils/uuid.mts';
+import { deriveTaskUpdate } from './taskUpdateRules.mts';
 
 export const TASK_SECTIONS = ['decide', 'do', 'waiting', 'later', 'held'] as const;
 export const TASK_STATUSES = ['open', 'done'] as const;
@@ -209,7 +210,6 @@ export async function createTask(ownerId: string, createdBy: string, input: Reco
   return (await getTask(rows[0].id, ownerId))!;
 }
 
-const EDITABLE = ['title', 'note', 'section', 'status', 'room_id', 'source_message_ids', 'sort_order', 'ai_suggests_done', 'due_date', 'shared'] as const;
 
 /** 直す。見つからない (他人のもの) なら null。done にすると時刻と人を入れ AI の印を下ろす。done から戻すと消す */
 export async function updateTask(id: string, ownerId: string, actorId: string, patch: Record<string, unknown>): Promise<TaskRow | null> {
@@ -220,31 +220,16 @@ export async function updateTask(id: string, ownerId: string, actorId: string, p
   if (patch.ai_suggests_done !== undefined && typeof patch.ai_suggests_done !== 'boolean') throw new TaskInputError('ai_suggests_done は true / false です', 400);
   if (patch.number !== undefined) throw new TaskInputError('番号は変えられません', 400);
   await checkScope(ownerId, patch.room_id as string | null | undefined, patch.source_message_ids as string[] | undefined);
-  // ★ 共有はタスクの部屋の人に見せるもの (docs/16 §7.1 の 1)。部屋なしでは付けられず、部屋を外したら共有も外す
+  // ★ 共有はタスクの部屋の人に見せるもの (docs/16 §7.1 の 1)。部屋なしでは付けられない
   const roomAfter = patch.room_id !== undefined ? patch.room_id : cur.room_id;
   if (patch.shared === true && !roomAfter) throw new TaskInputError(NO_ROOM_NO_SHARE, 400);
-  // ★ リファクタリングループ 1: 部屋が消えて (外部キーで NULL) 共有の印だけ残ったタスクに部屋を付けると、黙って新しい部屋へ共有していた
-  if ((!roomAfter || !cur.room_id) && cur.shared && patch.shared === undefined) patch = { ...patch, shared: false };
 
-  const sets: string[] = [];
+  // 一緒に変わる欄 (済みの時刻と人・AI の印・保留の時刻・部屋を外したら共有も外す) は services/taskUpdateRules の 1 か所
+  // (リファクタリングループ 14。以前はここで $n の組み立てと混ざっていた)
+  const { values, raw } = deriveTaskUpdate(cur, patch, actorId);
   const params: unknown[] = [];
-  const set = (col: string, v: unknown, cast = '') => { params.push(v); sets.push(`${col} = $${params.length}${cast}`); };
-  for (const k of EDITABLE) {
-    if (patch[k] === undefined) continue;
-    if (k === 'title') set(k, (patch[k] as string).trim());
-    else if (k === 'source_message_ids') set(k, [...new Set(patch[k] as string[])], '::uuid[]');
-    else if (k === 'due_date') set(k, patch[k], '::date');
-    else set(k, patch[k]);
-  }
-  if (patch.status === 'done' && cur.status !== 'done') {
-    set('done_by', actorId); sets.push('done_at = now()');
-    if (patch.ai_suggests_done === undefined) set('ai_suggests_done', false);
-  } else if (patch.status !== undefined && patch.status !== 'done' && cur.status === 'done') {
-    sets.push('done_at = NULL', 'done_by = NULL');
-  }
-  // 保留に入れたら時刻を入れ、出したら消す (保留のまま直しても時刻は変えない)
-  if (patch.section === 'held' && cur.section !== 'held') sets.push('held_at = now()');
-  else if (patch.section !== undefined && patch.section !== 'held' && cur.section === 'held') sets.push('held_at = NULL');
+  const sets = values.map(({ col, value, cast }) => { params.push(value); return `${col} = $${params.length}${cast ?? ''}`; });
+  sets.push(...raw);
   if (sets.length === 0) return cur;
   sets.push('updated_at = now()');
   params.push(cur.id, ownerId);
