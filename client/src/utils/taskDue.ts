@@ -6,14 +6,13 @@
  * ★ 保留 (区分 held、11-28) には出さない・数えない。時間稼ぎのために置いたものを急かさない (docs/16 §5)
  */
 import type { Task } from '../types';
+import { localDateKey } from './format';
 
 type DueLike = Pick<Task, 'due_date' | 'status'> & { section?: Task['section'] };
 export type DueState = 'overdue' | 'today' | null;
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
 export function localToday(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return localDateKey(now);   // 写しを utils/format に (リファクタリングループ 8)
 }
 
 /** 'YYYY-MM-DD' どうしは字の順 = 日付の順 */

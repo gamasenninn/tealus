@@ -3,7 +3,7 @@
  * 集約前 (VoiceBubble/VoiceEditModal の formatTime, MessageBubble の formatTime) の振る舞いを固定。
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { formatDuration, formatClockTime, formatRelativeDay } from '../src/utils/format';
+import { formatDuration, formatClockTime, formatRelativeDay, localDateKey, formatDateSmartYear } from '../src/utils/format';
 
 describe('formatDuration', () => {
   it('0 / NaN / Infinity は "0:00"', () => {
@@ -71,5 +71,24 @@ describe('formatRelativeDay', () => {
 
   it('不正な日時は空文字', () => {
     expect(at('not-a-date')).toBe('');
+  });
+});
+
+// リファクタリングループ 8 (11-30)
+describe('localDateKey', () => {
+  it('見ている人の時刻で YYYY-MM-DD (ゼロ詰め)', () => {
+    expect(localDateKey(new Date(2026, 0, 5, 0, 30))).toBe('2026-01-05');
+    expect(localDateKey(new Date(2026, 11, 31, 23, 59))).toBe('2026-12-31');
+  });
+});
+
+describe('formatDateSmartYear', () => {
+  const now = new Date(2026, 10, 30, 12, 0);
+  it('今年なら年を出さない・今年でなければ出す', () => {
+    expect(formatDateSmartYear(new Date(2026, 1, 3).toISOString(), { month: 'long', now })).not.toMatch(/2026/);
+    expect(formatDateSmartYear(new Date(2025, 11, 28).toISOString(), { month: 'long', now })).toMatch(/2025/);
+  });
+  it('withTime なら時刻を添える (HH:MM)', () => {
+    expect(formatDateSmartYear(new Date(2026, 1, 3, 9, 5).toISOString(), { month: 'short', withTime: true, now })).toMatch(/ 09:05$/);
   });
 });

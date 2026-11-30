@@ -39,3 +39,23 @@ export function formatRelativeDay(dateStr: string): string {
   if (days < 365) return `${Math.floor(days / 30)}か月前`;
   return `${Math.floor(days / 365)}年前`;
 }
+
+/**
+ * 見ている人の時刻での 'YYYY-MM-DD'。★ toISOString() は UTC なので使わない (日本の朝 9 時前が前の日になる)。
+ * リファクタリングループ 8 (11-30): タスクの今日・日付の札・日付へ飛ぶ暦の 3 か所の写しを 1 つに
+ */
+export function localDateKey(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * 日付 (と時刻)。今年でなければ年も出す (年をまたぐと「12月28日」がどの年か分からない。改善ループ 143・144)。
+ * リファクタリングループ 8: 検索結果とホームのお知らせの 2 か所の写しを 1 つに
+ */
+export function formatDateSmartYear(dateStr: string, opts: { month: 'long' | 'short'; withTime?: boolean; now?: Date }): string {
+  const d = new Date(dateStr);
+  const year = d.getFullYear() !== (opts.now ?? new Date()).getFullYear() ? 'numeric' : undefined;
+  const date = d.toLocaleDateString('ja-JP', { year, month: opts.month, day: 'numeric' });
+  return opts.withTime ? `${date} ${formatClockTime(dateStr)}` : date;
+}

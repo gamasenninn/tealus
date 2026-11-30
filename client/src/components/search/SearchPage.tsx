@@ -7,6 +7,7 @@ import { ArrowLeft, CheckSquare, Square, X, RefreshCw } from 'lucide-react';
 import type { Message, Tag } from '../../types';
 import './SearchPage.css';
 import { notifyFailure } from '../../stores/confirmStore';
+import { formatDateSmartYear } from '../../utils/format';
 
 // search API は TODO 属性 + room 名を平坦化して返す (types.ts の Message には未定義)。
 // また応答 key は results (api.ts の SearchResponse は messages で実態と差分あり)。
@@ -262,11 +263,8 @@ function SearchPage() {
   };
 
   const formatDate = (dateStr: string) => {
-    const d = new Date(dateStr);
-    // ★ 改善ループ 143: 検索は全期間が対象なので、今年でない投稿は年も出す (年をまたぐと「12月28日」がどの年か分からない)
-    const year = d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined;
-    return d.toLocaleDateString('ja-JP', { year, month: 'short', day: 'numeric' }) +
-      ' ' + d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+    // ★ 改善ループ 143: 検索は全期間が対象なので、今年でない投稿は年も出す (ホームのお知らせと同じ関数)
+    return formatDateSmartYear(dateStr, { month: 'short', withTime: true });
   };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { api } from '../../services/api';
 import './DateJumpCalendar.css';
+import { localDateKey } from '../../utils/format';
 
 /**
  * #476 日付へ飛ぶカレンダー。
@@ -19,10 +20,7 @@ interface Props {
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 const pad = (n: number) => String(n).padStart(2, '0');
-const todayKey = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+const todayKey = () => localDateKey(new Date());   // 写しを utils/format に (リファクタリングループ 8)
 
 function DateJumpCalendar({ roomId, initialDate, today = todayKey(), onPick, onClose }: Props) {
   const [year, setYear] = useState(Number(initialDate.slice(0, 4)));

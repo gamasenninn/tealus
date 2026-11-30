@@ -9,6 +9,7 @@ import type { Message, MediaItem, PortalLink } from '../../types';
 import { usePortalPassUrl } from '../../hooks/useAppPassUrl';
 import './HomePage.css';
 import { isWebUrl } from '../../utils/webUrl';
+import { formatDateSmartYear } from '../../utils/format';
 
 // お知らせ API は is_unread を、media は file_path を返す (types.ts には未定義)
 type AnnouncementMessage = Omit<Message, 'media'> & {
@@ -173,10 +174,8 @@ function HomePage() {
   };
 
   const formatDate = (dateStr: string) => {
-    const d = new Date(dateStr);
-    // ★ 改善ループ 144: お知らせは古いものも残るので、今年でなければ年も出す (検索結果と同じ)
-    const year = d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined;
-    return d.toLocaleDateString('ja-JP', { year, month: 'long', day: 'numeric' });
+    // ★ 改善ループ 144: お知らせは古いものも残るので、今年でなければ年も出す (検索結果と同じ関数)
+    return formatDateSmartYear(dateStr, { month: 'long' });
   };
 
   const tabs: HomeTab[] = [

@@ -4,12 +4,11 @@
  * ★ 日付の札を position: sticky で上に貼り付けるには、札が「その日のまとまり」の直下に要る。
  *   以前は札が投稿 1 件の枠の中にあり、その 1 件と一緒に画面の外へ流れていた。
  */
+import { localDateKey } from './format';
 
 /** 見ている人の時刻での YYYY-MM-DD */
 export function localDayKey(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return localDateKey(new Date(iso));   // 写しを utils/format に (リファクタリングループ 8)
 }
 
 export interface DayGroup<T> { day: string; firstCreatedAt: string; messages: T[] }
