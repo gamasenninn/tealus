@@ -9,13 +9,14 @@ import { getSocket, joinRoom, leaveRoom } from '../../services/socket';
 import { api } from '../../services/api';
 import CreateRoom from './CreateRoom';
 import { LONG_PRESS_TIMEOUT } from '../../constants/ui';
-import { canCreateRoom, canSearchUsers, isGuest } from '../../utils/permissions';
+import { canCreateRoom, isGuest } from '../../utils/permissions';
 import { Search, Plus, Columns, ListChecks } from 'lucide-react';
 import BottomNav from '../common/BottomNav';
 import type { Room } from '../../types';
 import { shouldPlayMessageSound, soundPrefsFor } from '../../utils/messageSound';
 import { shouldRefreshOnNewMessage } from '../../utils/roomListRefresh';
 import { useEscapeToClose } from '../../hooks/useEscapeToClose';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import './RoomList.css';
 import { roomPreview } from '../../utils/replyQuote';
 import { roomTabs, filterRoomsByTab, hiddenRoomsInTab, loadRoomTab, saveRoomTab } from '../../utils/roomTabs';
@@ -76,7 +77,9 @@ function RoomList() {
   }, [user?.id, guest, today, tasksTick]);
   const confirm = useConfirm();
   const [showCreate, setShowCreate] = useState(false);
-  const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
+  // ★ リファクタリングループ 21 (12-01): 部屋の画面と同じ useOnlineStatus を使う。以前は自前の写しで、
+  //   「一度切れてからつながったら取り直す」(改善ループ 36) が抜けていた = 切れている間に帰った相手の緑丸が一覧だけ残った
+  const { onlineUsers } = useOnlineStatus();
   const [contextMenu, setContextMenu] = useState<RoomContextMenuState | null>(null);
   // #655 一覧の下の「隠した部屋」を開いているか (覚えない。開くたびに畳んだ状態から)
   const [showHidden, setShowHidden] = useState(false);
@@ -98,10 +101,6 @@ function RoomList() {
 
   useEffect(() => {
     fetchRooms();
-    // ★ #575 ゲストはオンラインを引けない (サーバーが 403)。呼ばない
-    if (canSearchUsers(useAuthStore.getState().user)) {
-      api.getOnlineUsers().then(data => setOnlineUsers(new Set(data.online))).catch(() => {});
-    }
   }, [fetchRooms]);
 
   // Join all rooms for real-time updates on room list
@@ -137,15 +136,6 @@ function RoomList() {
 
     socket.on('message:new', handleNewMessage);
 
-    const handleOnline = (data: { user_id: string }) => {
-      setOnlineUsers(prev => new Set([...prev, data.user_id]));
-    };
-    const handleOffline = (data: { user_id: string }) => {
-      setOnlineUsers(prev => { const next = new Set(prev); next.delete(data.user_id); return next; });
-    };
-    socket.on('user:online', handleOnline);
-    socket.on('user:offline', handleOffline);
-
     // ★ #532 一覧を取り直す (鳴らさない)。以前は新着と部屋の追加・変更だけで取り直していたので、
     //   最後の投稿を編集・削除してもプレビューが古いまま、別の端末で読んでも未読数とバッジが残った
     // ★ 同じ知らせは同じ人の全タブに届くので、タブどうしで分け合う (roomStore の fetchRoomsFromEvent、2026-11-01)
@@ -159,8 +149,6 @@ function RoomList() {
       socket.off('message:updated', refresh);
       socket.off('message:deleted', refresh);
       socket.off('message:new', handleNewMessage);
-      socket.off('user:online', handleOnline);
-      socket.off('user:offline', handleOffline);
       socket.off('connect', joinAllRooms);
       // Leave all rooms when leaving room list (★ #505 窓口を通す。開いている部屋の画面がいれば抜けない)
       rooms.forEach((room) => leaveRoom(room.id));

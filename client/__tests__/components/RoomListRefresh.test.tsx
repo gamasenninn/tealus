@@ -20,6 +20,7 @@ vi.mock('../../src/services/socket', () => ({
   getSocket: () => fakeSocket,
   joinRoom: vi.fn(),
   leaveRoom: vi.fn(),
+  isSocketDisconnectedAfterConnect: () => false,   // 一覧のオンラインは useOnlineStatus から (リファクタリングループ 21)
 }));
 vi.mock('../../src/services/api', () => ({ api: { getOnlineUsers: () => Promise.resolve({ online: [] }) } }));
 
