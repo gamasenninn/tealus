@@ -161,6 +161,16 @@ describe('Tags API', () => {
       expect(res.body.tags.length).toBe(2);
       expect(res.body.tags.every((t: { name: string }) => t.name.startsWith('合'))).toBe(true);
     });
+
+    it('★ % と _ は文字として探す (リファクタリングループ 17。以前は「_」で全部のタグが出た)', async () => {
+      for (const name of ['UI設計', '100%達成']) {
+        await request(app).post(`/api/rooms/${roomId}/tags`).set('Authorization', `Bearer ${user1.token}`).send({ name });
+      }
+      const under = await request(app).get(`/api/rooms/${roomId}/tags/suggest?q=_`).set('Authorization', `Bearer ${user1.token}`);
+      expect(under.body.tags).toEqual([]);
+      const pct = await request(app).get(`/api/rooms/${roomId}/tags/suggest?q=${encodeURIComponent('100%')}`).set('Authorization', `Bearer ${user1.token}`);
+      expect(pct.body.tags.map((t: { name: string }) => t.name)).toEqual(['100%達成']);
+    });
   });
 
   // ============================================

@@ -5,6 +5,7 @@ import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { isUuid, badIdMessage } from '../utils/uuid.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
+import { escapeLike } from '../services/searchSnippet.mts';
 
 export const router = express.Router();
 
@@ -49,7 +50,9 @@ interface SearchResultRow {
  * Searches both message content and voice transcriptions
  */
 router.get('/', async (req, res) => {
-  const { q, room_id, tag_id, tag_names, is_done, sort, limit = '50', offset = '0' } = req.query as SearchQuery;
+  const { room_id, tag_id, tag_names, is_done, sort, limit = '50', offset = '0' } = req.query as SearchQuery;
+  // ★ リファクタリングループ 17 の見直し: ?q=a&q=b (配列) だと q.trim() が try の外で投げていた。文字でなければ無いものとして扱う
+  const q = typeof req.query.q === 'string' ? req.query.q : undefined;
   const userId = req.user!.id;
   const tagNameList = tag_names ? tag_names.split(',').map(s => s.trim()).filter(Boolean) : [];
   // ★ #543 ID の形を確かめる (壊れた ID は DB の変換で落ちて 500 になっていた)
@@ -62,7 +65,8 @@ router.get('/', async (req, res) => {
 
   const parsedLimit = parseLimit(limit, 50, 100);
   const parsedOffset = parseOffset(offset);   // ★ 改善ループ 146: 上限つきの 1 か所へ
-  const keyword = q ? `%${q.trim()}%` : null;
+  // ★ リファクタリングループ 17: % と _ は文字として探す (bot の検索と同じ escapeLike。以前は「10%」が「10時」にも当たった)
+  const keyword = q ? `%${escapeLike(q.trim())}%` : null;
 
   try {
     // 動的クエリ構築

@@ -10,6 +10,7 @@ import { isAdmin } from '../utils/permissions.mts';
 import { getIo } from '../io-registry.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { parseLimit } from '../utils/queryLimit.mts';
+import { escapeLike } from '../services/searchSnippet.mts';
 
 /**
  * ★ #496 投稿のタグの変化を部屋に知らせる (その投稿の今のタグ一覧を丸ごと)。
@@ -185,7 +186,7 @@ roomRouter.get('/suggest', async (req, res) => {
        GROUP BY t.id
        ORDER BY usage_count DESC
        LIMIT 10`,
-      [roomId, String(q) + '%']
+      [roomId, escapeLike(String(q)) + '%']   // ★ リファクタリングループ 17: 「_」で全部のタグが出ていた
     );
 
     res.json({ tags: result.rows });

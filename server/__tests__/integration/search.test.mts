@@ -53,6 +53,16 @@ describe('Search API', () => {
   });
 
   describe('GET /api/search', () => {
+    it('★ % と _ は文字として探す (リファクタリングループ 17。bot の検索は逃がしていたが人の検索は逃がしていなかった)', async () => {
+      await request(app).post(`/api/rooms/${room1Id}/messages`).set('Authorization', `Bearer ${user1.token}`).send({ content: '進捗は10%です' });
+      const pct = await request(app).get(`/api/search?q=${encodeURIComponent('10%')}`).set('Authorization', `Bearer ${user1.token}`);
+      expect(pct.status).toBe(200);
+      // 以前は「10時から」にも当たった (% が何でもに化けた)
+      expect(pct.body.results.map((r: { content: string }) => r.content)).toEqual(['進捗は10%です']);
+      const under = await request(app).get('/api/search?q=_').set('Authorization', `Bearer ${user1.token}`);
+      expect(under.body.results).toEqual([]);
+    });
+
     it('should search across all rooms', async () => {
       const res = await request(app)
         .get('/api/search?q=会議')

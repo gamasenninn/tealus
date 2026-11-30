@@ -5,6 +5,7 @@
  * 裁定は loader 段の責務（ここには焼き込まない）。肝は upsertAlias の tombstone 尊重 + count 加算。
  */
 import { pool } from '../db/pool.mts';
+import { escapeLike } from './searchSnippet.mts';
 
 /** dictionary_terms / dictionary_aliases の source (DB CHECK 制約と同一) */
 export type DictionarySource = 'organon' | 'manual' | 'auto';
@@ -201,7 +202,7 @@ export async function listAliasesForReview({ scope = 'auto', search = '' }: { sc
   if (scope === 'auto') where.push("a.source = 'auto'");
   else if (scope === 'rejected') where.push("a.status = 'rejected'");
   if (search) {
-    params.push(`%${search}%`);
+    params.push(`%${escapeLike(search)}%`);   // ★ リファクタリングループ 17: % _ は文字として
     where.push(`(t.term ILIKE $${params.length} OR a.alias ILIKE $${params.length})`);
   }
   const { rows } = await pool.query<AliasReviewRow>(
@@ -279,7 +280,7 @@ export interface TermListRow {
 export async function listTerms({ search = '' }: { search?: string } = {}): Promise<TermListRow[]> {
   const params: string[] = [];
   let where = '';
-  if (search) { params.push(`%${search}%`); where = 'WHERE t.term ILIKE $1'; }
+  if (search) { params.push(`%${escapeLike(search)}%`); where = 'WHERE t.term ILIKE $1'; }
   const { rows } = await pool.query<TermListRow>(
     `SELECT t.id, t.term, t.category, t.reading, t.description, t.source, t.status,
             COUNT(a.id) FILTER (WHERE a.status <> 'rejected')::int AS alias_count
