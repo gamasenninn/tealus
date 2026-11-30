@@ -16,6 +16,7 @@ import { authenticate } from '../middleware/auth.mts';
 import { upload, MEDIA_ROOT, getMessageType, getSubdir, decodeFileName, rejectOversizedUpload, uploadSizeError, discardUploadOnFailure } from '../middleware/upload.mts';
 import sharp from 'sharp';
 import { mediaExtras } from '../services/mediaExtras.mts';
+import { insertTranscriptionVersion } from '../services/transcriptionVersions.mts';
 import { fireWebhooks } from '../services/webhook.mts';
 import { transcribeMessage } from '../services/transcription.mts';
 import { postAsUser } from '../services/postAsUser.mts';
@@ -851,19 +852,9 @@ router.post('/messages/:id/transcribe', scopeByMessage, requireUuidId, async (re
       }
     }
 
-    // 5. 新 version 計算
-    const versionResult = await pool.query<{ max_version: number | null }>(
-      'SELECT MAX(version) as max_version FROM voice_transcriptions WHERE message_id = $1',
-      [messageId]
-    );
-    const newVersion = (versionResult.rows[0].max_version || 0) + 1;
-
-    // 6. pending 行を作成 (video の場合は upload 時に自動作成されないので必須、voice は通常既存だが force_retranscribe 時に新 version 作成)
-    await pool.query(
-      `INSERT INTO voice_transcriptions (message_id, version, status, edited_by)
-       VALUES ($1, $2, 'pending', $3)`,
-      [messageId, newVersion, userId]
-    );
+    // 5-6. 新しい版を pending で積む (video の場合は upload 時に自動作成されないので必須、voice は通常既存だが force_retranscribe 時に新 version 作成)
+    //      版の数え方は services/transcriptionVersions の 1 か所 (リファクタリングループ 4)
+    const newVersion = (await insertTranscriptionVersion(messageId, { status: 'pending', editedBy: userId })).version;
 
     // 7. transcribe + format を同期実行 (Bot endpoint は MCP からの synchronous call を想定)
     const isVideo = msg.type === 'video';

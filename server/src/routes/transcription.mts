@@ -12,6 +12,7 @@ import { isGuest, canEditTranscription } from '../utils/permissions.mts';
 import { MAX_CONTENT_LENGTH, contentTooLongMessage } from '../services/messageTypes.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { emitVoiceTranscription } from '../services/voiceTranscriptionEvent.mts';
+import { insertTranscriptionVersion } from '../services/transcriptionVersions.mts';
 
 export const router = express.Router({ mergeParams: true });
 
@@ -31,11 +32,44 @@ interface VoiceMessageRow {
 }
 
 /**
+ * 手直し (PUT) とやり直し (retranscribe) の前置き: 音声があるか・今その部屋にいるか・直してよい人か。
+ * ★ リファクタリングループ 4 (11-30): 以前は同じ問い合わせと確かめを 2 か所に写していた (判定の関数だけ 1 つにしてあった)。
+ *   断りの文面は口ごとの言葉 (verb) だけ変える
+ */
+async function loadEditableVoice(messageId: string, user: NonNullable<Request['user']>, verb: '編集' | '再文字起こし'):
+  Promise<{ room_id: string } | { status: 403 | 404; error: string }> {
+  const msgResult = await pool.query<VoiceMessageRow>(
+    // ★ #522 消した音声は「無い」と同じに扱う (手直し・やり直しで消した後も中身を作れていた)
+    'SELECT m.sender_id, m.room_id, r.allow_member_transcription_edit, COALESCE(su.is_bot, false) AS sender_is_bot FROM messages m JOIN rooms r ON r.id = m.room_id LEFT JOIN users su ON su.id = m.sender_id WHERE m.id = $1 AND m.type = $2 AND NOT m.is_deleted',
+    [messageId, 'voice']
+  );
+  if (msgResult.rows.length === 0) return { status: 404, error: 'メッセージが見つかりません' };
+  const { sender_id, room_id, allow_member_transcription_edit, sender_is_bot } = msgResult.rows[0];
+
+  // ★ 送り手本人も、今その部屋のメンバーのときだけ (2026-10-02、利用者判断)。
+  //   以前は送り手なら部屋を抜けた後も直せた (履歴は読めないのに)。文字の投稿の編集 (requireMember) と揃える
+  const memberCheck = await pool.query('SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2', [room_id, user.id]);
+  if (memberCheck.rows.length === 0) return { status: 403, error: `ルームメンバーのみ${verb}できます` };
+
+  // 送り手以外は、ルームの設定でメンバーの編集が許されているときだけ
+  // ★ ただし機械 (is_bot) が送った音声はメンバーなら直せる (2026-10-24 小野さん判断、docs/02。送り手が機械だと誰も直せなかった)
+  // ★ ゲストは機械の音声でも直せない (セキュリティチェックループの L、2026-10-27)。ゲストの原則「招かれた部屋の中だけ」(#282) の上でも、
+  //   直した文は辞書の自己成長と手直しの台帳に流れるため
+  // ★ ゲストは部屋の設定がオンでも、他の人の音声を直せない (2026-10-27 小野さん判断、L の続き)。
+  //   L は設定がオフの部屋だけで、オンの部屋ではゲストが誰の分でも直せた (辞書と台帳に流れる理由はオンでも同じ)
+  // ★ 判定は canEditTranscription 1 つ (改善ループ 68)
+  if (!canEditTranscription({ isOwn: sender_id === user.id, isGuest: isGuest(user), allowMemberEdit: !!allow_member_transcription_edit, senderIsBot: !!sender_is_bot })) {
+    return { status: 403, error: `送信者のみ${verb}できます` };
+  }
+  return { room_id };
+}
+
+/**
  * PUT /api/messages/:id/transcription
  * Edit transcription text (sender only)
  */
 router.put('/', authenticate, async (req, res) => {
-  const messageId = req.params.id;
+  const messageId = req.params.id as string;   // 親ルーターの :id (mergeParams。単一なので常に string)
   const userId = req.user!.id;
   const { text } = req.body;
 
@@ -46,44 +80,9 @@ router.put('/', authenticate, async (req, res) => {
   if (typeof text === 'string' && text.length > MAX_CONTENT_LENGTH) return res.status(400).json({ error: contentTooLongMessage(text.length) });
 
   try {
-    // Check message exists
-    const msgResult = await pool.query<VoiceMessageRow>(
-      // ★ #522 消した音声は「無い」と同じに扱う (手直し・やり直しで消した後も中身を作れていた)
-      'SELECT m.sender_id, m.room_id, r.allow_member_transcription_edit, COALESCE(su.is_bot, false) AS sender_is_bot FROM messages m JOIN rooms r ON r.id = m.room_id LEFT JOIN users su ON su.id = m.sender_id WHERE m.id = $1 AND m.type = $2 AND NOT m.is_deleted',
-      [messageId, 'voice']
-    );
-    if (msgResult.rows.length === 0) {
-      return res.status(404).json({ error: 'メッセージが見つかりません' });
-    }
-
-    const { sender_id, room_id, allow_member_transcription_edit, sender_is_bot } = msgResult.rows[0];
-
-    // ★ 送り手本人も、今その部屋のメンバーのときだけ (2026-10-02、利用者判断)。
-    //   以前は送り手なら部屋を抜けた後も直せた (履歴は読めないのに)。文字の投稿の編集 (requireMember) と揃える
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'ルームメンバーのみ編集できます' });
-    }
-    // 送り手以外は、ルームの設定でメンバーの編集が許されているときだけ
-    // ★ ただし機械 (is_bot) が送った音声はメンバーなら直せる (2026-10-24 小野さん判断、docs/02。送り手が機械だと誰も直せなかった)
-    // ★ ゲストは機械の音声でも直せない (セキュリティチェックループの L、2026-10-27)。ゲストの原則「招かれた部屋の中だけ」(#282) の上でも、
-    //   直した文は辞書の自己成長と手直しの台帳に流れるため
-    // ★ ゲストは部屋の設定がオンでも、他の人の音声を直せない (2026-10-27 小野さん判断、L の続き)。
-    //   L は設定がオフの部屋だけで、オンの部屋ではゲストが誰の分でも直せた (辞書と台帳に流れる理由はオンでも同じ)
-    // ★ 判定は canEditTranscription 1 つ (改善ループ 68)。やり直しの口と同じ関数を使う
-    if (!canEditTranscription({ isOwn: sender_id === userId, isGuest: isGuest(req.user!), allowMemberEdit: !!allow_member_transcription_edit, senderIsBot: !!sender_is_bot })) {
-      return res.status(403).json({ error: '送信者のみ編集できます' });
-    }
-
-    // Get current max version
-    const versionResult = await pool.query<{ max_version: number | null }>(
-      'SELECT MAX(version) as max_version FROM voice_transcriptions WHERE message_id = $1',
-      [messageId]
-    );
-    const newVersion = (versionResult.rows[0].max_version || 0) + 1;
+    const gate = await loadEditableVoice(messageId, req.user!, '編集');
+    if ('error' in gate) return res.status(gate.status).json({ error: gate.error });
+    const { room_id } = gate;
 
     // Get raw_text + prior formatted_text from latest version
     const latestResult = await pool.query<{ raw_text: string | null; formatted_text: string | null }>(
@@ -104,15 +103,8 @@ router.put('/', authenticate, async (req, res) => {
       return res.json({ transcription: current.rows[0] });
     }
 
-    // Insert new version
-    const result = await pool.query<{ message_id: string; version: number; raw_text: string | null; formatted_text: string; status: string }>(
-      `INSERT INTO voice_transcriptions (message_id, version, raw_text, formatted_text, status, edited_by)
-       VALUES ($1, $2, $3, $4, 'done', $5)
-       RETURNING message_id, version, raw_text, formatted_text, status`,
-      [messageId, newVersion, rawText, text.trim(), userId]
-    );
-
-    const transcription = result.rows[0];
+    // 新しい版を積む (版の数え方は services/transcriptionVersions の 1 か所)
+    const transcription = await insertTranscriptionVersion(messageId, { status: 'done', editedBy: userId, rawText, formattedText: text.trim() });
 
     // #327 自己成長: 人間編集(AI版→人間版)から garble→term を学習し辞書テーブルを育てる。
     // fire-and-forget（応答をブロックしない・失敗は編集を妨げない）。
@@ -143,12 +135,12 @@ router.put('/', authenticate, async (req, res) => {
       .catch((err: unknown) => logger.warn(`[dictionary] learnFromEdit failed for ${messageId}: ${errorText(err)}`));
 
     // Broadcast update
-    emitVoiceTranscription(getIo(), msgResult.rows[0].room_id, {
+    emitVoiceTranscription(getIo(), room_id, {
       message_id: String(messageId),
       status: 'done',
       raw_text: rawText,
       formatted_text: text.trim(),
-      version: newVersion,
+      version: transcription.version,
     });
 
     res.json({ transcription });
@@ -225,30 +217,10 @@ router.post('/retranscribe', authenticate, async (req: Request, res: Response) =
   const userId = req.user!.id;
 
   try {
-    // Check message exists + permission (same logic as PUT)
-    const msgResult = await pool.query<VoiceMessageRow>(
-      // ★ #522 消した音声は「無い」と同じに扱う (手直し・やり直しで消した後も中身を作れていた)
-      'SELECT m.sender_id, m.room_id, r.allow_member_transcription_edit, COALESCE(su.is_bot, false) AS sender_is_bot FROM messages m JOIN rooms r ON r.id = m.room_id LEFT JOIN users su ON su.id = m.sender_id WHERE m.id = $1 AND m.type = $2 AND NOT m.is_deleted',
-      [messageId, 'voice']
-    );
-    if (msgResult.rows.length === 0) {
-      return res.status(404).json({ error: 'メッセージが見つかりません' });
-    }
-
-    const { sender_id, room_id, allow_member_transcription_edit, sender_is_bot } = msgResult.rows[0];
-
-    // ★ 送り手本人も、今その部屋のメンバーのときだけ (2026-10-02、PUT と同じ)
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'ルームメンバーのみ再文字起こしできます' });
-    }
-    // ★ 編集と同じ判定 (canEditTranscription、改善ループ 68)。以前は同じ 3 行を写していて、片方だけ直した日があった
-    if (!canEditTranscription({ isOwn: sender_id === userId, isGuest: isGuest(req.user!), allowMemberEdit: !!allow_member_transcription_edit, senderIsBot: !!sender_is_bot })) {
-      return res.status(403).json({ error: '送信者のみ再文字起こしできます' });
-    }
+    // 手直し (PUT) と同じ確かめ (loadEditableVoice)
+    const gate = await loadEditableVoice(messageId, req.user!, '再文字起こし');
+    if ('error' in gate) return res.status(gate.status).json({ error: gate.error });
+    const { room_id } = gate;
 
     // Get audio file path from message_media
     const mediaResult = await pool.query<{ file_path: string }>(
@@ -260,19 +232,8 @@ router.post('/retranscribe', authenticate, async (req: Request, res: Response) =
     }
     const filePath = mediaResult.rows[0].file_path;
 
-    // Compute new version
-    const versionResult = await pool.query<{ max_version: number | null }>(
-      'SELECT MAX(version) as max_version FROM voice_transcriptions WHERE message_id = $1',
-      [messageId]
-    );
-    const newVersion = (versionResult.rows[0].max_version || 0) + 1;
-
-    // Insert new version row with status='pending', edited_by=requestUser
-    await pool.query(
-      `INSERT INTO voice_transcriptions (message_id, version, status, edited_by)
-       VALUES ($1, $2, 'pending', $3)`,
-      [messageId, newVersion, userId]
-    );
+    // 新しい版を pending で積む (edited_by = 頼んだ人)
+    const newVersion = (await insertTranscriptionVersion(messageId, { status: 'pending', editedBy: userId })).version;
 
     // Respond immediately (async transcription kicks off)
     res.status(202).json({

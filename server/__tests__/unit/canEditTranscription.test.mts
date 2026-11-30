@@ -26,7 +26,10 @@ describe('canEditTranscription', () => {
 
   it('★ 直す・やり直すの 2 つの口は、この関数で決める (同じ規則を手で写さない)', () => {
     const src = fs.readFileSync(path.join(import.meta.dirname, '../../src/routes/transcription.mts'), 'utf8');
-    expect(src.match(/canEditTranscription\(/g)?.length).toBe(2);
+    // ★ リファクタリングループ 4: 前置き (音声があるか・部屋にいるか・直してよい人か) ごと loadEditableVoice 1 つに。
+    //   判定は 1 か所、2 つの口はどちらもその前置きを呼ぶ (定義 1 + 呼び出し 2)
+    expect(src.match(/canEditTranscription\(/g)?.length).toBe(1);
+    expect(src.match(/loadEditableVoice\(/g)?.length).toBe(3);
     expect(src).not.toMatch(/sender_id !== userId && isGuest\(/);
   });
 
