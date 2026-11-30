@@ -197,6 +197,24 @@ describe('POST /api/bot/messages/:id/transcribe', () => {
     expect(res.status).toBe(403);
   });
 
+  // ★ リファクタリングループ 11 (11-30): 部屋にいるかを種類の確かめより先に見る。以前は 400 と投稿の種類 (message_type) を返していた
+  it('非メンバー Bot には、文字の投稿でも種類を教えず 403', async () => {
+    const user2 = await createTestUser({ login_id: 'EMP003', display_name: '佐藤' });
+    const room2Res = await request(app)
+      .post('/api/rooms')
+      .set('Authorization', `Bearer ${user2.token}`)
+      .send({ name: '別ルーム2', member_ids: [] });
+    const msg = await getTestPool().query(
+      `INSERT INTO messages (room_id, sender_id, type, content) VALUES ($1, $2, 'text', '内緒') RETURNING id`,
+      [room2Res.body.room.id, user2.user.id]
+    );
+    const res = await request(app)
+      .post(`/api/bot/messages/${msg.rows[0].id}/transcribe`)
+      .set('Authorization', `Bearer ${bot.token}`);
+    expect(res.status).toBe(403);
+    expect(res.body.message_type).toBeUndefined();
+  });
+
   it('Authorization なしは 401', async () => {
     const res = await request(app)
       .post('/api/bot/messages/aaa/transcribe');

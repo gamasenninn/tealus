@@ -43,6 +43,9 @@ const require = createRequire(import.meta.url);
 
 export const router = express.Router();
 
+// ★ 「部屋にいるか」は services/roomMembership の isRoomMember 1 つ (リファクタリングループ 11。以前は同じ SQL を 7 か所に写していた)
+const NOT_MEMBER = 'このルームのメンバーではありません';
+
 router.use(authenticate);
 router.use(requireUuidRoomId);
 router.use(readRequester);   // ★ #564 X-Tealus-Requester (AI の依頼した人) があれば、読み取りをその人の部屋に絞る
@@ -170,13 +173,7 @@ router.post('/tts-speak', scopeByRoom('body'), async (req, res) => {
 
   try {
     // Check membership (same gate as /push)
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    if (!(await isRoomMember(room_id, userId))) return res.status(403).json({ error: NOT_MEMBER });
 
     // Socket.IO broadcast — clients with ttsReadAloud=on will speak via Web Speech API
     const io = getIo();
@@ -214,13 +211,7 @@ router.post('/tts-audio', ttsAudioMemoryUpload.single('audio'), uploadSizeError,
   }
 
   try {
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    if (!(await isRoomMember(room_id, userId))) return res.status(403).json({ error: NOT_MEMBER });
 
     const id = crypto.randomBytes(16).toString('hex');
     ttsAudioCache.set(id, {
@@ -407,14 +398,10 @@ function postBotAttachment(kind: BotAttachmentKind) {
     if (await rejectLongCaption(content, file, res)) return;
     if (kind.checkImage(file) && await rejectUnreadableImage(file, res)) return;
 
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [room_id, userId]
-    ).catch((err: unknown) => { logger.error(`Bot ${kind.name} member check error:`, err); return null; });
-    if (!memberCheck) return res.status(500).json({ error: E.SERVER_ERROR });
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    const member = await isRoomMember(room_id, userId)
+      .catch((err: unknown) => { logger.error(`Bot ${kind.name} member check error:`, err); return null; });
+    if (member === null) return res.status(500).json({ error: E.SERVER_ERROR });
+    if (!member) return res.status(403).json({ error: NOT_MEMBER });
 
     const { type, subdir } = kind.typeOf(file);
     const client = await pool.connect();
@@ -535,13 +522,7 @@ router.get('/messages', scopeByRoom('query'), async (req, res) => {
 
   try {
     // Check membership
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    if (!(await isRoomMember(room_id, userId))) return res.status(403).json({ error: NOT_MEMBER });
 
     // ★ since があれば limit は効かせない (#373 方針 A)。組み立ては services/botMessagesQuery.mts (改善ループ 125)
     const { query, params } = buildBotMessagesQuery({ roomId: room_id, since, limit: parsedLimit });
@@ -675,13 +656,7 @@ router.get('/messages/:id/media', scopeByMessage, requireUuidId, async (req, res
     }
 
     // 2. Bot のルーム所属確認
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [msg.room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    if (!(await isRoomMember(msg.room_id, userId))) return res.status(403).json({ error: NOT_MEMBER });
 
     // 3. media 一覧 (#316: 複数添付対応)。
     // 安定順 = created_at, id。message_media.id は random UUID、複数アップロードは単一
@@ -809,7 +784,10 @@ router.post('/messages/:id/transcribe', scopeByMessage, requireUuidId, async (re
       return res.status(410).json({ error: 'メッセージは削除されています' });
     }
 
-    // 2. type check (音声メッセージと動画のみ。投稿の種類に audio は無い。添付の mp3 などは file 型)
+    // 2. Bot のルーム所属確認 (★ リファクタリングループ 11: 種類の確かめより先に。以前は後ろにあり、部屋にいない AI にも投稿の種類を返していた)
+    if (!(await isRoomMember(msg.room_id, userId))) return res.status(403).json({ error: NOT_MEMBER });
+
+    // 2b. type check (音声メッセージと動画のみ。投稿の種類に audio は無い。添付の mp3 などは file 型)
     if (!['voice', 'video'].includes(msg.type)) {
       return res.status(400).json({
         error: `${msg.type} 型はサポート対象外。音声メッセージ (voice) と動画 (video) のみ。添付の音声ファイルは文字起こしできません。`,
@@ -820,14 +798,7 @@ router.post('/messages/:id/transcribe', scopeByMessage, requireUuidId, async (re
       return res.status(404).json({ error: 'このメッセージにメディアはありません' });
     }
 
-    // 3. Bot のルーム所属確認
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [msg.room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    // 3. (ルーム所属は 2 で確かめた)
 
     // 4. cache check
     if (!forceRetranscribe) {
@@ -943,13 +914,7 @@ router.get('/messages/:id/edit-history', scopeByMessage, requireUuidId, async (r
       return res.status(410).json({ error: 'メッセージは削除されています' });
     }
 
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [msg.room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'このルームのメンバーではありません' });
-    }
+    if (!(await isRoomMember(msg.room_id, userId))) return res.status(403).json({ error: NOT_MEMBER });
 
     // text edit history (message_edits table、新しい順)
     const editsResult = await pool.query<{

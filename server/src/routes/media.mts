@@ -100,7 +100,8 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
     // ★ 2026-09-28 (#463): 機械 (is_bot) の分は、ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす
     const typeLabel = messageType === 'image' ? '📷 写真' : messageType === 'video' ? '🎬 動画' : '📎 ファイル';
     const mediaBody = files.length > 1 ? `${typeLabel} (${files.length} 件)` : typeLabel;
-    // ★ 付随処理は announcePost から (docs/07 §5.1、#3)
+    // ★ 付随処理は announcePost から (docs/07 §5.1、#3)。★ 投稿はもう済んでいるので、ここで失敗しても 201 を返す
+    //   (リファクタリングループ 11: 以前は try の中で 500 を返し、画面が送り直して二重の便になりえた。機械の口・音声便と揃えた)
     await announcePost({
       roomId: roomId as string,
       emit: fullMessage,
@@ -109,14 +110,14 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
         : { kind: 'human', senderId: userId, payload: { title: req.user!.display_name, body: mediaBody, data: { roomId, messageId: message.id } } },
       webhook: { kind: 'off', reason: '意図 (docs/07 §3.1 #3)。アップロードは本文を持たず、写真を上げただけで AI が反応するのを避ける' },
       preview: { kind: 'off', reason: '不明 (docs/07 §3.2)。本文が無いので付ける対象も無い' },
-    });
+    }).catch((err: unknown) => logger.error('Media upload: 付随処理に失敗 (投稿は済み):', err));
 
     res.status(201).json({
       message,
       media: mediaRecords,
     });
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     logger.error('Media upload error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
   } finally {
@@ -270,6 +271,8 @@ router.post('/forward', authenticate, requireMember, async (req, res) => {
       sender_display_name: req.user!.display_name,
       sender_avatar_url: req.user!.avatar_url,
     };
+    // ★ ここから先は投稿が済んだあと。失敗しても 201 を返す (リファクタリングループ 11、上のアップロードと同じ)
+    try {
     await attachMedia([fullMessage]);
     await attachForwards([fullMessage]);
 
@@ -290,6 +293,9 @@ router.post('/forward', authenticate, requireMember, async (req, res) => {
       } },
       preview: { kind: 'off', reason: '不明 (docs/07 §3.2)。プレビューが付くのは #1 と #13 だけ' },
     });
+    } catch (err) {
+      logger.error('Media forward: 付随処理に失敗 (投稿は済み):', err);
+    }
 
     res.status(201).json({ message: fullMessage });
   } catch (err) {
