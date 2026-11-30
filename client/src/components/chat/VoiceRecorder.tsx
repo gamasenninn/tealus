@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { createWakeLockHolder } from '../../utils/wakeLock';
 import './VoiceRecorder.css';
 import { getSharedAudioContext } from '../../services/audioContext';
 
@@ -25,11 +26,10 @@ function VoiceRecorder({ stream, onSend, onCancel, isTransceiverActive }: VoiceR
     // Clean previous state if any
     chunksRef.current = [];
 
-    // Prevent screen sleep during recording
-    let wakeLock: WakeLockSentinel | null = null;
-    if ('wakeLock' in navigator) {
-      navigator.wakeLock.request('screen').then(lock => { wakeLock = lock; }).catch(() => {});
-    }
+    // 録音の間は画面を消さない。持ち方は utils/wakeLock (リファクタリングループ 6: 長い録音で裏へ回ると点灯なしのままだった・
+    // 取れる前に外れると取れた点灯を離さなかった)
+    const wakeLock = createWakeLockHolder();
+    wakeLock.acquire();
 
     // Audio context for level meter
     // ★ #562 画面で 1 つの AudioContext (MessageInput がマイクのタップ直後に unlockAudio() 済み)。iPhone で止まったままにしない
@@ -80,7 +80,7 @@ function VoiceRecorder({ stream, onSend, onCancel, isTransceiverActive }: VoiceR
         recorder.stop();
       }
       source.disconnect();   // ★ #562 共有なので close しない
-      if (wakeLock) wakeLock.release().catch(() => {});
+      wakeLock.dispose();
       recorderRef.current = null;
       // ★ 外れたらマイクも止める (改善ループ 64)。部屋を移って入力欄が作り直されると、送る・やめるを通らずに外れ、
       //   マイク使用中の表示が残っていた。送る・やめるの道で既に止めていても、2 回止めて害は無い

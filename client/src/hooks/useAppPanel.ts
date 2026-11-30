@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createWakeLockHolder } from '../utils/wakeLock';
 import type { Dispatch, SetStateAction } from 'react';
 import type { Room, AppUrl } from '../types';
 
@@ -37,26 +38,13 @@ export function useAppPanel(currentRoom: RoomWithAppUrls | null, roomId: string)
     setActiveAppIndex(autoIdx >= 0 ? autoIdx : 0);
   }, [currentRoom?.id]);
 
-  // App panel wake lock
+  // アプリパネルの点灯 (アプリの設定 wake_lock)。持ち方は utils/wakeLock の 1 か所 (リファクタリングループ 6):
+  // 以前は閉じたあとに取れた点灯を離さず・裏から戻っても取り直さず・離す失敗を拾っていなかった
   useEffect(() => {
-    let appWakeLock: WakeLockSentinel | null = null;
-
-    const acquireAppWakeLock = async () => {
-      try {
-        if ('wakeLock' in navigator && !appWakeLock) {
-          appWakeLock = await navigator.wakeLock.request('screen');
-          appWakeLock.addEventListener('release', () => { appWakeLock = null; });
-        }
-      } catch (e) { /* not supported */ }
-    };
-
-    if (showAppPanel && appUrls[activeAppIndex]?.wake_lock) {
-      acquireAppWakeLock();
-    }
-
-    return () => {
-      if (appWakeLock) { appWakeLock.release(); appWakeLock = null; }
-    };
+    if (!(showAppPanel && appUrls[activeAppIndex]?.wake_lock)) return;
+    const holder = createWakeLockHolder();
+    holder.acquire();
+    return () => holder.dispose();
   }, [showAppPanel, activeAppIndex, appUrls]);
 
   return { showAppPanel, setShowAppPanel, activeAppIndex, setActiveAppIndex, appUrls };

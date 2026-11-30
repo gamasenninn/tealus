@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createWakeLockHolder } from '../utils/wakeLock';
 import type { Message } from '../types';
 import { scrollIntoContainer } from '../utils/scrollWithin';
 import { isAudioHeld } from '../utils/audioExclusive';
@@ -21,26 +22,10 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
   messagesRef.current = messages;
 
   useEffect(() => {
-    let wakeLock: WakeLockSentinel | null = null;
-    let wanted = false;
-    let requesting = false;
-
-    const acquireWakeLock = async () => {
-      wanted = true;
-      if (!('wakeLock' in navigator) || wakeLock || requesting) return;
-      requesting = true;
-      try {
-        const lock = await navigator.wakeLock.request('screen');
-        if (!wanted) { lock.release().catch(() => {}); return; }   // 待っている間に離すと言われた
-        wakeLock = lock;
-        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
-      } catch { /* Wake Lock not supported or failed */ } finally { requesting = false; }
-    };
-
-    const releaseWakeLock = () => {
-      wanted = false;
-      if (wakeLock) { const l = wakeLock; wakeLock = null; l.release().catch(() => {}); }
-    };
+    // 点灯の持ち方 (取りに行く間の「離す」・裏から戻ったときの取り直し) は utils/wakeLock の 1 か所 (リファクタリングループ 6)
+    const holder = createWakeLockHolder();
+    const acquireWakeLock = holder.acquire;
+    const releaseWakeLock = holder.release;
 
     const handleVoiceEnded = (e: Event) => {
       const endedId = (e as CustomEvent<{ messageId: string }>).detail.messageId;
@@ -62,10 +47,6 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
 
     const handleStopContinuous = () => { releaseWakeLock(); };
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && wanted && wakeLock === null) acquireWakeLock();
-    };
-
     const handleVoiceStarted = () => { acquireWakeLock(); };
 
     // ★ 改善ループ 146: 部屋を移って作り直したとき、通話・会話モードが掴んでいる・読み上げが鳴っているなら取り直す
@@ -75,13 +56,11 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
     window.addEventListener('voice:ended', handleVoiceEnded);
     window.addEventListener('voice:started', handleVoiceStarted);
     window.addEventListener('voice:stop-continuous', handleStopContinuous);
-    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('voice:ended', handleVoiceEnded);
       window.removeEventListener('voice:started', handleVoiceStarted);
       window.removeEventListener('voice:stop-continuous', handleStopContinuous);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      releaseWakeLock();
+      holder.dispose();
     };
     // ★ 改善ループ 145: 部屋が変わったら作り直す (パソコンの 2 列の画面では ChatRoom が作り直されず、前の部屋の点灯が持ち越された)
   }, [roomId]);
