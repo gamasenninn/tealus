@@ -91,50 +91,21 @@ function SearchPage() {
     }));
   };
 
-  const doSearch = async (q: string, offset = 0) => {
-    const seq = ++reqSeqRef.current;
-    setSearching(true);
-    setLoadError(null);
-    try {
-      const data = await api.search(q.trim(), { roomId: roomId || undefined, offset });
-      if (seq !== reqSeqRef.current) return;   // ★ もっと新しい検索が出ている
-      if (offset === 0) {
-        setResults(data.results);
-        saveCache(q.trim(), data.results, []);
-      } else {
-        setResults(prev => [...prev, ...data.results]);
-      }
-      setHasMore(data.results.length >= 50);
-    } catch (err) {
-      console.error('Search error:', err);
-      // ★ 前の検索の結果を残すと、失敗の表示の下に別の語の結果が並ぶ (改善ループ 14 回目)
-      if (seq === reqSeqRef.current) { setLoadError(errorText(err)); if (offset === 0) setResults([]); }
-    } finally {
-      if (seq === reqSeqRef.current) setSearching(false);
-    }
+  type SearchOpts = {
+    roomId?: string; isDone?: string | boolean; sort?: string;
+    offset?: number; tagId?: string; tagNames?: string[];
   };
 
-  // ★ q を引数で受ける (2026-09-27): 入力のたびに呼ぶ handleSearch は setQuery の直後に呼ぶので、
-  //   state の query を読むと 1 つ前の入力で検索していた
-  const doTagSearch = async (tags: string[], isDone: string, sort: string, offset = 0, q: string = query) => {
+  /**
+   * 検索を 1 回投げて結果を並べる (語の検索とタグの検索の共通部分。リファクタリングループ 10 で 2 つの写しを 1 つに)。
+   * ★ もっと新しい検索が出ていたら古い答えは捨てる (reqSeqRef)。続きの読み込み (offset > 0) は後ろに足す
+   */
+  const runSearch = async (q: string, opts: SearchOpts, tags: string[], label: string) => {
+    const offset = opts.offset ?? 0;
     const seq = ++reqSeqRef.current;
     setSearching(true);
     setLoadError(null);
     try {
-      const opts: {
-        roomId?: string; isDone?: string | boolean; sort?: string;
-        offset?: number; tagId?: string; tagNames?: string[];
-      } = { roomId: roomId || undefined, isDone, sort, offset };
-      // ルーム内 + 単一タグ: tag_id ベース（高速）。
-      // ★ 2026-09-27: id が引けないとき (結果から戻った直後はタグの一覧がまだ届いていない) に
-      //   条件を付けずに投げていた = タグと関係ない結果が出た。引けなければタグ名で絞る
-      const tagObj = roomId && tags.length === 1 ? allTags.find(t => t.name === tags[0]) : undefined;
-      if (tagObj) {
-        opts.tagId = tagObj.id;
-      } else {
-        // 複数タグ or 全ルーム or id が未取得: tag_names ベース（AND 検索、room_id と併用できる）
-        opts.tagNames = tags;
-      }
       // q は空文字なら api 側で skip される (旧 code の `|| null` と同挙動)
       const data = await api.search(q.trim(), opts);
       if (seq !== reqSeqRef.current) return;   // ★ もっと新しい検索が出ている
@@ -146,11 +117,32 @@ function SearchPage() {
       }
       setHasMore(data.results.length >= 50);
     } catch (err) {
-      console.error('Tag search error:', err);
+      console.error(label, err);
+      // ★ 前の検索の結果を残すと、失敗の表示の下に別の語の結果が並ぶ (改善ループ 14 回目)
       if (seq === reqSeqRef.current) { setLoadError(errorText(err)); if (offset === 0) setResults([]); }
     } finally {
       if (seq === reqSeqRef.current) setSearching(false);
     }
+  };
+
+  const doSearch = (q: string, offset = 0) =>
+    runSearch(q, { roomId: roomId || undefined, offset }, [], 'Search error:');
+
+  // ★ q を引数で受ける (2026-09-27): 入力のたびに呼ぶ handleSearch は setQuery の直後に呼ぶので、
+  //   state の query を読むと 1 つ前の入力で検索していた
+  const doTagSearch = (tags: string[], isDone: string, sort: string, offset = 0, q: string = query) => {
+      const opts: SearchOpts = { roomId: roomId || undefined, isDone, sort, offset };
+      // ルーム内 + 単一タグ: tag_id ベース（高速）。
+      // ★ 2026-09-27: id が引けないとき (結果から戻った直後はタグの一覧がまだ届いていない) に
+      //   条件を付けずに投げていた = タグと関係ない結果が出た。引けなければタグ名で絞る
+      const tagObj = roomId && tags.length === 1 ? allTags.find(t => t.name === tags[0]) : undefined;
+      if (tagObj) {
+        opts.tagId = tagObj.id;
+      } else {
+        // 複数タグ or 全ルーム or id が未取得: tag_names ベース（AND 検索、room_id と併用できる）
+        opts.tagNames = tags;
+      }
+    return runSearch(q, opts, tags, 'Tag search error:');
   };
 
   const loadMore = async () => {

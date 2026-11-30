@@ -24,6 +24,7 @@ import type { Task, TaskSection } from '../../types';
 import { dueState, dueLabel, countOverdue } from '../../utils/taskDue';
 import './TaskPage.css';
 import { roomDisplayName } from '../../utils/roomName';
+import { sourceTarget, type SourceTarget } from '../../utils/taskSource';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'decide', label: '決める' },
@@ -106,8 +107,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     setSharedTasks(shared.tasks || []);
   }, []);
 
-  const load = useCallback(async (s: string | undefined) => {
-    setLoading(true);
+  // 引いて並べる。初めの読み込みと「引き直す」の違いは、どちらの「読んでいます」を出すかだけ (リファクタリングループ 10 で 2 つの写しを 1 つに)
+  const fetchWith = useCallback(async (s: string | undefined, setBusy: (b: boolean) => void) => {
+    setBusy(true);
     try {
       await fetchBoth(s);
       setLoadedAt(new Date());
@@ -115,25 +117,14 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   }, [fetchBoth]);
 
-  useEffect(() => { load(status); }, [load, status]);
+  useEffect(() => { fetchWith(status, setLoading); }, [fetchWith, status]);
 
   // タスク 32: AI が足したものは開き直さないと出なかった。今の絞りのまま引き直し、引いている間も一覧は消さない
-  const reload = async () => {
-    setReloading(true);
-    try {
-      await fetchBoth(status);
-      setLoadedAt(new Date());
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setReloading(false);
-    }
-  };
+  const reload = () => fetchWith(status, setReloading);
 
   const rooms = useMemo(() => {
     const list = groupByRoom(viewShared ? sharedTasks : tasks).map((g) => ({ key: g.key, name: g.name }));
@@ -154,7 +145,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       notifyTasksChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-      load(status);
+      fetchWith(status, setLoading);
     }
   };
 
@@ -165,7 +156,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       await api.addTask({ title, section: newSection, room_id: addRoom ? addRoom.key : null });
       setNewTitle(''); setAdding(false);
       notifyTasksChanged();
-      load(status);
+      fetchWith(status, setLoading);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -213,16 +204,15 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const overdue = countOverdue(tasks, today);
 
   /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */
-  const openSource = (t: Task) => {
-    if (!t.source_room_id) return;
-    const msgId = t.source_message_ids[0];
-    if (embedded && onOpenSource) onOpenSource({ id: t.source_room_id, name: t.source_room_name ?? '', msgId });
-    else navigate(`/rooms/${t.source_room_id}?msg=${msgId}`);
+  // 「元の会話」へ飛ぶ。行き先の決まりは utils/taskSource (自分の一覧と共有されたもので同じ)
+  const openSource = (src: SourceTarget) => {
+    if (embedded && onOpenSource) onOpenSource({ id: src.roomId, name: src.name, msgId: src.msgId });
+    else navigate(`/rooms/${src.roomId}?msg=${src.msgId}`);
   };
   const renderShared = (groups: Group[]) => groups.map((g) => (
     <section key={`shared-${g.key}`} className="task-group shared" role="region" aria-label={`共有: ${g.name}`}>
       <h2 className="task-group-title"><span>{`# ${g.name}`}</span><span className="task-group-count">{g.tasks.length} 件</span></h2>
-      {g.tasks.map((t) => (
+      {g.tasks.map((t) => { const src = sourceTarget(t); return (
         <div key={t.id} className={`task-item shared-item ${t.status === 'done' ? 'done' : ''}`}>
           <span className={`task-shared-state ${t.status === 'done' ? 'done' : ''}`}>{t.status === 'done' ? '済み' : 'まだ'}</span>
           <div className="task-body">
@@ -234,17 +224,15 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
               {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
               {t.status === 'done' && t.done_at && <span className="task-done-on">{madeOn(t.done_at)} 済</span>}
             </div>
-            {(t.note || t.source_room_id) && (
+            {(t.note || src) && (
               <div className="task-note">
                 {t.note}
-                {t.source_room_id && t.source_message_ids.length > 0 && (
-                  <button className="task-source no-print" onClick={() => openSource(t)}>元の会話 ›</button>
-                )}
+                {src && <button className="task-source no-print" onClick={() => openSource(src)}>元の会話 ›</button>}
               </div>
             )}
           </div>
         </div>
-      ))}
+      ); })}
     </section>
   ));
 
@@ -337,12 +325,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                     </form>
                     ) : (
                     (() => {
-                    // ★ 改善ループ 147: source_room_id が null で返るのは「元の部屋に持ち主がいない」(146)。そのときはボタンを出さない
-                    //   (タスクの部屋へ落とすと、別の部屋を開いて投稿が見つからない)。欄が無い古い本体のときだけタスクの部屋へ
-                    const srcRoom = t.source_message_ids.length > 0
-                      ? ('source_room_id' in t ? (t.source_room_id ?? null) : t.room_id)
-                      : null;
-                    const hasNote = !!(t.note || srcRoom);
+                    // 「元の会話」の行き先 (元の部屋に持ち主がいなければ出さない。改善ループ 147) は utils/taskSource
+                    const src = sourceTarget(t);
+                    const hasNote = !!(t.note || src);
                     const noteShown = hasNote && (!folded || opened.has(t.id));
                     return (
                     <div className="task-body">
@@ -365,13 +350,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                       {noteShown && (
                         <div className="task-note">
                           {t.note}
-                          {srcRoom && (
-                            <button className="task-source no-print" onClick={() => {
-                              const msgId = t.source_message_ids[0];
-                              if (embedded && onOpenSource) onOpenSource({ id: srcRoom, name: (srcRoom === t.room_id ? t.room_name : t.source_room_name) ?? '', msgId });
-                              else navigate(`/rooms/${srcRoom}?msg=${msgId}`);
-                            }}>元の会話 ›</button>
-                          )}
+                          {src && <button className="task-source no-print" onClick={() => openSource(src)}>元の会話 ›</button>}
                         </div>
                       )}
                       {t.ai_suggests_done && t.status !== 'done' && (
