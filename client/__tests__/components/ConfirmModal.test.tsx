@@ -66,4 +66,63 @@ describe('ConfirmModal — 知らせる / 文字を入れる (#485-5)', () => {
     fireEvent.click(screen.getByText('OK'));
     await expect(p).resolves.toBe(true);
   });
+  // ★ リファクタリングループ 26 (12-01): Enter は「いま選ばれているボタン」を押す。以前は無条件に OK で、
+  //   赤い (取り消せない) 操作で初めの選択をキャンセルに置いていても、Enter で無効化・削除が実行された
+  it('★ 赤い操作の確かめで Enter を押しても実行しない (初めの選択はキャンセル)', async () => {
+    render(<ConfirmModal />);
+    let p!: Promise<boolean>;
+    act(() => { p = useConfirmStore.getState().confirm({ body: '無効化しますか', okLabel: '無効化', danger: true }); });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBe(false);
+  });
+
+  it('赤い操作でも、OK のボタンを選んでから Enter なら実行する', async () => {
+    render(<ConfirmModal />);
+    let p!: Promise<boolean>;
+    act(() => { p = useConfirmStore.getState().confirm({ body: '無効化しますか', okLabel: '無効化', danger: true }); });
+    act(() => { (screen.getByText('無効化') as HTMLButtonElement).focus(); });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBe(true);
+  });
+
+  it('赤くない確かめは、今までどおり Enter で OK', async () => {
+    render(<ConfirmModal />);
+    let p!: Promise<boolean>;
+    act(() => { p = useConfirmStore.getState().confirm({ body: '戻しますか' }); });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBe(true);
+  });
+  it('どのボタンも選ばれていなければ、赤い操作は実行しない側・それ以外は OK', async () => {
+    render(<ConfirmModal />);
+    let p!: Promise<boolean>;
+    act(() => { p = useConfirmStore.getState().confirm({ body: '削除しますか', okLabel: '削除', danger: true }); });
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBe(false);
+    act(() => { p = useConfirmStore.getState().confirm({ body: '戻しますか' }); });
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBe(true);
+  });
+
+  it('日本語の変換中の Enter・押しっぱなしの Enter では答えない', async () => {
+    render(<ConfirmModal />);
+    let p!: Promise<string | null>;
+    act(() => { p = promptText({ body: 'パックの名前', defaultValue: 'abc' }); });
+    fireEvent.keyDown(window, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(window, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(window, { key: 'Enter', repeat: true });
+    expect(useConfirmStore.getState().state).not.toBeNull();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBe('abc');
+  });
+
+  it('入力欄つきでも、キャンセルを選んで Enter ならキャンセル', async () => {
+    render(<ConfirmModal />);
+    let p!: Promise<string | null>;
+    act(() => { p = promptText({ body: 'パックの名前', defaultValue: 'abc' }); });
+    act(() => { (screen.getByText('キャンセル') as HTMLButtonElement).focus(); });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await expect(p).resolves.toBeNull();
+  });
 });

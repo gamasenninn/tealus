@@ -19,12 +19,22 @@ function ConfirmModal() {
     textRef.current = state.input?.defaultValue ?? '';
     const hasInput = !!state.input;
     const onKey = (e: KeyboardEvent) => {
+      // 日本語の変換中の Enter / Esc は変換のもの (確定・取り消し)。窓を閉じない (utils/voiceEditKeys と同じ判定)
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         _resolve(false);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        _resolve(true, hasInput ? textRef.current : undefined);
+        if (e.repeat) return;   // 押しっぱなしの繰り返しで、開いたばかりの窓を答えない
+        const active = document.activeElement;
+        if (active === cancelBtnRef.current) { _resolve(false); return; }
+        if (hasInput) { _resolve(true, textRef.current); return; }
+        // ★ リファクタリングループ 26 (12-01): Enter は「いま選ばれているボタン」を押す。以前は無条件に OK で、
+        //   赤い操作 (無効化・削除) で初めの選択をキャンセルに置いていても、Enter で実行された。
+        //   どのボタンも選ばれていなければ、赤い操作は実行しない側、それ以外は OK
+        if (active === okBtnRef.current) _resolve(true);
+        else _resolve(!state.danger);
       }
     };
     window.addEventListener('keydown', onKey);
