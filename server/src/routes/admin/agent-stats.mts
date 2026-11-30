@@ -4,8 +4,10 @@ import express from 'express';
 import { pool } from '../../db/pool.mts';
 import { resolveTimeZone } from '../../lib/localTime.mts';
 import { parseLimit, parseOffset } from '../../utils/queryLimit.mts';
+import { rejectBadUuidParam } from '../../utils/uuid.mts';
 
 export const router = express.Router();
+router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 /** GET /agent-logs のカウント行 */
 interface CountRow {

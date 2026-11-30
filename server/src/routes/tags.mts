@@ -5,7 +5,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { requireMember } from '../middleware/roomAccess.mts';
-import { isUuid, badIdMessage } from '../utils/uuid.mts';
+import { isUuid, badIdMessage, rejectBadUuidParam } from '../utils/uuid.mts';
 import { isAdmin } from '../utils/permissions.mts';
 import { getIo } from '../io-registry.mts';
 import { errorText } from '../utils/logFormat.mts';
@@ -53,6 +53,7 @@ interface TagWithUsageRow extends TagRow {
 export const roomRouter = express.Router({ mergeParams: true });
 roomRouter.use(authenticate);
 roomRouter.use(requireMember);
+roomRouter.param('tagId', rejectBadUuidParam);   // ★ リファクタリングループ 18
 
 /**
  * POST /api/rooms/:id/tags
@@ -226,6 +227,7 @@ roomRouter.get('/todo', async (req, res) => {
 // ============================================
 export const messageRouter = express.Router({ mergeParams: true });
 messageRouter.use(authenticate);
+messageRouter.param('tagId', rejectBadUuidParam);   // ★ リファクタリングループ 18
 
 /**
  * Middleware: check message exists and user is room member
@@ -233,6 +235,8 @@ messageRouter.use(authenticate);
 async function requireMessageAccess(req: Request, res: Response, next: NextFunction): Promise<Response | void> {
   const messageId = (req.params as { id: string }).id;
   const userId = req.user!.id;
+  // ★ リファクタリングループ 18: 親の :id は router.param では拾えないのでここで確かめる
+  if (!isUuid(messageId)) return res.status(400).json({ error: badIdMessage(String(messageId)) });
 
   try {
     const msg = await pool.query<{ room_id: string }>(

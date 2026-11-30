@@ -11,8 +11,10 @@ import { refreshVocabFromTable } from '../../services/transcriptionConfig.mts';
 import { getReadings } from '../../services/reading.mts';
 import { logger } from '../../utils/logger.mts';
 import * as E from '../../constants/errors.mts';
+import { rejectBadUuidParam } from '../../utils/uuid.mts';
 
 export const router = express.Router();
+router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 // 一覧（既定 scope=auto = 自己成長分のトリアージ）
 router.get('/dictionary/aliases', async (req, res) => {

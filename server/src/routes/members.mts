@@ -11,7 +11,7 @@ import { canInviteToRoom } from '../utils/permissions.mts';
 import { fireWebhooks } from '../services/webhook.mts';
 import { insertSystemMessage } from '../services/systemMessage.mts';
 import { announceRoomJoined, announceRoomUpdated, announceRoomLeft } from '../services/roomJoined.mts';
-import { isUuid, badIdMessage } from '../utils/uuid.mts';
+import { isUuid, badIdMessage, rejectBadUuidParam } from '../utils/uuid.mts';
 import { REQUESTER_HEADER } from '../services/requesterScope.mts';
 
 /**
@@ -34,6 +34,7 @@ async function deskMayInvite(req: Request, roomId: string): Promise<boolean> {
 }
 
 export const router = express.Router({ mergeParams: true });
+router.param('userId', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 const LAST_GROUP_ADMIN_ERROR = '最後のグループ管理者は外せません。先に他のメンバーをグループ管理者にしてください';
 

@@ -10,7 +10,7 @@ import { MESSAGES_DEFAULT_LIMIT } from '../constants/config.mts';
 import { attachMedia, attachReplies, attachForwards, attachTranscriptions, attachLinkPreviews, attachReactions, attachTags, attachStamps, type AttachableMessage } from '../services/messageAttachments.mts';
 import { ccIntakeUpdated } from '../services/cc/ccIntake.mts';
 import { fireWebhooks } from '../services/webhook.mts';
-import { isUuid, badIdMessage } from '../utils/uuid.mts';
+import { isUuid, badIdMessage, rejectBadUuidParam } from '../utils/uuid.mts';
 import { checkMessageRefs } from '../services/messageRefs.mts';
 import { announcePost } from '../services/postEffects.mts';
 import { REST_POST_TYPES, typeNotAllowedMessage, MAX_CONTENT_LENGTH, contentTooLongMessage } from '../services/messageTypes.mts';
@@ -36,10 +36,7 @@ router.use(authenticate, requireMember);
 router.use(readRequester, (req, res, next) => (req.user?.is_bot ? scopeByRoom('param')(req, res, next) : next()));
 
 // ★ 形の崩れたメッセージ ID には 500 でなく 400 と理由を返す (2026-10-01、#477 と同じ決まり)
-router.param('msgId', (_req, res, next, msgId: string) => {
-  if (!isUuid(msgId)) return res.status(400).json({ error: badIdMessage(msgId) });
-  next();
-});
+router.param('msgId', rejectBadUuidParam);   // リファクタリングループ 18 で utils/uuid の 1 つに寄せた
 
 /**
  * メッセージが URL の部屋のものか (2026-09-30)。

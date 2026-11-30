@@ -11,8 +11,10 @@ import { announceRoomUpdated } from '../../services/roomJoined.mts';
 import { SALT_ROUNDS } from '../../constants/config.mts';
 import { checkDisplayName, loginIdTooLong, passwordTooShort } from '../../utils/userFields.mts';
 import { errorText } from '../../utils/logFormat.mts';
+import { rejectBadUuidParam } from '../../utils/uuid.mts';
 
 export const router = express.Router();
+router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 /**
  * GET /api/admin/users

@@ -5,9 +5,11 @@ import { pool } from '../../db/pool.mts';
 import { dispatchWebhook } from '../../services/webhook.mts';
 import { E_WEB_URL, isWebUrl } from '../../utils/webUrl.mts';
 import { errorText } from '../../utils/logFormat.mts';
+import { rejectBadUuidParam } from '../../utils/uuid.mts';
 
 
 export const router = express.Router();
+router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 /** GET /webhooks の一覧行 (webhooks + rooms join) */
 interface WebhookListRow {

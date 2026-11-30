@@ -15,9 +15,11 @@ import { generateStampPack, saveStampFiles, checkDailyLimit } from '../services/
 import { formatLocalTime } from '../lib/localTime.mts';
 import { errorText } from '../utils/logFormat.mts';
 import type { MessageRow } from '../types.mts';
+import { rejectBadUuidParam } from '../utils/uuid.mts';
 
 export const router = express.Router();
 router.use(authenticate);
+router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 const DAILY_LIMIT = 3;
 

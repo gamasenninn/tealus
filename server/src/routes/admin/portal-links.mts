@@ -3,9 +3,11 @@ import * as E from '../../constants/errors.mts';
 import express from 'express';
 import { pool } from '../../db/pool.mts';
 import { E_WEB_URL, isWebUrl } from '../../utils/webUrl.mts';
+import { rejectBadUuidParam } from '../../utils/uuid.mts';
 
 
 export const router = express.Router();
+router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
 
 /**
  * GET /api/admin/portal-links
