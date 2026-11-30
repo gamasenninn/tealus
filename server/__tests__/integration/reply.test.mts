@@ -3,7 +3,7 @@ import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { pool } from '../../src/db/pool.mts';
-import { fetchReplyMessage } from '../../src/socket/handlers/message.mts';
+import { fetchReplyMessage } from '../../src/services/messageAttachments.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 

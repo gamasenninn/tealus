@@ -1,5 +1,5 @@
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
-import { fetchReplyMessage } from '../../src/socket/handlers/message.mts';
+import { fetchReplyMessage } from '../../src/services/messageAttachments.mts';
 
 describe('fetchReplyMessage', () => {
   let pool: ReturnType<typeof getTestPool>;

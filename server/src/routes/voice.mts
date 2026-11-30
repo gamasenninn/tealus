@@ -12,7 +12,7 @@ import { authenticate } from '../middleware/auth.mts';
 import { requireMember } from '../middleware/roomAccess.mts';
 import { transcribeVoiceMessage } from '../services/transcription.mts';
 import { decodeFileName } from '../middleware/upload.mts';
-import { fetchReplyMessage } from '../socket/handlers/message.mts';
+import { fetchReplyMessage } from '../services/messageAttachments.mts';
 import { announcePost } from '../services/postEffects.mts';
 import { checkMessageRefs } from '../services/messageRefs.mts';
 import fs from 'node:fs';

@@ -5,14 +5,10 @@ import { isUuid } from '../../utils/uuid.mts';
 import { announcePost } from '../../services/postEffects.mts';
 import { checkMessageRefs } from '../../services/messageRefs.mts';
 import { SOCKET_POST_TYPES, MAX_CONTENT_LENGTH, contentTooLongMessage } from '../../services/messageTypes.mts';
-import { REPLY_SELECT, normalizeReply, type ReplyMessageRow } from '../../services/messageAttachments.mts';
+// 引用元・転送元の引き方は services/messageAttachments (リファクタリングループ 34 でここから移した)
+import { fetchReplyMessage, fetchForwardMessage } from '../../services/messageAttachments.mts';
 import { errorText } from '../../utils/logFormat.mts';
 import { webhookMessage } from '../../services/webhookMessage.mts';
-
-interface ForwardMessageRow extends ReplyMessageRow {
-  room_name: string | null;
-  room_type: string;
-}
 
 interface SendPayload {
   room_id?: string;
@@ -20,53 +16,6 @@ interface SendPayload {
   type?: string;
   reply_to?: string | null;
   forwarded_from?: string | null;
-}
-
-/**
- * Fetch reply_to message info with transcription fallback
- */
-export async function fetchReplyMessage(replyToId: string): Promise<ReplyMessageRow | null> {
-  const result = await pool.query<ReplyMessageRow>(
-    `SELECT ${REPLY_SELECT}
-     FROM messages m JOIN users u ON u.id = m.sender_id
-     LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
-       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-     ) vt ON m.type = 'voice'
-     WHERE m.id = $1`,
-    [replyToId]
-  );
-  if (result.rows.length === 0) return null;
-  // ★ #501 削除済みの空欄化・音声の文字起こしは attachReplies と同じ関数で (2 か所に持たない)
-  return normalizeReply(result.rows[0]);
-}
-
-/**
- * Fetch forwarded_from message info (#166) — includes room_name
- * Excludes deleted messages (returns null).
- */
-export async function fetchForwardMessage(forwardId: string): Promise<ForwardMessageRow | null> {
-  const result = await pool.query<ForwardMessageRow>(
-    `SELECT m.id, m.content, m.type, m.sender_id, m.is_deleted,
-            u.display_name AS sender_display_name,
-            r.name AS room_name, r.type AS room_type,
-            vt.formatted_text AS transcription_text, vt.raw_text AS transcription_raw
-     FROM messages m
-     JOIN users u ON u.id = m.sender_id
-     JOIN rooms r ON r.id = m.room_id
-     LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
-       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-     ) vt ON m.type = 'voice'
-     WHERE m.id = $1 AND m.is_deleted = false`,
-    [forwardId]
-  );
-  if (result.rows.length === 0) return null;
-  const r = result.rows[0];
-  if (r.type === 'voice' && !r.content) {
-    r.content = r.transcription_text || r.transcription_raw || null;
-  }
-  return r;
 }
 
 /** #593 message:send の受け取りの返事 */

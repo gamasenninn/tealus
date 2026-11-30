@@ -15,7 +15,7 @@
  */
 import type { Server } from 'socket.io';
 // ★ #490 配信に返信先の中身を添える (socket の message:send と同じ形)。無いと画面は読み込み直すまで引用を出せない
-import { fetchReplyMessage } from '../socket/handlers/message.mts';
+import { fetchReplyMessage } from './messageAttachments.mts';
 import { pool } from '../db/pool.mts';
 import { logger } from '../utils/logger.mts';
 import { mediaPushBody } from './machinePush.mts';

@@ -13,7 +13,7 @@ export interface ReplyMessageRow {
   is_deleted: boolean;
 }
 
-/** 引用の SELECT 列 (attachReplies / fetchReplyMessage で共有) */
+/** 引用の SELECT 列 (selectReplies が使う。一覧の attachReplies と 1 件の fetchReplyMessage はどちらもそこを通る) */
 export const REPLY_SELECT = `m.id, m.content, m.type, m.sender_id, m.is_deleted, u.display_name AS sender_display_name,
             vt.formatted_text AS transcription_text, vt.raw_text AS transcription_raw`;
 
@@ -21,7 +21,7 @@ export const REPLY_SELECT = `m.id, m.content, m.type, m.sender_id, m.is_deleted,
  * 引用を画面に出せる形にする。
  * ★ #501 削除済みなら本文も文字起こしも返さない。音声は削除しても voice_transcriptions が残るので、
  *   ここで空にしないと「本文が空なら文字起こし」の代わりに消した中身が出る。
- * ★★ 同じ仕事を 2 か所 (attachReplies / fetchReplyMessage) に持たないよう、ここに 1 つだけ置く
+ * ★★ 同じ仕事を 2 か所に持たないよう、ここに 1 つだけ置く (selectReplies から使う)
  */
 export function normalizeReply(r: ReplyMessageRow): ReplyMessageRow {
   if (r.is_deleted) {
@@ -34,10 +34,64 @@ export function normalizeReply(r: ReplyMessageRow): ReplyMessageRow {
 }
 
 /** 転送元メッセージ (voice transcription fallback 付き) */
-interface ForwardMessageRow extends ReplyMessageRow {
+export interface ForwardMessageRow extends ReplyMessageRow {
   is_deleted: boolean;
   room_name: string | null;
   room_type: string;
+}
+
+/**
+ * 引用元・転送元の引き方 (リファクタリングループ 34、12-01)。
+ * ★ 1 件を引く fetchReplyMessage / fetchForwardMessage (配信のとき) は socket の受け口 (socket/handlers/message) にあり、
+ *   一覧で付ける attachReplies / attachForwards と SQL・音声の差し替えを写しで持っていた。LINE・音声の投稿が socket の受け口から
+ *   読み込む層の逆転にもなっていた。ここに 1 つずつ置く
+ */
+async function selectReplies(ids: string[]): Promise<ReplyMessageRow[]> {
+  const result = await pool.query<ReplyMessageRow>(
+    `SELECT ${REPLY_SELECT}
+     FROM messages m
+     JOIN users u ON u.id = m.sender_id
+     LEFT JOIN LATERAL (
+       SELECT formatted_text, raw_text FROM voice_transcriptions
+       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
+     ) vt ON m.type = 'voice'
+     WHERE m.id = ANY($1)`,
+    [ids]
+  );
+  return result.rows.map(normalizeReply);
+}
+
+/** 転送元は消したものを出さない (#166)。音声は本文が無ければ文字起こし */
+async function selectForwards(ids: string[]): Promise<ForwardMessageRow[]> {
+  const result = await pool.query<ForwardMessageRow>(
+    `SELECT m.id, m.content, m.type, m.sender_id, m.is_deleted,
+            u.display_name AS sender_display_name,
+            r.name AS room_name, r.type AS room_type,
+            vt.formatted_text AS transcription_text, vt.raw_text AS transcription_raw
+     FROM messages m
+     JOIN users u ON u.id = m.sender_id
+     JOIN rooms r ON r.id = m.room_id
+     LEFT JOIN LATERAL (
+       SELECT formatted_text, raw_text FROM voice_transcriptions
+       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
+     ) vt ON m.type = 'voice'
+     WHERE m.id = ANY($1) AND m.is_deleted = false`,
+    [ids]
+  );
+  for (const r of result.rows) {
+    if (r.type === 'voice' && !r.content) r.content = r.transcription_text || r.transcription_raw || null;
+  }
+  return result.rows;
+}
+
+/** 引用元 1 件 (配信に添える。#490)。無ければ null */
+export async function fetchReplyMessage(replyToId: string): Promise<ReplyMessageRow | null> {
+  return (await selectReplies([replyToId]))[0] ?? null;
+}
+
+/** 転送元 1 件 (#166、部屋の名前つき)。消したもの・無いものは null */
+export async function fetchForwardMessage(forwardId: string): Promise<ForwardMessageRow | null> {
+  return (await selectForwards([forwardId]))[0] ?? null;
 }
 
 /** voice_transcriptions の最新版 */
@@ -135,21 +189,8 @@ export async function attachMedia(messages: AttachableMessage[]): Promise<void> 
 export async function attachReplies(messages: AttachableMessage[]): Promise<void> {
   const replyIds = messages.filter(m => m.reply_to).map(m => m.reply_to!);
   if (replyIds.length === 0) return;
-  const result = await pool.query<ReplyMessageRow>(
-    `SELECT ${REPLY_SELECT}
-     FROM messages m
-     JOIN users u ON u.id = m.sender_id
-     LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
-       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-     ) vt ON m.type = 'voice'
-     WHERE m.id = ANY($1)`,
-    [replyIds]
-  );
   const map: Record<string, ReplyMessageRow> = {};
-  for (const r of result.rows) {
-    map[r.id] = normalizeReply(r);
-  }
+  for (const r of await selectReplies(replyIds)) map[r.id] = r;
   for (const msg of messages) {
     msg.reply_to_message = msg.reply_to ? (map[msg.reply_to] || null) : null;
   }
@@ -167,28 +208,8 @@ export async function attachForwards(messages: AttachableMessage[]): Promise<voi
   }
   const forwardIds = messages.filter(m => m.forwarded_from).map(m => m.forwarded_from!);
   if (forwardIds.length === 0) return;
-  const result = await pool.query<ForwardMessageRow>(
-    `SELECT m.id, m.content, m.type, m.sender_id, m.is_deleted,
-            u.display_name AS sender_display_name,
-            r.name AS room_name, r.type AS room_type,
-            vt.formatted_text AS transcription_text, vt.raw_text AS transcription_raw
-     FROM messages m
-     JOIN users u ON u.id = m.sender_id
-     JOIN rooms r ON r.id = m.room_id
-     LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
-       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-     ) vt ON m.type = 'voice'
-     WHERE m.id = ANY($1) AND m.is_deleted = false`,
-    [forwardIds]
-  );
   const map: Record<string, ForwardMessageRow> = {};
-  for (const r of result.rows) {
-    if (r.type === 'voice' && !r.content) {
-      r.content = r.transcription_text || r.transcription_raw || null;
-    }
-    map[r.id] = r;
-  }
+  for (const r of await selectForwards(forwardIds)) map[r.id] = r;
   for (const msg of messages) {
     if (msg.forwarded_from) {
       msg.forwarded_from_message = map[msg.forwarded_from] || null;
