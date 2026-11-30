@@ -82,8 +82,11 @@ botRouter.use((req: Request, res: Response, next) => {
 // ★ 頼んだ人がお客様なら断る (お客様の一覧に AI が書かない)。印の人が居ないときは今までどおり (taskRepo が部屋・投稿で絞る)
 botRouter.use(async (_req: Request, res: Response, next) => {
   try {
-    const { rows } = await pool.query<{ role: string }>('SELECT role FROM users WHERE id = $1', [requesterOf(res)]);
+    const { rows } = await pool.query<{ role: string; is_active: boolean; is_bot: boolean }>(
+      'SELECT role, is_active, is_bot FROM users WHERE id = $1', [requesterOf(res)]);
     if (rows[0] && isGuest(rows[0])) return res.status(403).json({ error: GUEST_REFUSED });
+    // ★ 改善ループ 146: 頼んだ人が無効にした口座・機械の口座なら断る (タスクは人のもの。以前は role しか見ていなかった)
+    if (rows[0] && (!rows[0].is_active || rows[0].is_bot)) return res.status(403).json({ error: '頼んだ人の一覧には書けません (無効な口座か機械の口座です)' });
     next();
   } catch (err) { fail(res, err, 'bot requester'); }
 });

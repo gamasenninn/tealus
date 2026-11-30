@@ -156,6 +156,13 @@ export function uploadSizeError(err: unknown, _req: Request, res: Response, next
     res.status(413).json({ error: 'ファイルサイズが上限を超えています（画像 10MB・動画 1GB・その他 100MB）' });
     return;
   }
+  // ★ 改善ループ 146: 受け取りのその他の失敗 (欄の名前が違う・数が多すぎる など) は送り手の誤りなので 400。
+  //   以前は最後の受け口に流れて 500 だった (11-20 に bot の push-image で欄の名前違い)
+  if (err instanceof multer.MulterError) {
+    const hint = err.code === 'LIMIT_UNEXPECTED_FILE' ? ` (添付の欄の名前が違います: ${err.field ?? '?'})` : '';
+    res.status(400).json({ error: `添付を受け取れませんでした${hint}` });
+    return;
+  }
   next(err);
 }
 

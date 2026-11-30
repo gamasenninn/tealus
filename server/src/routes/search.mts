@@ -4,7 +4,7 @@ import express from 'express';
 import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { isUuid, badIdMessage } from '../utils/uuid.mts';
-import { parseLimit } from '../utils/queryLimit.mts';
+import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
 
 export const router = express.Router();
 
@@ -61,7 +61,7 @@ router.get('/', async (req, res) => {
   }
 
   const parsedLimit = parseLimit(limit, 50, 100);
-  const parsedOffset = Math.max(parseInt(offset) || 0, 0);
+  const parsedOffset = parseOffset(offset);   // ★ 改善ループ 146: 上限つきの 1 か所へ
   const keyword = q ? `%${q.trim()}%` : null;
 
   try {

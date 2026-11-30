@@ -8,7 +8,10 @@ export function parseLimit(value: unknown, defaultLimit: number, maxLimit: numbe
   return Math.min(Math.max(parseInt(String(value)) || defaultLimit, 1), maxLimit);
 }
 
-/** 無い・数でない・負の数 → 0 */
+/** 飛ばす数の上限 (改善ループ 146)。20 桁の数は DB の bigint を超えて 500 になっていた */
+export const MAX_OFFSET = 1_000_000;
+
+/** 無い・数でない・負の数 → 0。上限を超える → 上限 */
 export function parseOffset(value: unknown): number {
-  return Math.max(parseInt(String(value)) || 0, 0);
+  return Math.min(Math.max(parseInt(String(value)) || 0, 0), MAX_OFFSET);
 }

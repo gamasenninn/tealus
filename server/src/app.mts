@@ -305,6 +305,11 @@ app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/media/') || req.path.startsWith('/socket.io/') || req.path.startsWith('/system/') || req.path.startsWith('/agent-api/') || req.path.startsWith('/rtc/') || req.path === '/mcp' || req.path.startsWith('/mcp/')) {
     return next();
   }
+  // ★ 改善ループ 146: 拡張子つきの道 (sw.js・assets の .js/.css・画像など) で無いものは 404。
+  //   index.html で答えるとブラウザが HTML を sw として断る (ビルドの最中に開いた 2 回、11-23・11-27)
+  if (/\.(?:js|mjs|css|map|json|webmanifest|png|jpe?g|gif|svg|ico|webp|woff2?|txt|wasm)$/i.test(req.path)) {
+    return res.status(404).type('text').send('Not Found');
+  }
   // Dev mode では client 未ビルドなので分かりやすいメッセージを返す（通常は Vite dev server 経由でアクセス）
   if (!fs.existsSync(clientIndexPath)) {
     return res.status(503).type('html').send(

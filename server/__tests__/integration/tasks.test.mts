@@ -392,4 +392,31 @@ describe('タスク一覧 (docs/16)', () => {
       expect((await asBot(me.user.id).get('/api/bot/tasks')).status).toBe(200);
     });
   });
+  describe('改善ループ 146: 権限の境目の取り残し', () => {
+    it('★ room_id が文字でも null でもない (0・false・数) なら 400 (以前は DB の型で 500)', async () => {
+      for (const room_id of [0, false, 12]) {
+        expect((await as(me).post('/api/tasks', { title: 'x', room_id })).status).toBe(400);
+      }
+      const t = (await as(me).post('/api/tasks', { title: 'y' })).body.task;
+      expect((await as(me).patch(`/api/tasks/${t.id}`, { room_id: 0 })).status).toBe(400);
+    });
+
+    it('★ AI の口の頼んだ人が無効な口座・機械の口座なら断る (403)', async () => {
+      const pool = getTestPool();
+      await pool.query('UPDATE users SET is_active = false WHERE id = $1', [other.user.id]);
+      expect((await asBot(other.user.id).get('/api/bot/tasks')).status).toBe(403);
+      expect((await asBot(bot.user.id).get('/api/bot/tasks')).status).toBe(403);
+      expect((await asBot(me.user.id).get('/api/bot/tasks')).status).toBe(200);
+    });
+
+    it('★ 部屋を抜けたあとは、その部屋の名前を出さない (部屋が変わっても今の名前が見えていた)', async () => {
+      await as(me).post('/api/tasks', { title: '業務の話', room_id: roomMine, source_message_ids: [msgMine] });
+      await getTestPool().query('DELETE FROM room_members WHERE room_id = $1 AND user_id = $2', [roomMine, me.user.id]);
+      await getTestPool().query("UPDATE rooms SET name = '新しい名前' WHERE id = $1", [roomMine]);
+      const task = (await as(me).get('/api/tasks')).body.tasks.find((t: { title: string }) => t.title === '業務の話');
+      expect(task.room_name).toBeNull();
+      expect(task.source_room_name).toBeNull();
+      expect(task.source_room_id).toBeNull();
+    });
+  });
 });

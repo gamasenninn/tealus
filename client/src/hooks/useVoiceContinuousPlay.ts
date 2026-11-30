@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { Message } from '../types';
 import { scrollIntoContainer } from '../utils/scrollWithin';
+import { isAudioHeld } from '../utils/audioExclusive';
+import { useTtsStore } from '../stores/ttsStore';
 
 /**
  * 音声連続再生 + Wake Lock管理
@@ -64,6 +66,10 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
     };
 
     const handleVoiceStarted = () => { acquireWakeLock(); };
+
+    // ★ 改善ループ 146: 部屋を移って作り直したとき、通話・会話モードが掴んでいる・読み上げが鳴っているなら取り直す
+    //   (それらは部屋を移っても続くが voice:started を出し直さないので、次に何か鳴るまで点灯なしになっていた)
+    if (isAudioHeld() || useTtsStore.getState().isPlaying) acquireWakeLock();
 
     window.addEventListener('voice:ended', handleVoiceEnded);
     window.addEventListener('voice:started', handleVoiceStarted);

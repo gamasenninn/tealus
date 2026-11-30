@@ -8,6 +8,7 @@ import VoiceEditModal from './VoiceEditModal';
 import VoiceHistoryModal from './VoiceHistoryModal';
 import type { VoiceHistoryEntry } from './VoiceHistoryModal';
 import type { MediaItem, Message, QuotedMessage, Transcription } from '../../types';
+import { isAudioHeld, notifyAudioStopped } from '../../utils/audioExclusive';
 import { quoteText } from '../../utils/replyQuote';
 import './VoiceBubble.css';
 
@@ -87,12 +88,15 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     return () => window.removeEventListener('voice:started', handleOtherPlay);
   }, [message.id, isPlaying]);
 
+  // ★ 改善ループ 146: 点灯を離すのは、通話・会話モード・録音が音を掴んでいないときだけ (読み上げの道と同じ守り)
+  const releaseScreen = () => { if (!isAudioHeld()) notifyAudioStopped(); };
+
   const handlePlayPause = () => {
     const audio = audioRef.current;
     if (!audio) return;
     if (isPlaying) {
       audio.pause();
-      window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
+      releaseScreen();
     } else {
       // 他の再生を止めてから自分を再生
       window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } }));
@@ -130,13 +134,15 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     } else {
       // ★ 改善ループ 145: 連続再生が OFF (既定) なら、聞き終わったら点灯を離す。以前は合図が出ず、
       //   144 で点灯の持ち主を部屋にいる間 1 つにしてから、部屋を出るまで点いたままになった
-      window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
+      releaseScreen();
     }
   };
   // ★ 改善ループ 145: 鳴らせなかった (自動再生の制限・読み込みの失敗) ときも点灯を離す。「始めた」は先に知らせている
-  const handlePlayFailed = () => {
+  // ★ 146: AbortError は「鳴らす前に止められた」(すぐ別の音を押した・読み上げが始まった)。そのときの点灯は相手のものなので離さない
+  const handlePlayFailed = (err?: unknown) => {
     setIsPlaying(false);
-    window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
+    if ((err as { name?: string } | undefined)?.name === 'AbortError') return;
+    releaseScreen();
   };
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {

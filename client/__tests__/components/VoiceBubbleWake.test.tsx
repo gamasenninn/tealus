@@ -10,6 +10,7 @@ vi.mock('../../src/services/api', () => ({ api: {} }));
 vi.mock('../../src/stores/confirmStore', () => ({ useConfirm: () => vi.fn(), notify: vi.fn() }));
 
 import VoiceBubble from '../../src/components/chat/VoiceBubble';
+import { holdAudio, releaseAudio } from '../../src/utils/audioExclusive';
 
 const message = { id: 'm1', room_id: 'r1', type: 'voice', content: '' } as unknown as Message;
 const renderIt = () => render(
@@ -47,5 +48,24 @@ describe('VoiceBubble の点灯の合図 (改善ループ 145)', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(n).toBe(1);
+  });
+
+  it('★ 改善ループ 146: 鳴らす前に止められた (AbortError = すぐ別の音を押した) なら離さない (相手の点灯を消していた)', async () => {
+    const { container } = renderIt();
+    const audio = container.querySelector('audio')! as HTMLAudioElement;
+    audio.play = vi.fn(() => Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    const n = await count('voice:stop-continuous', async () => {
+      fireEvent.click(container.querySelector('.voice-play-btn')!);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(n).toBe(0);
+  });
+
+  it('★ 改善ループ 146: 通話などが音を掴んでいる間は、聞き終わっても離さない', async () => {
+    holdAudio('call');
+    try {
+      const { container } = renderIt();
+      expect(await count('voice:stop-continuous', () => { fireEvent.ended(container.querySelector('audio')!); })).toBe(0);
+    } finally { releaseAudio('call'); }
   });
 });

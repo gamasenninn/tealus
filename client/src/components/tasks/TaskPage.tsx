@@ -52,7 +52,7 @@ function groupByRoom(tasks: Task[]): Group[] {
   for (const t of tasks) {
     const key = t.room_id ?? NO_ROOM;
     let g = groups.find((x) => x.key === key);
-    if (!g) { g = { key, name: t.room_id ? (t.room_name ?? '(消した部屋)') : '部屋なし', tasks: [] }; groups.push(g); }
+    if (!g) { g = { key, name: t.room_id ? (t.room_name ?? '(入っていない部屋)') : '部屋なし', tasks: [] }; groups.push(g); }
     g.tasks.push(t);
   }
   return groups;
@@ -164,7 +164,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   /** 「直す」の部屋の選択肢。今の部屋が一覧に無くても (抜けた部屋など) 残す */
   const roomOptions = (t: Task): RoomOption[] => {
     const list = myRooms ?? [];
-    return t.room_id && !list.some((r) => r.id === t.room_id) ? [...list, { id: t.room_id, name: t.room_name ?? '(消した部屋)' }] : list;
+    return t.room_id && !list.some((r) => r.id === t.room_id) ? [...list, { id: t.room_id, name: t.room_name ?? '(入っていない部屋)' }] : list;
   };
 
   // タスク 33 「直す」: 題・ひとこと・区分・期限をその場で。期限は空 (null) にもできる

@@ -49,10 +49,16 @@ export class TaskInputError extends Error {
   constructor(message: string, status: 400 | 403) { super(message); this.status = status; }
 }
 
-const SELECT = `SELECT t.*, r.name AS room_name,
-  sm.room_id AS source_room_id, sr.name AS source_room_name
+// ★ 改善ループ 146: 部屋の名前・元の会話の部屋は、持ち主がいまその部屋にいるときだけ出す。
+//   入っているかを確かめていたのは書くときだけで、抜けた・外されたあとも部屋の今の名前が見え続けた
+const SELECT = `SELECT t.*,
+  CASE WHEN rm.user_id IS NOT NULL THEN r.name END AS room_name,
+  CASE WHEN srm.user_id IS NOT NULL THEN sm.room_id END AS source_room_id,
+  CASE WHEN srm.user_id IS NOT NULL THEN sr.name END AS source_room_name
   FROM tasks t LEFT JOIN rooms r ON r.id = t.room_id
-  LEFT JOIN messages sm ON sm.id = t.source_message_ids[1] LEFT JOIN rooms sr ON sr.id = sm.room_id`;
+  LEFT JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = t.owner_id
+  LEFT JOIN messages sm ON sm.id = t.source_message_ids[1] LEFT JOIN rooms sr ON sr.id = sm.room_id
+  LEFT JOIN room_members srm ON srm.room_id = sm.room_id AND srm.user_id = t.owner_id`;
 /** 部屋 (名前順、部屋なしは最後) → 区分 → 並び → 古い順 */
 const ORDER = `ORDER BY (t.room_id IS NULL), r.name, t.room_id,
   array_position(ARRAY['decide','do','waiting','later','held']::varchar[], t.section), t.sort_order, t.created_at`;
@@ -117,7 +123,7 @@ function isDateOnly(v: string): boolean {
   return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
 }
 
-function checkFields(f: { title?: unknown; section?: unknown; status?: unknown; note?: unknown; sort_order?: unknown; source_message_ids?: unknown; due_date?: unknown }, creating: boolean): void {
+function checkFields(f: { room_id?: unknown; title?: unknown; section?: unknown; status?: unknown; note?: unknown; sort_order?: unknown; source_message_ids?: unknown; due_date?: unknown }, creating: boolean): void {
   if (creating || f.title !== undefined) {
     if (typeof f.title !== 'string' || f.title.trim() === '') throw new TaskInputError('題 (title) が要ります', 400);
   }
@@ -125,6 +131,8 @@ function checkFields(f: { title?: unknown; section?: unknown; status?: unknown; 
   if (f.status === 'held') throw new TaskInputError('保留は区分 (section: held) で付けます (状態の held はやめました)', 400);
   if (f.status !== undefined && !(TASK_STATUSES as readonly unknown[]).includes(f.status)) throw new TaskInputError('status は open / done のどれかです', 400);
   if (f.note !== undefined && f.note !== null && typeof f.note !== 'string') throw new TaskInputError('note は文字です', 400);
+  // ★ 改善ループ 146: 0・false などは「部屋の確かめ」を素通りして DB の型で 500 になっていた (11-29 の空文字と同じ種類)
+  if (f.room_id !== undefined && f.room_id !== null && typeof f.room_id !== 'string') throw new TaskInputError('room_id は部屋の ID (文字) か null です', 400);
   if (f.sort_order !== undefined && !Number.isInteger(f.sort_order)) throw new TaskInputError('sort_order は整数です', 400);
   if (f.source_message_ids !== undefined && !Array.isArray(f.source_message_ids)) throw new TaskInputError('source_message_ids は配列です', 400);
   if (f.due_date !== undefined && f.due_date !== null && (typeof f.due_date !== 'string' || !isDateOnly(f.due_date))) {

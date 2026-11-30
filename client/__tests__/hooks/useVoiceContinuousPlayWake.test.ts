@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useVoiceContinuousPlay } from '../../src/hooks/useVoiceContinuousPlay';
 import type { Message } from '../../src/types';
+import { holdAudio, releaseAudio } from '../../src/utils/audioExclusive';
 
 let releases = 0;
 let pending: Array<() => void> = [];
@@ -64,5 +65,18 @@ describe('useVoiceContinuousPlay の点灯 (改善ループ 144)', () => {
     rerender({ r: 'B' });
     await flush();
     expect(releases).toBe(1);
+  });
+
+  it('★ 改善ループ 146: 部屋を移っても、通話などが掴んでいれば新しい部屋で点灯を取り直す', async () => {
+    const req = (navigator as unknown as { wakeLock: { request: ReturnType<typeof vi.fn> } }).wakeLock.request;
+    holdAudio('call');
+    try {
+      const { rerender } = renderHook(({ r }) => useVoiceContinuousPlay([], r), { initialProps: { r: 'A' } });
+      await flush();
+      const before = req.mock.calls.length;
+      rerender({ r: 'B' });
+      await flush();
+      expect(req.mock.calls.length).toBe(before + 1);
+    } finally { releaseAudio('call'); }
   });
 });

@@ -34,7 +34,7 @@ import { buildSnippet, escapeLike } from '../services/searchSnippet.mts';
 import { buildBotSearchQuery } from '../services/botSearchQuery.mts';
 import { buildBotMessagesQuery, latestTranscriptionsQuery, parseBotMessagesLimit, transcriptionColumns, buildBotUnreadQuery } from '../services/botMessagesQuery.mts';
 import type { MediaRow, MessageRow } from '../types.mts';
-import { parseLimit } from '../utils/queryLimit.mts';
+import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
 
 // app.js (CJS) は routes 側を require するため、ここから top-level import すると循環参照になる。
 // 元コード同様に handler 実行時の lazy require で io を取得する (app.js の TS 化時に更新)。
@@ -200,7 +200,7 @@ router.post('/tts-speak', scopeByRoom('body'), async (req, res) => {
  * This is the new TTS delivery path that replaces mediasoup PlainTransport
  * for aivis-cloud auto-readout. See #189.
  */
-router.post('/tts-audio', ttsAudioMemoryUpload.single('audio'), requireUuidRoomId, scopeByRoom('body'), async (req, res) => {
+router.post('/tts-audio', ttsAudioMemoryUpload.single('audio'), uploadSizeError, requireUuidRoomId, scopeByRoom('body'), async (req: Request, res: Response) => {
   const { room_id } = req.body as { room_id?: string };
   const userId = req.user!.id;
   const file = req.file;
@@ -1083,7 +1083,7 @@ router.get('/search', async (req, res) => {
   }
 
   const parsedLimit = parseLimit(limit, 10, 50);
-  const parsedOffset = Math.max(parseInt(offset as string) || 0, 0);
+  const parsedOffset = parseOffset(offset);   // ★ 改善ループ 146: 上限つきの 1 か所へ
   const escapedQ = q ? escapeLike(q.trim()) : null;
 
   try {

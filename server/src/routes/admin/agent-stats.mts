@@ -3,7 +3,7 @@ import * as E from '../../constants/errors.mts';
 import express from 'express';
 import { pool } from '../../db/pool.mts';
 import { resolveTimeZone } from '../../lib/localTime.mts';
-import { parseLimit } from '../../utils/queryLimit.mts';
+import { parseLimit, parseOffset } from '../../utils/queryLimit.mts';
 
 export const router = express.Router();
 
@@ -116,7 +116,7 @@ router.get('/agent-stats', async (req, res) => {
 router.get('/agent-logs', async (req, res) => {
   const { offset = 0, limit = 20, room_id } = req.query;
   const limitNum = parseLimit(limit, 20, 100);
-  const offsetNum = parseInt(String(offset)) || 0;
+  const offsetNum = parseOffset(offset);   // ★ 改善ループ 146: 負の数で 500 だった
 
   try {
     const botIds = (await pool.query<{ id: string }>('SELECT id FROM users WHERE is_bot = true')).rows.map(b => b.id);
