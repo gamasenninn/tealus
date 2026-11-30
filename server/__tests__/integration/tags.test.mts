@@ -36,6 +36,25 @@ describe('Tags API', () => {
     messageId = msgRes.body.message.id;
   });
 
+  // ★ リファクタリングループ 35 (12-01): 「名前で探して無ければ作る」が 2 か所に写されていて、どちらも探してから作る 2 手だった。
+  //   同時に同じ名前で来ると、遅れた方が重複の制約 (room_id, name) に当たって 500 を返した (投稿へのタグ付けも同じ)
+  describe('同時に同じ名前のタグを作る・付ける (リファクタリングループ 35)', () => {
+    it('★ 部屋のタグ: 同時に 5 回作っても全部成功し、タグは 1 つ', async () => {
+      const auth = { Authorization: `Bearer ${user1.token}` };
+      const res = await Promise.all(Array.from({ length: 5 }, () => request(app).post(`/api/rooms/${roomId}/tags`).set(auth).send({ name: '同時' })));
+      expect(res.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
+      expect(new Set(res.map((r) => r.body.tag.id)).size).toBe(1);
+    });
+
+    it('★ 投稿へのタグ付け (名前で): 同時に 5 回付けても全部成功し、付くのは 1 つ', async () => {
+      const auth = { Authorization: `Bearer ${user1.token}` };
+      const res = await Promise.all(Array.from({ length: 5 }, () => request(app).post(`/api/messages/${messageId}/tags`).set(auth).send({ name: '同時に付ける' })));
+      expect(res.every((r) => r.status === 200 || r.status === 201)).toBe(true);
+      const n = await getTestPool().query('SELECT count(*)::int n FROM message_tags WHERE message_id = $1', [messageId]);
+      expect(n.rows[0].n).toBe(1);
+    });
+  });
+
   // ============================================
   // POST /api/rooms/:id/tags — タグ作成
   // ============================================

@@ -11,6 +11,7 @@ import { getIo } from '../io-registry.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { parseLimit } from '../utils/queryLimit.mts';
 import { escapeLike } from '../services/searchSnippet.mts';
+import { findOrCreateTag, attachTagToMessage, tagsOfMessage } from '../services/tagRepo.mts';
 
 /**
  * ★ #496 投稿のタグの変化を部屋に知らせる (その投稿の今のタグ一覧を丸ごと)。
@@ -21,14 +22,7 @@ import { escapeLike } from '../services/searchSnippet.mts';
 export async function announceMessageTags(messageId: string, roomId: string | undefined): Promise<void> {
   if (!roomId) return;
   try {
-    const result = await pool.query(
-      `SELECT t.*, mt.is_done, mt.priority FROM tags t
-       JOIN message_tags mt ON mt.tag_id = t.id
-       WHERE mt.message_id = $1
-       ORDER BY t.name`,
-      [messageId]
-    );
-    getIo().to(roomId).emit('message:tags', { message_id: messageId, room_id: roomId, tags: result.rows });
+    getIo().to(roomId).emit('message:tags', { message_id: messageId, room_id: roomId, tags: await tagsOfMessage(messageId) });
   } catch (err) {
     logger.warn(`[tags] 知らせを出せませんでした (変更は済んでいます): message=${messageId} ${errorText(err)}`);
   }
@@ -71,24 +65,12 @@ roomRouter.post('/', async (req, res) => {
   const trimmed = name.trim();
 
   try {
-    // Check if tag already exists
-    const existing = await pool.query<TagRow>(
-      'SELECT * FROM tags WHERE room_id = $1 AND name = $2',
-      [roomId, trimmed]
-    );
-
-    if (existing.rows.length > 0) {
-      return res.status(200).json({ tag: existing.rows[0] });
-    }
-
-    const result = await pool.query<TagRow>(
-      `INSERT INTO tags (room_id, name, is_todo, created_by)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [roomId, trimmed, is_todo || false, userId]
-    );
+    // ★ リファクタリングループ 35: 探して無ければ作るを 1 手で (同時に同じ名前で来ても 500 にしない)
+    const { tag, created } = await findOrCreateTag(roomId, trimmed, userId, is_todo || false);
+    if (!created) return res.status(200).json({ tag });
 
     logger.info(`Tag created: "${trimmed}" in room ${roomId}`);
-    res.status(201).json({ tag: result.rows[0] });
+    res.status(201).json({ tag });
   } catch (err) {
     logger.error('Tag create error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
@@ -273,7 +255,7 @@ messageRouter.use(requireMessageAccess);
  */
 messageRouter.post('/', async (req, res) => {
   const messageId = (req.params as { id: string }).id;
-  const roomId = req.messageRoomId;
+  const roomId = req.messageRoomId!;   // requireMessageAccess が入れる
   const userId = req.user!.id;
   const { tag_id, name } = req.body;
 
@@ -294,47 +276,17 @@ messageRouter.post('/', async (req, res) => {
         return res.status(400).json({ error: 'タグ名は必須です' });
       }
 
-      const existing = await pool.query<{ id: string }>(
-        'SELECT id FROM tags WHERE room_id = $1 AND name = $2',
-        [roomId, trimmed]
-      );
-
-      if (existing.rows.length > 0) {
-        tagId = existing.rows[0].id;
-      } else {
-        const created = await pool.query<TagRow>(
-          `INSERT INTO tags (room_id, name, created_by)
-           VALUES ($1, $2, $3) RETURNING *`,
-          [roomId, trimmed, userId]
-        );
-        tagId = created.rows[0].id;
-      }
+      tagId = (await findOrCreateTag(roomId, trimmed, userId)).tag.id;   // リファクタリングループ 35
     }
 
     if (!tagId) {
       return res.status(400).json({ error: 'tag_id または name は必須です' });
     }
 
-    // Check if already tagged
-    const existing = await pool.query(
-      'SELECT 1 FROM message_tags WHERE message_id = $1 AND tag_id = $2',
-      [messageId, tagId]
-    );
-
-    if (existing.rows.length > 0) {
-      const tag = await pool.query<TagRow>('SELECT * FROM tags WHERE id = $1', [tagId]);
-      return res.status(200).json({ tag: tag.rows[0] });   // 変化なし = 知らせない
-    }
-
-    // Add tag to message
-    await pool.query(
-      `INSERT INTO message_tags (message_id, tag_id, created_by)
-       VALUES ($1, $2, $3)`,
-      [messageId, tagId, userId]
-    );
-
-    // Return the tag
+    // 付ける (既に付いていれば何もしない。同時に来ても主キーで 1 つ、リファクタリングループ 35)
+    const attached = await attachTagToMessage(messageId, tagId, userId);
     const tag = await pool.query<TagRow>('SELECT * FROM tags WHERE id = $1', [tagId]);
+    if (!attached) return res.status(200).json({ tag: tag.rows[0] });   // 変化なし = 知らせない
 
     res.status(201).json({ tag: tag.rows[0] });
     await announceMessageTags(messageId, roomId);
@@ -352,15 +304,7 @@ messageRouter.get('/', async (req, res) => {
   const messageId = (req.params as { id: string }).id;
 
   try {
-    const result = await pool.query(
-      `SELECT t.*, mt.is_done, mt.priority FROM tags t
-       JOIN message_tags mt ON mt.tag_id = t.id
-       WHERE mt.message_id = $1
-       ORDER BY t.name`,
-      [messageId]
-    );
-
-    res.json({ tags: result.rows });
+    res.json({ tags: await tagsOfMessage(messageId) });
   } catch (err) {
     logger.error('Message tags get error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
