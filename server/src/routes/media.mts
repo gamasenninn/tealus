@@ -271,10 +271,16 @@ router.post('/forward', authenticate, requireMember, async (req, res) => {
       sender_display_name: req.user!.display_name,
       sender_avatar_url: req.user!.avatar_url,
     };
-    // ★ ここから先は投稿が済んだあと。失敗しても 201 を返す (リファクタリングループ 11、上のアップロードと同じ)
+    // ★ ここから先は投稿が済んだあと。失敗しても 201 を返す (リファクタリングループ 11、上のアップロードと同じ)。
+    //   添付の付け足しに失敗しても、部屋への配信・通知はする (別々に拾う。fable の見直し)
     try {
-    await attachMedia([fullMessage]);
-    await attachForwards([fullMessage]);
+      await attachMedia([fullMessage]);
+      await attachForwards([fullMessage]);
+    } catch (err) {
+      logger.error('Media forward: 添付の付け足しに失敗 (投稿は済み):', err);
+      fullMessage.media ??= [];
+    }
+    try {
 
     // ★ 付随処理は announcePost から (docs/07 §5.1、#4)
     const typeLabel = src.type === 'image' ? '画像' : src.type === 'video' ? '動画' : 'ファイル';

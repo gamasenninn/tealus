@@ -498,6 +498,13 @@ describe('filterSafeAliases (#327 Phase1: 2ゲート + 自動/確認分岐)', ()
     expect(r.rejected[0].reason).toBe('short');
   });
 
+  // ★ リファクタリングループ 13 の見直し: 敬称の表を honorific.mts に寄せたとき、敬称だけの語が短いとみなされなくなっていた
+  test('敬称だけの garble (ちゃん) も short で棄却。敬称を外して 2 字以下も short', () => {
+    const r = aliasMiner.filterSafeAliases(
+      [{ from: 'ちゃん', to: '甲野花子', count: 3 }, { from: '甲野さん', to: '甲野花子', count: 3 }] as unknown as AggregatedAlias[], opts);
+    expect(r.rejected.map((x) => x.reason)).toEqual(['short', 'short']);
+  });
+
   test('閾値はオプションで調整可能', () => {
     // autoFreq=3 なら freq=2 は confirm 行き (タジマソン=出現1でPは通る)
     const r = aliasMiner.filterSafeAliases(
