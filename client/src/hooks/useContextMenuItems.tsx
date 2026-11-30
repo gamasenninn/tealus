@@ -5,6 +5,7 @@ import { useMessageStore } from '../stores/messageStore';
 import { useConfirmStore, notifyFailure } from '../stores/confirmStore';
 import type { Message, Room } from '../types';
 import { canEditTranscription, canEditMessage } from '../utils/permissions';
+import { notifyVoiceMessage, VOICE_EDIT, VOICE_HISTORY } from '../utils/audioExclusive';
 
 export interface ContextMenuItem {
   icon: ReactNode;
@@ -145,7 +146,7 @@ export function buildContextMenuItems({
       icon: <Pencil size={16} />,
       label: '文字起こしを編集',
       onClick: () => {
-        window.dispatchEvent(new CustomEvent('voice:edit', { detail: { messageId: message.id } }));
+        notifyVoiceMessage(VOICE_EDIT, message.id);
       },
     });
     if ((message.transcription?.version ?? 0) > 1) {
@@ -153,7 +154,7 @@ export function buildContextMenuItems({
         icon: <ClipboardList size={16} />,
         label: '編集履歴',
         onClick: () => {
-          window.dispatchEvent(new CustomEvent('voice:history', { detail: { messageId: message.id } }));
+          notifyVoiceMessage(VOICE_HISTORY, message.id);
         },
       });
     }

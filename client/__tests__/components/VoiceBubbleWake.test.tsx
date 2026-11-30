@@ -69,3 +69,28 @@ describe('VoiceBubble の点灯の合図 (改善ループ 145)', () => {
     } finally { releaseAudio('call'); }
   });
 });
+
+// ★ リファクタリングループ 33 (12-01): 「再生中に別の音が始まったら止まる」は subscribeAudioStarted に寄せ、再生中だけ聞く形にした
+describe('VoiceBubble — 別の音が始まったら止まる', () => {
+  afterEach(() => { cleanup(); });
+
+  it('再生中に別の音声が始まったら止まる・自分の合図では止まらない', async () => {
+    const { container } = renderIt();
+    const audio = container.querySelector('audio')! as HTMLAudioElement;
+    audio.play = vi.fn(() => Promise.resolve());
+    audio.pause = vi.fn();
+    fireEvent.click(container.querySelector('.voice-play-btn')!);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(audio.pause).not.toHaveBeenCalled();   // 自分が出した「始めた」では止まらない
+    window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: 'other' } }));
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('再生していなければ、別の音声が始まっても何もしない', () => {
+    const { container } = renderIt();
+    const audio = container.querySelector('audio')! as HTMLAudioElement;
+    audio.pause = vi.fn();
+    window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: 'other' } }));
+    expect(audio.pause).not.toHaveBeenCalled();
+  });
+});

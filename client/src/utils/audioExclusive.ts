@@ -135,3 +135,32 @@ export function subscribeAudioToggle(selfId: string, onToggle: () => void): () =
   window.addEventListener(VOICE_TOGGLE, handler);
   return () => window.removeEventListener(VOICE_TOGGLE, handler);
 }
+
+/**
+ * 音声メッセージ宛の合図 (リファクタリングループ 33、12-01)。以前は VoiceBubble・useContextMenuItems・useVoiceContinuousPlay が
+ * 'voice:ended' などの文字列を直書きし、受ける側は detail を ? なしで読んでいた (ほかの合図は ID 宛の部品で送り受けしている)。
+ * - ended   … 聞き終わった (連続再生が次を選ぶ)
+ * - play    … この音声を鳴らして (連続再生の 2 本目以降)
+ * - edit    … 文字起こしの手直しを開いて (メニューから)
+ * - history … 文字起こしの履歴を開いて (メニューから)
+ */
+export const VOICE_ENDED = 'voice:ended';
+export const VOICE_PLAY = 'voice:play';
+export const VOICE_EDIT = 'voice:edit';
+export const VOICE_HISTORY = 'voice:history';
+export type VoiceMessageEvent = typeof VOICE_ENDED | typeof VOICE_PLAY | typeof VOICE_EDIT | typeof VOICE_HISTORY;
+
+/** 音声メッセージ宛の合図を出す */
+export function notifyVoiceMessage(event: VoiceMessageEvent, messageId: string): void {
+  window.dispatchEvent(new CustomEvent(event, { detail: { messageId } }));
+}
+
+/** 音声メッセージ宛の合図を受ける (どの音声宛かを渡す)。detail の無い合図・ID が文字でない合図は無視する。@returns 購読解除関数 */
+export function onVoiceMessage(event: VoiceMessageEvent, handler: (messageId: string) => void): () => void {
+  const listener = (e: Event) => {
+    const id = (e as CustomEvent<{ messageId?: string }>).detail?.messageId;
+    if (typeof id === 'string') handler(id);
+  };
+  window.addEventListener(event, listener);
+  return () => window.removeEventListener(event, listener);
+}

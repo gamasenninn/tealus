@@ -8,7 +8,7 @@ import VoiceEditModal from './VoiceEditModal';
 import VoiceHistoryModal from './VoiceHistoryModal';
 import type { VoiceHistoryEntry } from './VoiceHistoryModal';
 import type { MediaItem, Message, QuotedMessage, Transcription } from '../../types';
-import { releaseScreenIfFree } from '../../utils/audioExclusive';
+import { releaseScreenIfFree, notifyAudioStarted, subscribeAudioStarted, notifyVoiceMessage, onVoiceMessage, VOICE_ENDED, VOICE_PLAY, VOICE_EDIT, VOICE_HISTORY } from '../../utils/audioExclusive';
 import { quoteText } from '../../utils/replyQuote';
 import './VoiceBubble.css';
 import { withReason } from '../../utils/errorText';
@@ -47,27 +47,18 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
 
   // Listen for edit/history/play trigger
   useEffect(() => {
-    const editHandler = (e: Event) => {
-      if ((e as CustomEvent<{ messageId: string }>).detail.messageId === message.id) handleStartEdit();
-    };
-    const historyHandler = (e: Event) => {
-      if ((e as CustomEvent<{ messageId: string }>).detail.messageId === message.id) handleShowHistory();
-    };
-    const playHandler = (e: Event) => {
-      if ((e as CustomEvent<{ messageId: string }>).detail.messageId === message.id) {
+    // 合図の名前と受け方は utils/audioExclusive (リファクタリングループ 33)
+    const offs = [
+      onVoiceMessage(VOICE_EDIT, (id) => { if (id === message.id) handleStartEdit(); }),
+      onVoiceMessage(VOICE_HISTORY, (id) => { if (id === message.id) handleShowHistory(); }),
+      onVoiceMessage(VOICE_PLAY, (id) => {
+        if (id !== message.id) return;
         const audio = audioRef.current;
         // ★ 改善ループ 140: 連続再生の 2 本目以降も「始めた」を知らせる (知らせないと読み上げ・添付音声と重なった)
-        if (audio) { window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } })); audio.play()?.catch(handlePlayFailed); setIsPlaying(true); }
-      }
-    };
-    window.addEventListener('voice:edit', editHandler);
-    window.addEventListener('voice:history', historyHandler);
-    window.addEventListener('voice:play', playHandler);
-    return () => {
-      window.removeEventListener('voice:edit', editHandler);
-      window.removeEventListener('voice:history', historyHandler);
-      window.removeEventListener('voice:play', playHandler);
-    };
+        if (audio) { notifyAudioStarted(message.id); audio.play()?.catch(handlePlayFailed); setIsPlaying(true); }
+      }),
+    ];
+    return () => { offs.forEach((off) => off()); };
   }, [message.id, transcription]);
 
   // 音声レベル設定を反映
@@ -79,15 +70,12 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
 
   // 他の音声が再生開始したら自分を停止
   useEffect(() => {
-    const handleOtherPlay = (e: Event) => {
-      if ((e as CustomEvent<{ messageId: string }>).detail.messageId !== message.id && isPlaying) {
-        audioRef.current?.pause();
-        setIsPlaying(false);
-        setProgress(0);
-      }
-    };
-    window.addEventListener('voice:started', handleOtherPlay);
-    return () => window.removeEventListener('voice:started', handleOtherPlay);
+    if (!isPlaying) return;
+    return subscribeAudioStarted(message.id, () => {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      setProgress(0);
+    });
   }, [message.id, isPlaying]);
 
   // ★ 改善ループ 146: 点灯を離すのは、通話・会話モード・録音が音を掴んでいないときだけ (読み上げの道と同じ守り)
@@ -101,7 +89,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       releaseScreen();
     } else {
       // 他の再生を止めてから自分を再生
-      window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } }));
+      notifyAudioStarted(message.id);
       audio.volume = readVoiceVolume();
       // ★ 断られたら (iPhone の自動再生の制限など) 再生中の見た目を戻す (2026-10-29 改善ループ 22 回目。以前は鳴らないまま「再生中」)
       audio.play()?.catch(handlePlayFailed);
@@ -132,7 +120,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     setIsPlaying(false);
     setProgress(0);
     if (localStorage.getItem('voiceContinuousPlay') === 'true') {
-      window.dispatchEvent(new CustomEvent('voice:ended', { detail: { messageId: message.id } }));
+      notifyVoiceMessage(VOICE_ENDED, message.id);
     } else {
       // ★ 改善ループ 145: 連続再生が OFF (既定) なら、聞き終わったら点灯を離す。以前は合図が出ず、
       //   144 で点灯の持ち主を部屋にいる間 1 つにしてから、部屋を出るまで点いたままになった

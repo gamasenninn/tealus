@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createWakeLockHolder } from '../utils/wakeLock';
 import type { Message } from '../types';
 import { scrollIntoContainer } from '../utils/scrollWithin';
-import { isAudioHeld } from '../utils/audioExclusive';
+import { isAudioHeld, notifyVoiceMessage, onVoiceMessage, VOICE_ENDED, VOICE_PLAY, VOICE_STARTED, VOICE_STOP_CONTINUOUS } from '../utils/audioExclusive';
 import { useTtsStore } from '../stores/ttsStore';
 
 /**
@@ -27,14 +27,13 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
     const acquireWakeLock = holder.acquire;
     const releaseWakeLock = holder.release;
 
-    const handleVoiceEnded = (e: Event) => {
-      const endedId = (e as CustomEvent<{ messageId: string }>).detail.messageId;
+    const handleVoiceEnded = (endedId: string) => {
       const voiceMessages = messagesRef.current.filter(m => m.type === 'voice');
       const currentIdx = voiceMessages.findIndex(m => m.id === endedId);
       if (currentIdx >= 0 && currentIdx < voiceMessages.length - 1) {
         const nextMsg = voiceMessages[currentIdx + 1];
         acquireWakeLock();
-        window.dispatchEvent(new CustomEvent('voice:play', { detail: { messageId: nextMsg.id } }));
+        notifyVoiceMessage(VOICE_PLAY, nextMsg.id);
         setTimeout(() => {
           const el = document.querySelector(`[data-msg-id="${nextMsg.id}"]`);
           if (el) scrollIntoContainer(el, { block: 'center', behavior: 'smooth' });   // ★ メッセージ欄の中だけ動かす
@@ -53,13 +52,13 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
     //   (それらは部屋を移っても続くが voice:started を出し直さないので、次に何か鳴るまで点灯なしになっていた)
     if (isAudioHeld() || useTtsStore.getState().isPlaying) acquireWakeLock();
 
-    window.addEventListener('voice:ended', handleVoiceEnded);
-    window.addEventListener('voice:started', handleVoiceStarted);
-    window.addEventListener('voice:stop-continuous', handleStopContinuous);
+    const offEnded = onVoiceMessage(VOICE_ENDED, handleVoiceEnded);
+    window.addEventListener(VOICE_STARTED, handleVoiceStarted);
+    window.addEventListener(VOICE_STOP_CONTINUOUS, handleStopContinuous);
     return () => {
-      window.removeEventListener('voice:ended', handleVoiceEnded);
-      window.removeEventListener('voice:started', handleVoiceStarted);
-      window.removeEventListener('voice:stop-continuous', handleStopContinuous);
+      offEnded();
+      window.removeEventListener(VOICE_STARTED, handleVoiceStarted);
+      window.removeEventListener(VOICE_STOP_CONTINUOUS, handleStopContinuous);
       holder.dispose();
     };
     // ★ 改善ループ 145: 部屋が変わったら作り直す (パソコンの 2 列の画面では ChatRoom が作り直されず、前の部屋の点灯が持ち越された)
