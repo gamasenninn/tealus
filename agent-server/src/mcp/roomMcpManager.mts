@@ -15,6 +15,7 @@ import { expandEnvRefs } from '../lib/envRefs.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import { FILESYSTEM_MCP_PACKAGE, TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.mts';
 import { readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { loadGlobalMcpServers } from '../lib/globalMcpConfig.mts';
 
 interface McpServerDef {
   command?: string;
@@ -230,23 +231,12 @@ async function connectTealusMcp(): Promise<MCPServerStdio[]> {
 async function connectGlobalConfig(): Promise<MCPServerStdio[]> {
   const servers: MCPServerStdio[] = [];
   // 2. agent-server/mcp_config.json (user カスタム)
-  const globalConfigPath = path.join(import.meta.dirname, '..', '..', 'mcp_config.json');
-  if (fs.existsSync(globalConfigPath)) {
-    try {
-      // ★ #573 ${VAR} を実体に (ルームの設定と同じ。親の env を継承しなくなったので、鍵は設定の env で渡す)
-      const globalConfig = expandEnvRefs(JSON.parse(fs.readFileSync(globalConfigPath, 'utf8')) as McpConfigFile);
-      if (globalConfig.mcpServers) {
-        // filesystem はルームごとに自動生成するのでグローバルからは除外
-        const filtered: Record<string, McpServerDef> = {};
-        for (const [name, def] of Object.entries(globalConfig.mcpServers)) {
-          if (name !== 'filesystem') filtered[name] = def;
-        }
-        const userServers = await connectFromConfig(filtered, 'global');
-        servers.push(...userServers);
-      }
-    } catch (err) {
-      logger.error(`[RoomMCP] Global config error: ${err instanceof Error ? err.message : String(err)}`);
-    }
+  // ★ リファクタリングループ 30: 読み方 (置き場・BOM・${VAR} の実体化 #573・filesystem を外す) は lib/globalMcpConfig の 1 か所
+  try {
+    const filtered = loadGlobalMcpServers<McpServerDef>();
+    if (Object.keys(filtered).length > 0) servers.push(...(await connectFromConfig(filtered, 'global')));
+  } catch (err) {
+    logger.error(`[RoomMCP] Global config error: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   return servers;

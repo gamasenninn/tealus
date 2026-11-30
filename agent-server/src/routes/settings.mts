@@ -15,12 +15,12 @@ import { inactiveAgentSettings } from '../context/settingsEffect.mts';
 import { sendServerError } from '../lib/serverError.mts';
 import { readRoomConfig, readRoomConfigJson, writeRoomConfig } from '../lib/roomConfigPaths.mts';
 import { keepPrevious } from '../lib/keepPrevious.mts';
+import { globalMcpConfigPath, readGlobalMcpConfig } from '../lib/globalMcpConfig.mts';
 
 export const router = express.Router();
 
-// AGENT_CONFIG_DIR / AGENT_MCP_CONFIG_PATH env で override 可能 (test isolation 用、production では unset で default)
+// AGENT_CONFIG_DIR env で override 可能 (test isolation 用、production では unset で default)。全体の MCP の設定の置き場は lib/globalMcpConfig (AGENT_MCP_CONFIG_PATH を呼ぶたびに読む)
 const CONFIG_DIR = process.env.AGENT_CONFIG_DIR || path.join(import.meta.dirname, '..', '..', 'config');
-const MCP_CONFIG_PATH = process.env.AGENT_MCP_CONFIG_PATH || path.join(import.meta.dirname, '..', '..', 'mcp_config.json');
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '..', '..', config.WORKSPACE_ROOT || './agent-workspaces');
 const ENV_PATH = path.join(import.meta.dirname, '..', '..', '.env');
 
@@ -60,12 +60,8 @@ router.put('/settings', (req, res) => {
  */
 router.get('/mcp', (req, res) => {
   try {
-    if (fs.existsSync(MCP_CONFIG_PATH)) {
-      const mcpConfig = JSON.parse(fs.readFileSync(MCP_CONFIG_PATH, 'utf8'));
-      res.json({ mcpConfig });
-    } else {
-      res.json({ mcpConfig: { mcpServers: {} } });
-    }
+    // 置き場と読み方は lib/globalMcpConfig (AI が読むのと同じファイル・BOM 付きも読む。リファクタリングループ 30)
+    res.json({ mcpConfig: readGlobalMcpConfig() ?? { mcpServers: {} } });
   } catch (err) {
     sendServerError(req, res, err);
   }
@@ -81,8 +77,8 @@ router.put('/mcp', (req, res) => {
   }
   try {
     const next = JSON.stringify(mcpConfig, null, 2) + '\n';
-    keepPrevious(MCP_CONFIG_PATH, next);   // ★ 前の版を 1 つ残す (2026-10-30 小野さん判断 1)
-    fs.writeFileSync(MCP_CONFIG_PATH, next);
+    keepPrevious(globalMcpConfigPath(), next);   // ★ 前の版を 1 つ残す (2026-10-30 小野さん判断 1)
+    fs.writeFileSync(globalMcpConfigPath(), next);
     res.json({ success: true });
   } catch (err) {
     sendServerError(req, res, err);

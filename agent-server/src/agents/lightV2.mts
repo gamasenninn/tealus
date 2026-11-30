@@ -12,8 +12,6 @@
  * - sandbox: 'workspace-write' (workspace 内 file 操作は許可、外部は不可)
  */
 import { splitMessage } from '../lib/splitMessage.mts';
-import path from 'node:path';
-import fs from 'node:fs';
 import type {
   Codex as CodexClass,
   CodexOptions,
@@ -45,6 +43,7 @@ import { FILESYSTEM_MCP_PACKAGE, TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.m
 import { readRoomConfig, readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
 import { todayLine } from '../lib/todayLine.mts';
 import { moveCodexRollout, codexHomePath } from '../lib/codexRollout.mts';
+import { loadGlobalMcpServers } from '../lib/globalMcpConfig.mts';
 
 /** CodexOptions.config (mcp_servers 等) の TOML 互換値型。SDK は型を export していないため
  *  CodexOptions から indexed access で抽出する。 */
@@ -221,21 +220,14 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
   }
 
   // 4. グローバル MCP (filesystem 重複を避けて除外)
-  const globalConfigPath = path.join(import.meta.dirname, '..', '..', 'mcp_config.json');
-  if (fs.existsSync(globalConfigPath)) {
-    try {
-      // ★ #573 ${VAR} を実体に (鍵は設定の env で渡す。親の env の継承に頼らない)
-      const globalMcp = expandEnvRefs(JSON.parse(fs.readFileSync(globalConfigPath, 'utf8')) as { mcpServers?: Record<string, CodexConfigObject> });
-      if (globalMcp.mcpServers) {
-        for (const [name, def] of Object.entries(globalMcp.mcpServers)) {
-          if (name === 'filesystem') continue;
-          if (!mcp_servers[name]) mcp_servers[name] = def;
-        }
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger.warn(`[LightV2] Failed to load global MCP config: ${message}`);
+  // ★ リファクタリングループ 30: 読み方 (置き場・BOM・${VAR} の実体化 #573・filesystem を外す) は lib/globalMcpConfig の 1 か所
+  try {
+    for (const [name, def] of Object.entries(loadGlobalMcpServers<CodexConfigObject>())) {
+      if (!mcp_servers[name]) mcp_servers[name] = def;
     }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn(`[LightV2] Failed to load global MCP config: ${message}`);
   }
 
   return mcp_servers;
