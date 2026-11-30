@@ -43,4 +43,19 @@ describe('お知らせに公開できる種類', () => {
   it('★ 公開済みのスタンプ (以前に公開したもの) は、非公開にはできる', async () => {
     expect((await publish(await insert('stamp', true), false)).status).toBe(200);
   });
+  // ★ リファクタリングループ 28 (12-01): 公開の切り替えだけ、システム管理者を部屋の管理者として扱っていなかった
+  //   (10-31 判断 5「システム管理者は部屋の管理者と同じ」。タグの削除・メンバーの操作は isRoomAdmin で両方見ている)
+  it('★ 送り手でなくても、部屋の管理者・システム管理者は公開できる。ふつうのメンバーは 403', async () => {
+    const member = await createTestUser({ login_id: 'EMP902', display_name: 'メンバー' });
+    const sys = await createTestUser({ login_id: 'EMP903', display_name: 'システム管理者' });
+    const roomAdmin = await createTestUser({ login_id: 'EMP904', display_name: '部屋の管理者' });
+    await getTestPool().query("INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'admin')", [roomId, roomAdmin.user.id]);
+    for (const u of [member, sys]) await getTestPool().query("INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'member')", [roomId, u.user.id]);
+    await getTestPool().query("UPDATE users SET role = 'admin' WHERE id = $1", [sys.user.id]);
+    const id = await insert('text');
+    const as = (u: TestUser, v: boolean) => request(app).patch(`/api/rooms/${roomId}/messages/${id}/publish`).set('Authorization', `Bearer ${u.token}`).send({ is_published: v });
+    expect((await as(member, true)).status).toBe(403);
+    expect((await as(sys, true)).status).toBe(200);
+    expect((await as(roomAdmin, false)).status).toBe(200);
+  });
 });

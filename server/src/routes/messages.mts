@@ -5,7 +5,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
-import { requireMember } from '../middleware/roomAccess.mts';
+import { requireMember, isRoomAdmin } from '../middleware/roomAccess.mts';
 import { MESSAGES_DEFAULT_LIMIT } from '../constants/config.mts';
 import { attachMedia, attachReplies, attachForwards, attachTranscriptions, attachLinkPreviews, attachReactions, attachTags, attachStamps, type AttachableMessage } from '../services/messageAttachments.mts';
 import { ccIntakeUpdated } from '../services/cc/ccIntake.mts';
@@ -199,15 +199,11 @@ router.patch('/:msgId/publish', async (req: Request, res: Response) => {
     }
 
     // Permission: sender or room admin
+    // ★ リファクタリングループ 28 (12-01): 部屋の管理者の判定は isRoomAdmin (システム管理者も部屋の管理者と同じ、10-31 判断 5)。
+    //   ここだけ room_members を引き直して role = 'admin' しか見ておらず、システム管理者が公開を切り替えられなかった
     const isOwner = msgResult.rows[0].sender_id === userId;
-    if (!isOwner) {
-      const adminCheck = await pool.query(
-        "SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2 AND role = 'admin'",
-        [roomId, userId]
-      );
-      if (adminCheck.rows.length === 0) {
-        return res.status(403).json({ error: '送信者またはグループ管理者のみ操作できます' });
-      }
+    if (!isOwner && !isRoomAdmin(req)) {
+      return res.status(403).json({ error: '送信者またはグループ管理者のみ操作できます' });
     }
 
     const result = await pool.query<{ id: string; is_published: boolean }>(
@@ -316,7 +312,7 @@ router.put('/:msgId', async (req: Request, res: Response) => {
 
     const msg = msgResult.rows[0];
 
-    // 判定は純関数 (改善ループ 109)。メンバーの確認だけ DB を引くのでここでする
+    // 判定は純関数 (改善ループ 109)。メンバーかは router の requireMember が先に確かめている
     const decision = decideMessageEdit({
       isDeleted: msg.is_deleted,
       type: msg.type,
@@ -326,15 +322,7 @@ router.put('/:msgId', async (req: Request, res: Response) => {
     });
     if (!decision.ok) return res.status(decision.status).json({ error: decision.error });
 
-    if (decision.needsMemberCheck) {
-      const memberCheck = await pool.query(
-        'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-        [roomId, userId]
-      );
-      if (memberCheck.rows.length === 0) {
-        return res.status(403).json({ error: 'ルームメンバーのみ編集できます' });
-      }
-    }
+    // decision.needsMemberCheck (policy = 'member') は、この router の requireMember が先に確かめている (リファクタリングループ 28 で引き直しを外した)
 
     // ★ 2026-10-16 同じ文なら版を積まない・編集済みにしない (音声の文字起こしと揃える。30 日で 2 件あった)
     if (msg.content && msg.content.trim() === content.trim()) {
@@ -408,14 +396,7 @@ router.get('/:msgId/edits', async (req: Request, res: Response) => {
   const userId = req.user!.id;
 
   try {
-    // Check room member
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [roomId, userId]
-    );
-    if (memberCheck.rows.length === 0) {
-      return res.status(403).json({ error: 'ルームメンバーのみ閲覧できます' });
-    }
+    // メンバーかは router の requireMember が先に確かめている (リファクタリングループ 28 で引き直しを外した)
     // ★ この部屋のメッセージだけ (以前は別の部屋の投稿の前の文面も読めた)
     if (!(await isMessageInRoom(msgId, roomId))) {
       return res.status(404).json({ error: 'メッセージが見つかりません' });
