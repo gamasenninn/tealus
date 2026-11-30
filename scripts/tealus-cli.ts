@@ -15,6 +15,7 @@ import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import { parseSendArgs, parseGlobalArgs } from './parse-args.ts';
+import { requestJson } from './httpJson.ts';
 import { waitForFileComplete, watchDirectory, getUnsent, readLastSent, writeLastSent, sendWithRetry, createWatchSender, heartbeatInfo } from './watch.ts';
 
 // --- API response shapes ---
@@ -90,27 +91,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 
 function request<T>(method: string, urlPath: string, body?: unknown, token?: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const data = body ? JSON.stringify(body) : null;
-    const url = new URL(urlPath, SERVER);
-    const proto = url.protocol === 'https:' ? https : http;
-    const headers: Record<string, string | number> = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = 'Bearer ' + token;
-    if (data) headers['Content-Length'] = Buffer.byteLength(data);
-
-    const req = proto.request({
-      hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers
-    }, res => {
-      let d = '';
-      res.on('data', c => d += c);
-      // JSON 以外の応答は raw として返す（境界での型保証は呼び出し側の interface に委ねる）
-      res.on('end', () => { try { resolve(JSON.parse(d) as T); } catch { resolve({ raw: d } as T); } });
-    });
-    req.on('error', reject);
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error(`本体が ${REQUEST_TIMEOUT_MS / 1000} 秒応答しません`)));
-    if (data) req.write(data);
-    req.end();
-  });
+  return requestJson<T>(SERVER, method, urlPath, { body, token, timeoutMs: REQUEST_TIMEOUT_MS });   // リファクタリングループ 31: 共通の httpJson
 }
 
 function uploadFile(token: string, endpoint: string, fieldName: string, filePath: string): Promise<SendResult> {

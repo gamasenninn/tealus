@@ -4,7 +4,7 @@
  *
  * Usage: node scripts/bot-poll.ts
  */
-import http from 'node:http';
+import { requestJson } from './httpJson.ts';
 
 const SERVER = 'http://localhost:3000';
 const BOT_ID = 'Claude';
@@ -41,20 +41,9 @@ let token: string | null = null;
 let botUserId: string | null = null;
 const lastChecked: Record<string, string> = {};  // roomId -> lastMessageId
 
+// ★ リファクタリングループ 31: 呼び方は httpJson の 1 か所 (以前は問い合わせ部を捨てる・JSON でない応答で落ちる写しだった)
 function apiCall<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const data = body ? JSON.stringify(body) : null;
-    const headers: Record<string, string | number> = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = 'Bearer ' + token;
-    if (data) headers['Content-Length'] = Buffer.byteLength(data);
-    const url = new URL(path, SERVER);
-    const req = http.request({
-      hostname: url.hostname, port: url.port, path: url.pathname, method, headers
-    }, res => { let d = ''; res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d) as T); } catch { resolve({} as T); } }); });
-    req.on('error', reject);
-    if (data) req.write(data);
-    req.end();
-  });
+  return requestJson<T>(SERVER, method, path, { body, token });
 }
 
 function generateReply(msg: Message): string | null {

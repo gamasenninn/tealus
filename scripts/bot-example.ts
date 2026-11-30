@@ -5,7 +5,7 @@
  * Usage: node scripts/bot-example.ts
  */
 import path from 'node:path';
-import http from 'node:http';
+import { requestJson } from './httpJson.ts';
 import dotenv from 'dotenv';
 import { io } from 'socket.io-client';
 
@@ -39,20 +39,9 @@ interface RoomsResponse {
   rooms?: Room[];
 }
 
-function apiCall<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const data = body ? JSON.stringify(body) : null;
-    const headers: Record<string, string | number> = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = 'Bearer ' + token;
-    if (data) headers['Content-Length'] = Buffer.byteLength(data);
-    const url = new URL(path, SERVER);
-    const req = http.request({
-      hostname: url.hostname, port: url.port, path: url.pathname, method, headers
-    }, res => { let d = ''; res.on('data', c => d += c); res.on('end', () => resolve(JSON.parse(d) as T)); });
-    req.on('error', reject);
-    if (data) req.write(data);
-    req.end();
-  });
+// ★ リファクタリングループ 31: 呼び方は httpJson の 1 か所 (以前は問い合わせ部を捨てる・JSON でない応答で落ちる写しだった)
+function apiCall<T>(method: string, path: string, body?: unknown, token?: string | null): Promise<T> {
+  return requestJson<T>(SERVER, method, path, { body, token });
 }
 
 async function main(): Promise<void> {
