@@ -54,7 +54,8 @@ describe('advanceReadCursor', () => {
       const text = fs.readFileSync(path.join(SRC, rel), 'utf8');
       expect([rel, /INSERT INTO room_read_cursors/.test(text)]).toEqual([rel, false]);
       // ★ 改善ループ 142: 画面の既読・socket の既読は、位置が動いた範囲も返す包み (advanceReadCursorAndListChanged) を通す。中で同じ関数を呼ぶ
-      expect([rel, /advanceReadCursor(AndListChanged)?\(/.test(text)]).toEqual([rel, true]);
+      // ★ リファクタリングループ 12: 進めて配るところまでの包み markReadAndBroadcast でもよい (中で同じ関数を呼ぶ)
+      expect([rel, /(advanceReadCursor(AndListChanged)?|markReadAndBroadcast)\(/.test(text)]).toEqual([rel, true]);
     }
   });
 });

@@ -77,3 +77,19 @@ export async function advanceReadCursorAndListChanged(
   );
   return changed.rows.map((r) => r.id);
 }
+
+export interface ReadCountsPayload { room_id: string; read_counts: Record<string, number> }
+
+/**
+ * 既読の位置を進め、動いた範囲の「既読 N」を配る (人の既読 REST・socket・AI の口の 3 か所の共通部分)。
+ * ★ リファクタリングループ 12 (11-30): 3 か所に写しがあり、改善ループ 142 で REST を直したあと AI の口を 143 で直し直した。
+ *   配る先は呼ぶ側が決める (socket は自分を除く・REST と AI の口は部屋全員)。動かなければ配らない
+ */
+export async function markReadAndBroadcast(
+  roomId: string, userId: string, messageId: string, createdAt: string | Date,
+  opts: { publishedOnly?: boolean; emit: (payload: ReadCountsPayload) => void },
+): Promise<void> {
+  const changed = await advanceReadCursorAndListChanged(roomId, userId, messageId, createdAt, opts.publishedOnly ?? false);
+  if (changed.length === 0) return;
+  opts.emit({ room_id: roomId, read_counts: await countReads(roomId, changed) });
+}

@@ -4,7 +4,7 @@ import { pool } from '../../db/pool.mts';
 import { isRoomMember } from '../../services/roomMembership.mts';
 import { isUuid } from '../../utils/uuid.mts';
 import { announceUnreadChanged } from '../../services/unreadChanged.mts';
-import { countReads, advanceReadCursorAndListChanged } from '../../services/readCounts.mts';
+import { markReadAndBroadcast } from '../../services/readCounts.mts';
 
 interface ReadPayload {
   room_id?: string;
@@ -37,14 +37,9 @@ export function registerReadHandler(socket: Socket): void {
       if (latestMsg.rows.length > 0) {
         // ★ 改善ループ 142 (承認 6): REST の既読と同じく、配るのは既読の位置が動いた範囲の投稿だけ。動かなければ配らない
         //   (画面は 2026-10-30 からこの口を使っていないが、同じ決まりにそろえておく)
-        const changed = await advanceReadCursorAndListChanged(room_id, socket.user.id, latestMsg.rows[0].id, latestMsg.rows[0].created_at);
-        if (changed.length > 0) {
-          const counts = await countReads(room_id, changed);
-          socket.to(room_id).emit('message:read', {
-            room_id,
-            read_counts: counts,
-          });
-        }
+        await markReadAndBroadcast(room_id, socket.user.id, latestMsg.rows[0].id, latestMsg.rows[0].created_at, {
+          emit: (p) => socket.to(room_id).emit('message:read', p),   // 自分の画面には配らない (以前から)
+        });
       }
       announceUnreadChanged(socket.user.id, room_id);   // ★ #532 自分の別の端末の一覧へ
     } catch (err) {

@@ -9,7 +9,7 @@ import { isGuest } from '../utils/permissions.mts';
 import { badIdMessage } from '../utils/uuid.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { announceUnreadChanged } from '../services/unreadChanged.mts';
-import { countReads, advanceReadCursor, advanceReadCursorAndListChanged } from '../services/readCounts.mts';
+import { countReads, advanceReadCursor, markReadAndBroadcast } from '../services/readCounts.mts';
 import { getIo } from '../io-registry.mts';
 
 export const router = express.Router({ mergeParams: true });
@@ -68,12 +68,10 @@ router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Re
       // ★ 部屋を開いている人の「既読 N」へ (socket の message:read と同じ。ホームで読んだお知らせが投稿者の画面で動かなかった)
       // ★ 改善ループ 142 (承認 6): 配るのは既読の位置が動いた範囲の投稿だけ (送られた ID を全部ではない)。
       //   動かなければ配らない。画面は一番新しい 1 件だけを送ってくる
-      const changed = await advanceReadCursorAndListChanged(
-        String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, Boolean(res.locals.publishedOnly));
-      if (changed.length > 0) {
-        const counts = await countReads(String(roomId), changed);
-        getIo().to(String(roomId)).emit('message:read', { room_id: String(roomId), read_counts: counts });
-      }
+      await markReadAndBroadcast(String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, {
+        publishedOnly: Boolean(res.locals.publishedOnly),
+        emit: (p) => getIo().to(String(roomId)).emit('message:read', p),
+      });
     }
 
     announceUnreadChanged(userId, String(roomId));   // ★ #532
