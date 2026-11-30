@@ -7,7 +7,7 @@
  */
 
 import { TTS_VOLUME_BOOST } from '../constants/ui';
-import { notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted, isAudioHeld } from '../utils/audioExclusive';
+import { notifyAudioStarted, subscribeAudioStarted, releaseScreenIfFree } from '../utils/audioExclusive';
 import { useTtsStore } from '../stores/ttsStore';
 
 let currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -59,7 +59,7 @@ function speakInternal(text: string): void {
       currentUtterance = null;
       useTtsStore.getState().setPlaying(false);
       // ★ 改善ループ 141: 読み終わったら画面を点けたままにする指定を離す。142: 会話モード・通話が掴んでいる間は離さない (その人たちの点灯)
-      if (!isAudioHeld()) notifyAudioStopped();
+      releaseScreenIfFree();
     }
   };
   u.onerror = () => {
@@ -67,7 +67,7 @@ function speakInternal(text: string): void {
       currentUtterance = null;
       useTtsStore.getState().setPlaying(false);
       // ★ 改善ループ 145: 鳴らせなかったときも点灯を離す。cancel() (止めた・他の音が始まった) は currentUtterance を先に空にするので、ここは通らない
-      if (!isAudioHeld()) notifyAudioStopped();
+      releaseScreenIfFree();
     }
   };
   window.speechSynthesis.speak(u);

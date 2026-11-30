@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { isAudioHeld, notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted, subscribeAudioSeek, subscribeAudioToggle } from '../utils/audioExclusive';
+import { notifyAudioStarted, subscribeAudioStarted, subscribeAudioSeek, subscribeAudioToggle, releaseScreenIfFree } from '../utils/audioExclusive';
 import type { SeekRequest } from '../utils/audioExclusive';
 
 export interface ExclusiveAudio {
@@ -83,7 +83,7 @@ export function useExclusiveAudio(id: string): ExclusiveAudio {
         pausedByOther.current = false;   // 抑止は 1 回だけ
         return;
       }
-      if (!isAudioHeld()) notifyAudioStopped();   // ★ 改善ループ 146: 通話・会話モードが掴んでいる間は離さない
+      releaseScreenIfFree();   // ★ 改善ループ 146: 通話・会話モードが掴んでいる間は離さない
     },
   };
 }

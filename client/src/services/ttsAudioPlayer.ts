@@ -12,7 +12,7 @@
  */
 import { TTS_VOLUME_BOOST } from '../constants/ui';
 import { useTtsStore } from '../stores/ttsStore';
-import { notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted, isAudioHeld } from '../utils/audioExclusive';
+import { notifyAudioStarted, subscribeAudioStarted, releaseScreenIfFree } from '../utils/audioExclusive';
 import { getSharedAudioContext } from './audioContext';
 
 // ★ #562 AudioContext は画面で 1 つ (iPhone はタップの中で作らないと止まったまま)。TtsButton が押した直後に unlockAudio() する
@@ -131,7 +131,7 @@ export function playTtsSrc(src: string, { onEnded, onError }: PlayTtsOptions = {
       if (unsubscribeOther) { unsubscribeOther(); unsubscribeOther = null; }
       // ★ 改善ループ 142: 読み終わったら画面を点けたままにする指定を離す (始めたときに合図で取らせている)。
       //   会話モード・通話が掴んでいる間は、その人たちの点灯なので離さない
-      if (!isAudioHeld()) notifyAudioStopped();
+      releaseScreenIfFree();
     }
     release(onEnded);
   };
@@ -141,7 +141,7 @@ export function playTtsSrc(src: string, { onEnded, onError }: PlayTtsOptions = {
       useTtsStore.getState().setPlaying(false);
       if (unsubscribeOther) { unsubscribeOther(); unsubscribeOther = null; }
       // ★ 改善ループ 143: 鳴らせなかったときも点灯を離す (止めるボタン・次の音では currentAudio が先に空になるので、ここは通らない)
-      if (!isAudioHeld()) notifyAudioStopped();
+      releaseScreenIfFree();
     }
     release(onError ? () => onError(err) : undefined);
   };

@@ -8,7 +8,7 @@ import { useRoomStore } from '../../stores/roomStore';
 import { useAuthStore } from '../../stores/authStore';
 import { voiceNav, navFor, transcriptionText } from '../../utils/voiceNav';
 import type { Message, Room } from '../../types';
-import { isAudioHeld, notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted, requestAudioSeek, requestAudioToggle } from '../../utils/audioExclusive';
+import { notifyAudioStarted, subscribeAudioStarted, requestAudioSeek, requestAudioToggle, releaseScreenIfFree } from '../../utils/audioExclusive';
 import { formatDuration } from '../../utils/format';
 import { voiceEditKeyAction } from '../../utils/voiceEditKeys';
 import { applyAddress } from '../../utils/voiceAddress';
@@ -154,12 +154,12 @@ function VoiceEditModal({
     if (!audio) return;
     if (isPlaying) {
       audio.pause();
-      if (!isAudioHeld()) notifyAudioStopped();   // ★ 改善ループ 146
+      releaseScreenIfFree();   // ★ 改善ループ 146
     } else {
       notifyAudioStarted(currentId);
       audio.volume = (parseInt(localStorage.getItem('voiceVolume') || '80', 10)) / 100;
       // ★ 断られたら再生中の見た目を戻す (2026-10-29 改善ループ 22 回目、吹き出しと同じ)
-      audio.play()?.catch((e: unknown) => { setIsPlaying(false); if ((e as { name?: string })?.name !== 'AbortError' && !isAudioHeld()) notifyAudioStopped(); });
+      audio.play()?.catch((e: unknown) => { setIsPlaying(false); if ((e as { name?: string })?.name !== 'AbortError') releaseScreenIfFree(); });
     }
     setIsPlaying(!isPlaying);
   };

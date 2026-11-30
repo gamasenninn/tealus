@@ -3,7 +3,7 @@ import {
   VOICE_STARTED, VOICE_STOP_CONTINUOUS,
   notifyAudioStarted, notifyAudioStopped, subscribeAudioStarted,
   requestAudioSeek, subscribeAudioSeek,
-  holdAudio, releaseAudio, isAudioHeld,
+  holdAudio, releaseAudio, isAudioHeld, releaseScreenIfFree,
 } from '../src/utils/audioExclusive';
 
 /**
@@ -157,5 +157,36 @@ describe('audioExclusive — 掴む / 離す (#413)', () => {
     holdAudio('voice-chat:s1');
     releaseAudio('voice-chat:other');
     expect(isAudioHeld()).toBe(true);
+  });
+});
+
+// ★ リファクタリングループ 5 (11-30): 「誰も掴んでいなければ画面の点灯を離す」は 10 か所の写しだった
+//   (改善ループ 141〜147 で 1 か所ずつ足した)。1 つの関数にして、写しが残っていないことも確かめる
+describe('releaseScreenIfFree', () => {
+  let stops = 0;
+  const onStop = () => { stops += 1; };
+  beforeEach(() => { stops = 0; window.addEventListener(VOICE_STOP_CONTINUOUS, onStop); });
+  afterEach(() => { window.removeEventListener(VOICE_STOP_CONTINUOUS, onStop); releaseAudio('call:x'); });
+
+  it('誰も掴んでいなければ離す合図を 1 回', () => {
+    releaseScreenIfFree();
+    expect(stops).toBe(1);
+  });
+
+  it('掴んでいる間は合図を出さない', () => {
+    holdAudio('call:x');
+    stops = 0;
+    releaseScreenIfFree();
+    expect(stops).toBe(0);
+  });
+
+  it('写しが残っていない (isAudioHeld を見て notifyAudioStopped を呼ぶ形はこの関数の中だけ)', async () => {
+    const files = import.meta.glob('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    expect(Object.keys(files).length).toBeGreaterThan(50);   // 読めていなければ「写し 0」が素通りする
+    const copies = Object.entries(files)
+      .filter(([p]) => !p.endsWith('utils/audioExclusive.ts'))
+      .filter(([, src]) => /isAudioHeld\(\)[^\n]*notifyAudioStopped\(/.test(src))
+      .map(([p]) => p);
+    expect(copies).toEqual([]);
   });
 });

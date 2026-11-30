@@ -8,7 +8,7 @@ import VoiceEditModal from './VoiceEditModal';
 import VoiceHistoryModal from './VoiceHistoryModal';
 import type { VoiceHistoryEntry } from './VoiceHistoryModal';
 import type { MediaItem, Message, QuotedMessage, Transcription } from '../../types';
-import { isAudioHeld, notifyAudioStopped } from '../../utils/audioExclusive';
+import { releaseScreenIfFree } from '../../utils/audioExclusive';
 import { quoteText } from '../../utils/replyQuote';
 import './VoiceBubble.css';
 
@@ -89,7 +89,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
   }, [message.id, isPlaying]);
 
   // ★ 改善ループ 146: 点灯を離すのは、通話・会話モード・録音が音を掴んでいないときだけ (読み上げの道と同じ守り)
-  const releaseScreen = () => { if (!isAudioHeld()) notifyAudioStopped(); };
+  const releaseScreen = () => { releaseScreenIfFree(); };
 
   const handlePlayPause = () => {
     const audio = audioRef.current;

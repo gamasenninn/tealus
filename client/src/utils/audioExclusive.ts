@@ -62,6 +62,16 @@ export function isAudioHeld(): boolean {
 }
 
 /**
+ * 自分の再生が終わった・手で止めたときに呼ぶ。誰も掴んでいなければ画面の点灯を離す (Wake Lock 解放の合図)。
+ * ★ 通話・会話モード・録音が掴んでいる間は離さない (改善ループ 146)。
+ * ★ リファクタリングループ 5 (11-30): 以前は呼び出し側 10 か所が `if (!isAudioHeld()) notifyAudioStopped()` を写していた
+ *   (改善ループ 141〜147 で 1 か所ずつ足した)。★ 「他に止められた」ときは呼ばない (notifyAudioStopped と同じ)
+ */
+export function releaseScreenIfFree(): void {
+  if (!isAudioHeld()) notifyAudioStopped();
+}
+
+/**
  * 他の音声が始まったら通知を受ける。
  * @returns 購読解除関数
  */
