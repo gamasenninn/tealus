@@ -12,12 +12,16 @@ import { announcePost, SYSTEM_MESSAGE_EFFECTS } from './postEffects.mts';
  * ★ sender_id は**本文の主語になる本人** (操作した人 / 入ったボット) を渡す (2026-10-03)。
  *   以前は部屋の誰か 1 人を借りていて、本番の 377 件のうち 127 件が本文に出てこない人の名前で残り、
  *   MCP・検索では「借りられた人がやった」と読めた。表示名は配信時に「システム」で上書きされる。
+ * ★ リファクタリングループ 20 (12-01): 通話 (#2) とスタンプ (#10 #11) も同じ INSERT の写しを持っていたので、ここに寄せた。
+ *   配信の名前は経路ごとに違うまま残す (__tests__/socket/systemMessagePayload の決め: 入退室は「システム」・スタンプは作った人・通話は名前なし)。
+ *   opts.displayName で渡す。null は名前を付けない
  */
 export async function insertSystemMessage(
   roomId: string,
   content: string,
   io: Server | undefined,
-  senderId: string
+  senderId: string,
+  opts: { displayName?: string | null } = {}
 ): Promise<void> {
   // ★ 部屋に誰もいなければ入れない (2026-10-01)。最後の 1 人の退会のあとは誰も見ないので、入れないことで失うものは無い。
   //   ★ 送り主は部屋のメンバーでなくてよい (退会した本人が「退会しました」の主語になる)
@@ -34,7 +38,7 @@ export async function insertSystemMessage(
   if (io) {
     await announcePost({
       roomId,
-      emit: { ...result.rows[0], sender_display_name: 'システム' },
+      emit: opts.displayName === null ? result.rows[0] : { ...result.rows[0], sender_display_name: opts.displayName ?? 'システム' },
       ...SYSTEM_MESSAGE_EFFECTS,
     });
   }

@@ -9,12 +9,11 @@ import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { isAdmin, isGuest } from '../utils/permissions.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
-import { announcePost, SYSTEM_MESSAGE_EFFECTS } from '../services/postEffects.mts';
+import { insertSystemMessage } from '../services/systemMessage.mts';
 import { MEDIA_ROOT } from '../middleware/upload.mts';
 import { generateStampPack, saveStampFiles, checkDailyLimit } from '../services/stamp/index.mts';
 import { formatLocalTime } from '../lib/localTime.mts';
 import { errorText } from '../utils/logFormat.mts';
-import type { MessageRow } from '../types.mts';
 import { rejectBadUuidParam } from '../utils/uuid.mts';
 
 export const router = express.Router();
@@ -137,13 +136,8 @@ router.post('/generate', async (req, res) => {
       if (roomId) {
         try {
           const systemMsg = `🎉 スタンプパック「${packName}」が完成しました！（${savedFiles.length}枚）`;
-          const msgRes = await pool.query<MessageRow>(
-            `INSERT INTO messages (room_id, sender_id, content, type)
-             VALUES ($1, $2, $3, 'system') RETURNING *`,
-            [roomId, userId, systemMsg]
-          );
-          // ★ 付随処理は announcePost から (docs/07 §5.1、#10 #11)
-          await announcePost({ roomId, emit: { ...msgRes.rows[0], sender_display_name: displayName }, ...SYSTEM_MESSAGE_EFFECTS });
+          // ★ 付随処理は announcePost から (docs/07 §5.1、#10 #11)。INSERT は services/systemMessage に寄せた (リファクタリングループ 20)。名前は作った人のまま
+          await insertSystemMessage(roomId, systemMsg, io, userId, { displayName });
         } catch (e) {
           logger.error('Stamp system message error:', e);
         }
@@ -163,13 +157,8 @@ router.post('/generate', async (req, res) => {
       if (roomId) {
         try {
           const errorMsg = `⚠️ スタンプパック「${packName}」の生成に失敗しました。別のプロンプトで試してみてください。`;
-          const msgRes = await pool.query<MessageRow>(
-            `INSERT INTO messages (room_id, sender_id, content, type)
-             VALUES ($1, $2, $3, 'system') RETURNING *`,
-            [roomId, userId, errorMsg]
-          );
-          // ★ 付随処理は announcePost から (docs/07 §5.1、#10 #11)
-          await announcePost({ roomId, emit: { ...msgRes.rows[0], sender_display_name: displayName }, ...SYSTEM_MESSAGE_EFFECTS });
+          // ★ 付随処理は announcePost から (docs/07 §5.1、#10 #11)。INSERT は services/systemMessage に寄せた (リファクタリングループ 20)。名前は作った人のまま
+          await insertSystemMessage(roomId, errorMsg, io, userId, { displayName });
         } catch (e) {
           logger.error('Stamp error message error:', e);
         }

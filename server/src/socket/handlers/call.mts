@@ -6,7 +6,8 @@ import * as capabilityWatcher from '../../services/capabilityWatcher.mts';
 import { getOnlineUserIds } from '../index.mts';
 import { isRoomMember } from '../../services/roomMembership.mts';
 import { isUuid } from '../../utils/uuid.mts';
-import { announcePost, SYSTEM_MESSAGE_EFFECTS } from '../../services/postEffects.mts';
+import { insertSystemMessage } from '../../services/systemMessage.mts';
+import { getIo } from '../../io-registry.mts';
 import { errorText } from '../../utils/logFormat.mts';
 
 /**
@@ -30,13 +31,8 @@ export const activeCalls = new Map<string, ActiveCall>();
 
 async function insertCallMessage(roomId: string, senderId: string, content: string): Promise<void> {
   try {
-    const result = await pool.query(
-      `INSERT INTO messages (room_id, sender_id, content, type)
-       VALUES ($1, $2, $3, 'system') RETURNING *`,
-      [roomId, senderId, content]
-    );
-    // ★ 付随処理は announcePost から (docs/07 §5.1、#2)。名前は付けない (移す前と同じ)
-    await announcePost({ roomId, emit: result.rows[0], ...SYSTEM_MESSAGE_EFFECTS });
+    // ★ 付随処理は announcePost から (docs/07 §5.1、#2)。名前は付けない (移す前と同じ)。INSERT は services/systemMessage に寄せた (リファクタリングループ 20)
+    await insertSystemMessage(roomId, content, getIo(), senderId, { displayName: null });
   } catch (err) {
     logger.error('insertCallMessage error:', err);
   }
