@@ -24,6 +24,7 @@ import {
   CONFIG_PATH, loadWatchdogs, markFor,
   type HeartbeatWatch, type Notify, type PushReachWatch, type RoomQuietWatch, type Watch, type WatchdogConfig,
 } from './watchdogs.mts';
+import { lastPostWithMark, resolveActiveSender } from './autoPostLookup.mts';
 
 /** 判定の間隔。止まったものに気づくのが最大これだけ遅れる。閾値 (150 分・26 時間) に比べて十分短い */
 const POLL_MS = 5 * 60_000;
@@ -139,13 +140,8 @@ export async function runOnce(config: WatchdogConfig, deps: RunDeps): Promise<Ru
 
 /** ★ 業務メモの自分の投稿 (印つき) のうち最新。1 行目が ⚠ なら「止まっていると知らせ済み」 */
 async function lastNoticeFromRoom(w: Pick<Watch, 'id'>, notify: Notify): Promise<LastNotice | null> {
-  const { rows } = await pool.query<{ content: string; created_at: Date }>(
-    `SELECT content, created_at FROM messages
-      WHERE room_id = $1 AND sender_id = $2 AND is_deleted = false AND content LIKE $3
-      ORDER BY created_at DESC LIMIT 1`,
-    [notify.room_id, notify.as_user_id, `%${markFor(w.id)}%`],
-  );
-  const row = rows[0];
+  // 引き方はトリガーと共通 (services/autoPostLookup。印の中の _ % を文字として扱う)
+  const row = await lastPostWithMark(notify.room_id, notify.as_user_id, markFor(w.id));
   if (!row) return null;
   const alert = row.content.startsWith('⚠');
   return { kind: alert ? 'alert' : 'recover', at: row.created_at, degraded: alert && row.content.split('\n')[0].endsWith(DEGRADED_PHRASE) };
@@ -202,8 +198,7 @@ async function diskFreeOf(p: string): Promise<DiskRead> {
 
 /** ★ 無効にした人の名義では投稿しない (改善ループ 39、トリガーと同じ) */
 export async function resolveWatchdogSender(userId: string): Promise<SenderContext | null> {
-  const { rows } = await pool.query<SenderContext>('SELECT id, display_name, avatar_url FROM users WHERE id = $1 AND is_active', [userId]);
-  return rows[0] ?? null;
+  return resolveActiveSender(userId);   // トリガーと共通 (services/autoPostLookup)
 }
 
 let firstTimer: NodeJS.Timeout | null = null;

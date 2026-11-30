@@ -8,6 +8,7 @@
  */
 
 import type OpenAI from 'openai';
+import { stripHonorific } from './honorific.mts';
 
 export const SYSTEM_PROMPT = `あなたは音声文字起こしの編集ペアから、組織固有語の transcription alias を抽出するアシスタントです。
 入力として AI が生成した formatted_text と、ユーザーが訂正した formatted_text を受け取り、
@@ -373,8 +374,8 @@ export function extractAliasPairs(aiText: string | null | undefined, userText: s
 // 壊さない候補だけを 自動追加 / 人間確認 に振り分ける。読み・出現数は呼び出し側から
 // 注入する (pykakasi/DB 非依存 = 純関数・テスト可能)。抽出→集約は既存関数を再利用。
 
-const HONORIFIC = /(さん|さま|様|くん|君|ちゃん)$/;
-function stripHonorific(s: string): string { return String(s || '').replace(HONORIFIC, ''); }
+// 敬称の表は services/honorific の 1 か所 (リファクタリングループ 13。以前はここに同じ 6 つの正規表現の写しがあった)
+const withoutHonorific = (s: string): string => stripHonorific(String(s || '')) ?? String(s || '');
 
 const SMALL_KANA = new Set('ぁぃぅぇぉゃゅょゎっー');
 function toHiragana(s: string): string {
@@ -459,7 +460,7 @@ export function filterSafeAliases(aggregated: AggregatedAlias[] | null | undefin
   for (const a of (aggregated || [])) {
     const garble = String(a.from || '');
     // ゲート1: 短別名 (≤2字の裸の姓/地名) → 過補正源なので棄却
-    if (stripHonorific(garble).length < minGarbleLen) { rejected.push({ ...a, reason: 'short' }); continue; }
+    if (withoutHonorific(garble).length < minGarbleLen) { rejected.push({ ...a, reason: 'short' }); continue; }
     // ゲート2: 音韻近接 (読みが遠い = 誤整列/話者前置アーティファクト)
     const dist = moraDistance(getReading(garble), getReading(a.to));
     if (dist > moraMax) { rejected.push({ ...a, reason: 'phonetic', dist }); continue; }

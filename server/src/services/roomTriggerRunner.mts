@@ -18,6 +18,7 @@ import { errorText } from '../utils/logFormat.mts';
 import { decide } from './roomTriggerDecide.mts';
 import { postAsUser, type PostAsUserResult, type SenderContext } from './postAsUser.mts';
 import { buildBody, CONFIG_PATH, loadTriggers, markFor, type RoomTrigger } from './roomTriggers.mts';
+import { lastPostWithMark, resolveActiveSender } from './autoPostLookup.mts';
 
 /** 判定の間隔。immediate が最大これだけ遅れるが、いま人が打っているのは動画と同じ秒〜数分後 (§3) */
 const POLL_MS = 10_000;
@@ -135,12 +136,8 @@ export function reportStep(
 
 /** ★ 自分が最後に投稿した時刻。印 (§10) を検索キーにする (§3.1.1) */
 async function lastFiredAtFromRoom(t: RoomTrigger): Promise<Date | null> {
-  const { rows } = await pool.query<{ at: Date | null }>(
-    `SELECT MAX(created_at) AS at FROM messages
-      WHERE room_id = $1 AND sender_id = $2 AND is_deleted = false AND content LIKE $3`,
-    [t.room_id, t.as_user_id, `%${markFor(t.id)}%`],
-  );
-  return rows[0]?.at ?? null;
+  // 引き方は見張りと共通 (services/autoPostLookup。印の中の _ % を文字として扱う)
+  return (await lastPostWithMark(t.room_id, t.as_user_id, markFor(t.id)))?.created_at ?? null;
 }
 
 /**
@@ -194,11 +191,7 @@ export async function latestMatchAtFromRoom(t: RoomTrigger): Promise<Date | null
 
 /** ★ 無効にした人の名義では投稿しない (改善ループ 39)。見つからないときと同じ道 (投稿せず記録に残す) へ */
 export async function resolveTriggerSender(t: RoomTrigger): Promise<SenderContext | null> {
-  const { rows } = await pool.query<{ id: string; display_name: string; avatar_url: string | null }>(
-    'SELECT id, display_name, avatar_url FROM users WHERE id = $1 AND is_active',
-    [t.as_user_id],
-  );
-  return rows[0] ?? null;
+  return resolveActiveSender(t.as_user_id);   // 見張りと共通 (services/autoPostLookup)
 }
 
 /** 起動時にルームの実在と名前を照合する (§4.1)。壊れてはいないが、設定が古い合図 */
