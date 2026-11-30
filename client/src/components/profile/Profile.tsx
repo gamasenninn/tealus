@@ -10,6 +10,8 @@ import { resetAppCache } from '../../services/resetAppCache';
 import PushSubscribeButton from './PushSubscribeButton';
 import './Profile.css';
 import { isAdmin } from '../../utils/permissions';
+import { useTransientMessage } from '../../hooks/useTransientMessage';
+import { readVoiceVolumePercent, writeVoiceVolumePercent } from '../../utils/voiceVolume';
 
 function Profile() {
   const { user, initialize, logout, setNotificationSound, setUser } = useAuthStore();
@@ -21,23 +23,22 @@ function Profile() {
   const [statusMessage, setStatusMessage] = useState(user?.status_message || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, flashMessage] = useTransientMessage();   // ★ リファクタリングループ 22: 続けて保存しても前のタイマーが消さない
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [chatFontSize, setChatFontSize] = useState(localStorage.getItem('chatFontSize') || 'medium');
   const [mdPreview, setMdPreview] = useState(localStorage.getItem('mdPreview') !== 'off');
-  const [voiceVolume, setVoiceVolume] = useState(parseInt(localStorage.getItem('voiceVolume') || '80'));
+  const [voiceVolume, setVoiceVolume] = useState(readVoiceVolumePercent);
   const [ttsReadAloud, setTtsReadAloud] = useState(localStorage.getItem('ttsReadAloud') === 'on');
 
   const showMessage = (msg: string) => {
-    setMessage(msg);
+    flashMessage(msg, 3000);
     setError('');
-    setTimeout(() => setMessage(''), 3000);
   };
 
   const showError = (msg: string) => {
     setError(msg);
-    setMessage('');
+    flashMessage('');
   };
 
   const handleProfileSave = async () => {
@@ -237,7 +238,7 @@ function Profile() {
             onChange={(e) => {
               const val = parseInt(e.target.value);
               setVoiceVolume(val);
-              localStorage.setItem('voiceVolume', String(val));
+              writeVoiceVolumePercent(val);
             }}
           />
           <span className="volume-label">{voiceVolume}%</span>

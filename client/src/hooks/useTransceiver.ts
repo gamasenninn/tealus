@@ -12,6 +12,7 @@ import { useRoomStore } from '../stores/roomStore';
 import { useCapabilityStore } from '../stores/capabilityStore';
 import { getSharedAudioContext, unlockAudio } from '../services/audioContext';
 import { waitForSignal } from '../utils/transceiverSignal';
+import { readVoiceVolume } from '../utils/voiceVolume';
 
 export type TransceiverState = 'idle' | 'connecting' | 'connected' | 'producing' | 'error';
 
@@ -179,8 +180,7 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       const audioEl = new Audio();
       audioEl.srcObject = stream;
       // voiceVolume を TTS / 音声メッセージと同じ仕組みで適用 (#198 非対称解消)
-      const volPct = parseInt(localStorage.getItem('voiceVolume') || '80', 10);
-      audioEl.volume = Math.max(0, Math.min(1, volPct / 100));
+      audioEl.volume = readVoiceVolume();
       audioEl.play().catch((err: unknown) => {
         console.warn('[transceiver] audio.play() blocked:', err instanceof Error ? err.name : String(err), '— click unlock button to enable');
         setAudioBlocked(true);

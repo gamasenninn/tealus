@@ -12,6 +12,7 @@ import { releaseScreenIfFree } from '../../utils/audioExclusive';
 import { quoteText } from '../../utils/replyQuote';
 import './VoiceBubble.css';
 import { withReason } from '../../utils/errorText';
+import { readVoiceVolume } from '../../utils/voiceVolume';
 
 // types.ts の Transcription.status には中間状態 'transcribing' / 'formatting' が
 // 無いため local に widen する (socket 'voice:status' が届ける値)。
@@ -72,7 +73,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
   // 音声レベル設定を反映
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.volume = (parseInt(localStorage.getItem('voiceVolume') || '80')) / 100;
+      audioRef.current.volume = readVoiceVolume();
     }
   }, []);
 
@@ -101,7 +102,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     } else {
       // 他の再生を止めてから自分を再生
       window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } }));
-      audio.volume = (parseInt(localStorage.getItem('voiceVolume') || '80')) / 100;
+      audio.volume = readVoiceVolume();
       // ★ 断られたら (iPhone の自動再生の制限など) 再生中の見た目を戻す (2026-10-29 改善ループ 22 回目。以前は鳴らないまま「再生中」)
       audio.play()?.catch(handlePlayFailed);
     }

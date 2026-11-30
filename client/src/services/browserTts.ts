@@ -9,6 +9,7 @@
 import { TTS_VOLUME_BOOST } from '../constants/ui';
 import { notifyAudioStarted, subscribeAudioStarted, releaseScreenIfFree } from '../utils/audioExclusive';
 import { useTtsStore } from '../stores/ttsStore';
+import { readVoiceVolume } from '../utils/voiceVolume';
 
 let currentUtterance: SpeechSynthesisUtterance | null = null;
 let cachedJaVoice: SpeechSynthesisVoice | null = null;
@@ -49,8 +50,7 @@ function speakInternal(text: string): void {
   u.lang = 'ja-JP';
   u.rate = 1.0;
   u.pitch = 1.0;
-  const volPct = parseInt(localStorage.getItem('voiceVolume') || '80', 10);
-  u.volume = Math.max(0, Math.min(1, (volPct / 100) * TTS_VOLUME_BOOST));
+  u.volume = Math.min(1, readVoiceVolume() * TTS_VOLUME_BOOST);
   currentUtterance = u;
   // #243: store 連動で stop button visibility を制御
   useTtsStore.getState().setPlaying(true);

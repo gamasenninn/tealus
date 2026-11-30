@@ -13,6 +13,7 @@ import { formatDuration } from '../../utils/format';
 import { voiceEditKeyAction } from '../../utils/voiceEditKeys';
 import { applyAddress } from '../../utils/voiceAddress';
 import { isGuest as isGuestRole } from '../../utils/permissions';
+import { readVoiceVolume } from '../../utils/voiceVolume';
 
 interface VoiceEditModalProps {
   messageId: string;
@@ -129,7 +130,7 @@ function VoiceEditModal({
     setCurrentTime(0);
     setDuration(0);
     if (audioRef.current) {
-      audioRef.current.volume = (parseInt(localStorage.getItem('voiceVolume') || '80', 10)) / 100;
+      audioRef.current.volume = readVoiceVolume();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId]);
@@ -158,7 +159,7 @@ function VoiceEditModal({
       releaseScreenIfFree();   // ★ 改善ループ 146
     } else {
       notifyAudioStarted(currentId);
-      audio.volume = (parseInt(localStorage.getItem('voiceVolume') || '80', 10)) / 100;
+      audio.volume = readVoiceVolume();
       // ★ 断られたら再生中の見た目を戻す (2026-10-29 改善ループ 22 回目、吹き出しと同じ)
       audio.play()?.catch((e: unknown) => { setIsPlaying(false); if ((e as { name?: string })?.name !== 'AbortError') releaseScreenIfFree(); });
     }

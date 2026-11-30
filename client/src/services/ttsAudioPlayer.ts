@@ -14,6 +14,7 @@ import { TTS_VOLUME_BOOST } from '../constants/ui';
 import { useTtsStore } from '../stores/ttsStore';
 import { notifyAudioStarted, subscribeAudioStarted, releaseScreenIfFree } from '../utils/audioExclusive';
 import { getSharedAudioContext } from './audioContext';
+import { readVoiceVolume } from '../utils/voiceVolume';
 
 // ★ #562 AudioContext は画面で 1 つ (iPhone はタップの中で作らないと止まったまま)。TtsButton が押した直後に unlockAudio() する
 const getAudioContext = getSharedAudioContext;
@@ -87,8 +88,7 @@ export function playTtsSrc(src: string, { onEnded, onError }: PlayTtsOptions = {
   if (unsubscribeOther) unsubscribeOther();
   unsubscribeOther = subscribeAudioStarted(selfId, () => stopCurrentTts());
   notifyAudioStarted(selfId);
-  const volPct = parseInt(localStorage.getItem('voiceVolume') || '80', 10);
-  const baseGain = Math.max(0, Math.min(1, volPct / 100)); // 0-1 の audio.volume 部分
+  const baseGain = readVoiceVolume(); // 0-1 の audio.volume 部分 (壊れた保存値でも NaN にしない、リファクタリングループ 23)
   audio.volume = baseGain;
 
   // Web Audio API で 1.0 超の boost を適用 (audioCtx 取得できれば)
