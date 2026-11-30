@@ -7,6 +7,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isValidProject } from './cursor.mts';
+import { parseJsonText } from './jsonText.mts';
+import type { CourierAuth } from './authClient.mts';
+
+/**
+ * ログインの情報 (~/.tealus/courier/auth.json)。無いのは正常 (HTTP の班が無ければ要らない) なので problem を付けない。
+ * ★ リファクタリングループ 16: 以前は壊れていても欄が足りなくても「無い」と同じ null で、HTTP の班を配らない理由が記録に出なかった
+ */
+export function loadAuth(dir: string): { auth: CourierAuth | null; problem?: string } {
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(dir, 'auth.json'), 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' ? { auth: null } : { auth: null, problem: `auth.json を読めません (${code ?? '不明'})` };
+  }
+  let v: Partial<CourierAuth>;
+  try {
+    v = (parseJsonText(text) ?? {}) as Partial<CourierAuth>;
+  } catch {
+    return { auth: null, problem: 'auth.json を読めません (JSON の形)' };
+  }
+  const missing = (['api_url', 'login_id', 'password'] as const).filter((k) => !v[k]);
+  if (missing.length) return { auth: null, problem: `auth.json に ${missing.join('・')} がありません` };
+  return { auth: v as CourierAuth };
+}
 
 /** dryRun: 打たずに記録だけ。★ 既定は true。本当に配るのは bridges.json に dry_run: false (真偽値) と書いた班だけ */
 export interface BridgeConfig {
@@ -33,7 +58,7 @@ export type LoadResult =
 export function loadBridges(dir: string): LoadResult {
   let raw: unknown;
   try {
-    raw = JSON.parse(fs.readFileSync(path.join(dir, 'bridges.json'), 'utf8'));
+    raw = parseJsonText(fs.readFileSync(path.join(dir, 'bridges.json'), 'utf8'));
   } catch (err) {
     return { ok: false, reason: `bridges.json を読めません (${(err as NodeJS.ErrnoException).code ?? 'JSON の形'})` };
   }

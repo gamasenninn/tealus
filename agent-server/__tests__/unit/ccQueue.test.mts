@@ -201,6 +201,12 @@ describe('cc-aliases.json (Level 2 config file、#263 follow-up)', () => {
     expect(extractCcProject('@Claude hello')).toBeNull();  // alias 未登録なので null
   });
 
+  test('★ BOM 付きの cc-aliases.json も読む (メモ帳で保存した、リファクタリングループ 16)', () => {
+    fs.writeFileSync(path.join(testConfigDir, 'cc-aliases.json'), String.fromCharCode(0xfeff) + JSON.stringify({ aliases: [{ mention: 'Claude', project: 'tealus' }] }));
+    reloadAliases();
+    expect(extractCcProject('@Claude hello')).toBe('tealus');
+  });
+
   test('cc-aliases.json で 単一 alias を登録', () => {
     writeConfig({ aliases: [{ mention: 'Claude', project: 'tealus' }] });
     reloadAliases();

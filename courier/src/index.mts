@@ -13,14 +13,14 @@ import { eventsDay } from './eventsDay.mts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadBridges } from './config.mts';
+import { loadBridges, loadAuth } from './config.mts';
 import { herdrCourier, type Run } from './herdr.mts';
 import { sshRun } from './ssh.mts';
 import { tickBridge, type Bridge, type BridgeReport } from './tick.mts';
 import { RateLimiter } from './limit.mts';
 import { acquireLock, releaseLock } from './lock.mts';
 import { heartbeatInfo } from './heartbeat.mts';
-import { heartbeatSender, type CourierAuth } from './sendHeartbeat.mts';
+import { heartbeatSender } from './sendHeartbeat.mts';
 import { httpQueueMirror } from './httpQueue.mts';
 
 const COURIER_DIR = process.env.COURIER_DIR || path.join(os.homedir(), '.tealus', 'courier');
@@ -56,27 +56,19 @@ const run: Run = (command, args) => new Promise((resolve) => {
   });
 });
 
-function loadAuth(): CourierAuth | null {
-  try {
-    const v = JSON.parse(fs.readFileSync(path.join(COURIER_DIR, 'auth.json'), 'utf8')) as Partial<CourierAuth>;
-    return v.api_url && v.login_id && v.password ? (v as CourierAuth) : null;
-  } catch {
-    return null;
-  }
-}
-
 async function main(): Promise<void> {
   fs.mkdirSync(COURIER_DIR, { recursive: true });
   const loaded = loadBridges(COURIER_DIR);
   if (!loaded.ok) { log(`止まります: ${loaded.reason}`); process.exit(1); }
   for (const s of loaded.skipped) log(`使わない登録: ${s}`);
 
-  const auth = loadAuth();
+  const { auth, problem: authProblem } = loadAuth(COURIER_DIR);
+  if (authProblem) log(`★ ${authProblem} (HTTP で取り寄せる班・鼓動は動きません)`);
   const bridges: Bridge[] = [];
   const httpProjects: string[] = [];
   for (const b of loaded.bridges) {
     // ★ 段階 3 は取り寄せにログインが要る。auth.json が無ければその班は配らない (古い写しで配り続けない)
-    if (b.queue === 'http' && !auth) { log(`${b.project}: 便を HTTP で取り寄せる班ですが auth.json が無いので配りません`); continue; }
+    if (b.queue === 'http' && !auth) { log(`${b.project}: 便を HTTP で取り寄せる班ですが auth.json が無い・使えないので配りません`); continue; }
     if (!acquireLock(COURIER_DIR, b.project)) { log(`${b.project}: 別の配達役が鍵を持っているので配りません`); continue; }
     // ★ herdr-ssh (docs/12 §13): 相手の PC の herdr を SSH で呼ぶ。判断 (状態の読み方・打ち方) は手元の herdr と同じ
     const courier = b.adapter === 'herdr-ssh'
@@ -92,7 +84,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', release);
 
   const limiter = new RateLimiter();
-  if (!auth) log('auth.json が無いので鼓動を送りません (配達は続けます)');
+  if (!auth) log('auth.json が無い・使えないので鼓動を送りません (配達は続けます)');
   const sendHb = auth ? heartbeatSender(auth) : null;
   const latest = new Map<string, BridgeReport>();
   let lastHb = 0;
