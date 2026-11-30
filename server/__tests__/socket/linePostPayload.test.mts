@@ -155,6 +155,8 @@ describe('#13〜#18 LINE からの投稿: 送る中身', () => {
     ['#15 複数画像', () => postImagesToTealus({ roomId, sender, mediaInfos: [savedLine('b.png', PNG, 'image/png'), savedLine('c.png', PNG, 'image/png')], content: '[送り手]', io: io() })],
     ['#16 音声', () => postVoiceToTealus({ roomId, sender, mediaInfo: savedLine('v.m4a', Buffer.from('x'), 'audio/m4a'), content: '[送り手]', io: io() })],
     ['#17 ファイル', () => postFileToTealus({ roomId, sender, mediaInfo: savedLine('f.pdf', Buffer.from('%PDF-1.4'), 'application/pdf'), content: '[送り手]', io: io() })],
+    // ★ リファクタリングループ 19: ファイルで届いた画像は縦横とサムネイルが入る (bot の push-file と同じ)
+    ['#17 ファイル (画像)', () => postFileToTealus({ roomId, sender, mediaInfo: savedLine('f.png', PNG, 'image/png'), content: '[送り手]', io: io() })],
     ['#18 動画', () => postVideoToTealus({ roomId, sender, mediaInfo: savedLine('m.mp4', Buffer.from('x'), 'video/mp4'), content: '[送り手]', io: io() })],
   ] as const)('%s: 配信 + 機械の通知。AI 通知・プレビューは無し', async (_l, act) => {
     const { message } = await act() as { message: { id: string } };

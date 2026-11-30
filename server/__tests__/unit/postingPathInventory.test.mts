@@ -16,7 +16,7 @@ import path from 'node:path';
 
 const SRC = path.join(import.meta.dirname, '../../src');
 
-/** docs/07 §2 の表と同じ 18 本の経路。キーは src からの相対パス、値は INSERT の数 (#6 #7 と #12 #12' は 1 か所を 2 本で共有するので 17) */
+/** docs/07 §2 の表と同じ 18 本の経路。キーは src からの相対パス、値は INSERT の数 (#6 #7 と #12 #12' は 1 か所を 2 本で、#13〜#18 は 1 か所を 6 本で共有するので 12) */
 const EXPECTED: Record<string, number> = {
   'socket/handlers/message.mts': 1,  // #1
   'socket/handlers/call.mts': 1,     // #2
@@ -26,7 +26,7 @@ const EXPECTED: Record<string, number> = {
   'routes/messages.mts': 1,          // #9
   'routes/stamps.mts': 2,            // #10 #11
   'services/systemMessage.mts': 1,   // #12 #12'
-  'services/lineMessageBridge.mts': 6, // #13〜#18
+  'services/lineMessageBridge.mts': 1, // #13〜#18 (共通の saveLinePost で 1 か所、リファクタリングループ 19)
   'services/postAsUser.mts': 1,      // #5
 };
 
@@ -50,7 +50,7 @@ describe('投稿を作る所の一覧 (docs/07 §2)', () => {
     expect(countInserts()).toEqual(EXPECTED);
   });
 
-  it('INSERT は 17 か所 = 経路 18 本 (docs/07 §1) から、1 か所を共有する #6 #7 の 1 を引いた数', () => {
-    expect(Object.values(EXPECTED).reduce((a, b) => a + b, 0)).toBe(17);
+  it('INSERT は 12 か所 = 経路 18 本 (docs/07 §1) から、1 か所を共有する #6 #7 の 1 と #13〜#18 の 5 を引いた数', () => {
+    expect(Object.values(EXPECTED).reduce((a, b) => a + b, 0)).toBe(12);
   });
 });

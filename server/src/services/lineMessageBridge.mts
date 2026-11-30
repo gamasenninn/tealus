@@ -24,7 +24,7 @@ import type { AuthUser, MediaRow, MessageRow } from '../types.mts';
 import type { SavedLineContent } from './lineBridge.mts';
 import { transcribeVoiceMessage } from './transcription.mts';
 import { generateThumbnail } from './thumbnail.mts';
-import { mediaExtras } from './mediaExtras.mts';
+import { mediaExtras, type MediaExtras } from './mediaExtras.mts';
 import { errorText } from '../utils/logFormat.mts';
 
 // ★ ★ Option D refactor (= Day 21 PM): sender info は ★ ★ ★ helper 内で query せず、
@@ -51,6 +51,80 @@ interface PostMediaParams {
   io?: Server | null;
 }
 
+/** 保存する添付 1 つ (寸法とサムネイルは保存の前に作っておく。DB のトランザクションの中で画像を読まない) */
+interface LineMediaToSave { info: SavedLineContent; extras: MediaExtras }
+
+const NO_EXTRAS: MediaExtras = { width: null, height: null, thumbnailPath: null };
+
+/**
+ * LINE の便を 1 つ保存する (BEGIN → messages → message_media → (音声なら) 文字起こしの行 → COMMIT)。
+ * ★ リファクタリングループ 19 (12-01): 6 本の写しをここに寄せた。失敗したら ROLLBACK して元のエラーを投げる。
+ *   ROLLBACK 自体が失敗しても (接続が切れた等) 元のエラーを隠さない (以前は ROLLBACK の失敗の方が投げられていた)
+ */
+async function saveLinePost(p: {
+  roomId: string;
+  senderId: string;
+  type: 'text' | 'image' | 'voice' | 'file' | 'video';
+  content: string | null;
+  replyTo?: string | null;
+  media: LineMediaToSave[];
+  pendingTranscription?: boolean;
+}): Promise<{ message: MessageRow; media: MediaRow[] }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const msgResult = await client.query<MessageRow>(
+      `INSERT INTO messages (room_id, sender_id, content, type, reply_to)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [p.roomId, p.senderId, p.content, p.type, p.replyTo || null]
+    );
+    const message = msgResult.rows[0];
+    const media: MediaRow[] = [];
+    for (const { info, extras } of p.media) {
+      const mediaResult = await client.query<MediaRow>(
+        `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+        [message.id, info.relativePath, info.fileName, info.mimeType, info.fileSize, extras.width, extras.height, extras.thumbnailPath]
+      );
+      media.push(mediaResult.rows[0]);
+    }
+    // pending transcription record (= voice.js 同型)
+    if (p.pendingTranscription) {
+      await client.query(`INSERT INTO voice_transcriptions (message_id, status) VALUES ($1, 'pending')`, [message.id]);
+    }
+    await client.query('COMMIT');
+    return { message, media };
+  } catch (err) {
+    await client.query('ROLLBACK').catch((e: unknown) => logger.error(`[lineMessageBridge] ROLLBACK に失敗: ${errorText(e)}`));
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * 保存のあとの付随処理 (配信・通知・プレビュー)。★ 便はもう保存してあるので、ここで失敗しても投げない。
+ * ★ リファクタリングループ 19: 以前これを拾っていたのは音声だけで、ほかの 5 本は ROLLBACK (効かない) して投げ、
+ *   呼び手 (routes/line.mts) が LINE の便との対応 (linkPosted) を書かずに飛ばした = その便への LINE の引用返信が引き当てられなくなった
+ *   (11-30 に routes/media の同じ形を直した。リファクタリングループ 11)
+ */
+async function afterSave(kind: string, messageId: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    logger.error(`[lineMessageBridge] ${kind} の保存のあとの付随処理に失敗 (便は保存済み msg=${messageId}): ${errorText(err)}`);
+  }
+}
+
+/** 配信に載せる送り手と返信先 (#490 socket の message:send と同じ形) */
+async function emitBase(message: MessageRow, sender: LineSenderContext, replyTo?: string | null) {
+  return { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: replyTo ? await fetchReplyMessage(replyTo) : null };
+}
+
+/** 機械の投稿の通知 (#463 ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす。連投もまとめない、利用者判断) */
+const machinePush = (roomId: string, sender: LineSenderContext, messageId: string, body: string) =>
+  ({ kind: 'machine' as const, post: { roomId, senderId: sender.id, senderName: sender.display_name, messageId, body } });
+
 /**
  * text message を Tealus に post
  *
@@ -72,57 +146,42 @@ export async function postTextToTealus(
   if (!roomId) throw new Error('roomId is required');
   if (!sender) throw new Error('sender is required');
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const msgResult = await client.query<MessageRow>(
-      `INSERT INTO messages (room_id, sender_id, content, type, reply_to)
-       VALUES ($1, $2, $3, 'text', $4) RETURNING *`,
-      [roomId, sender.id, content || '', replyTo || null]
-    );
-    const message = msgResult.rows[0];
-    await client.query('COMMIT');
+  const { message } = await saveLinePost({ roomId, senderId: sender.id, type: 'text', content: content || '', replyTo, media: [] });
 
-    // ★ 付随処理 4 つは announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
-    // ★★ 移したことで順番だけ変わった: 以前は「配信 → プレビュー → 通知」、今は入口の順の「配信 → 通知 → プレビュー」
-    //   (2026-10-02 利用者判断)。どちらも待たずに投げるので差は無い
-    //
-    // ★ リンクプレビュー (2026-08-14)。socket 経由の投稿にしか付いておらず、LINE 経由は
-    //   ずっと素の URL のままだった (実測: link_previews 239 件はすべて socket 経由の人間 4 名、
-    //   LINE 経由のリンク投稿 13 件はプレビュー 0 件)。OGP 取得自体は動いていて、
-    //   **経路が増えたときに、投稿に付随する処理が一緒に増えていなかった**だけ。
-    //   socket 側 (socket/handlers/message.mts) と同じく待たずに投げる — OGP 取得は外に出るので、
-    //   失敗しても投稿を止めない。
-    //
-    // ★ プッシュ通知 (2026-08-14)。socket と media にしか付いておらず、LINE 経由は飛んでいなかった。
-    //   Tealus しか見ていない人は、アプリを閉じている間 LINE の投稿に気づけない
-    //   (投稿・データは欠けない。開けばサーバの未読数から取り直すのでバッジも直る)。
-    //
-    //   ★ text はいつも鳴らす。当時の実測 (直近 7 日、出品写真・動画): image 24.4/日・video 4.3/日 に対し
-    //   text は 2.6/日。画像は 3 秒間隔で連投されるので、画像は鳴らしていなかった。
-    //   ★ 2026-09-28 (#463): 画像・動画・音声・ファイルは、ルームの管理者が「機械の投稿の通知: 鳴らす」を
-    //   選んだルームだけ鳴らす (各 post*ToTealus の pushMachinePost)。まとめる仕組みは作らず 1 件ずつ (利用者判断)。
-    //
-    //   ★★ webhook (fireWebhooks) は **付けない**。docs/05 の不変条件で「message.created を
-    //   発火するのは socket の message:send のみ」。付けると LINE のメッセージで @cc-* が
-    //   agent-server の dispatch を起動する = 別の挙動変更になる。
-    await announcePost({
-      roomId,
-      io: io ?? null,
-      emit: { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: replyTo ? await fetchReplyMessage(replyTo) : null },
-      push: { kind: 'human', senderId: sender.id, payload: { title: sender.display_name, body: (content || '').slice(0, 100), data: { roomId, messageId: message.id } } },
-      webhook: LINE_NO_WEBHOOK,
-      preview: { kind: 'on', messageId: message.id, text: content || '' },
-    });
+  // ★ 付随処理 4 つは announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
+  // ★★ 移したことで順番だけ変わった: 以前は「配信 → プレビュー → 通知」、今は入口の順の「配信 → 通知 → プレビュー」
+  //   (2026-10-02 利用者判断)。どちらも待たずに投げるので差は無い
+  //
+  // ★ リンクプレビュー (2026-08-14)。socket 経由の投稿にしか付いておらず、LINE 経由は
+  //   ずっと素の URL のままだった (実測: link_previews 239 件はすべて socket 経由の人間 4 名、
+  //   LINE 経由のリンク投稿 13 件はプレビュー 0 件)。OGP 取得自体は動いていて、
+  //   **経路が増えたときに、投稿に付随する処理が一緒に増えていなかった**だけ。
+  //   socket 側 (socket/handlers/message.mts) と同じく待たずに投げる — OGP 取得は外に出るので、
+  //   失敗しても投稿を止めない。
+  //
+  // ★ プッシュ通知 (2026-08-14)。socket と media にしか付いておらず、LINE 経由は飛んでいなかった。
+  //   Tealus しか見ていない人は、アプリを閉じている間 LINE の投稿に気づけない
+  //   (投稿・データは欠けない。開けばサーバの未読数から取り直すのでバッジも直る)。
+  //
+  //   ★ text はいつも鳴らす。当時の実測 (直近 7 日、出品写真・動画): image 24.4/日・video 4.3/日 に対し
+  //   text は 2.6/日。画像は 3 秒間隔で連投されるので、画像は鳴らしていなかった。
+  //   ★ 2026-09-28 (#463): 画像・動画・音声・ファイルは、ルームの管理者が「機械の投稿の通知: 鳴らす」を
+  //   選んだルームだけ鳴らす (各 post*ToTealus の pushMachinePost)。まとめる仕組みは作らず 1 件ずつ (利用者判断)。
+  //
+  //   ★★ webhook (fireWebhooks) は **付けない**。docs/05 の不変条件で「message.created を
+  //   発火するのは socket の message:send のみ」。付けると LINE のメッセージで @cc-* が
+  //   agent-server の dispatch を起動する = 別の挙動変更になる。
+  await afterSave('text', message.id, async () => announcePost({
+    roomId,
+    io: io ?? null,
+    emit: await emitBase(message, sender, replyTo),
+    push: { kind: 'human', senderId: sender.id, payload: { title: sender.display_name, body: (content || '').slice(0, 100), data: { roomId, messageId: message.id } } },
+    webhook: LINE_NO_WEBHOOK,
+    preview: { kind: 'on', messageId: message.id, text: content || '' },
+  }));
 
-    logger.info(`[lineMessageBridge] text post: room=${roomId} msg=${message.id}`);
-    return { message };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  logger.info(`[lineMessageBridge] text post: room=${roomId} msg=${message.id}`);
+  return { message };
 }
 
 /**
@@ -150,46 +209,22 @@ export async function postImageToTealus(
   if (!sender) throw new Error('sender is required');
   if (!mediaInfo) throw new Error('mediaInfo is required');
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const msgResult = await client.query<MessageRow>(
-      `INSERT INTO messages (room_id, sender_id, content, type, reply_to)
-       VALUES ($1, $2, $3, 'image', $4) RETURNING *`,
-      [roomId, sender.id, content || null, replyTo || null]
-    );
-    const message = msgResult.rows[0];
+  // 寸法とサムネイル (人・機械のアップロードと共通、services/mediaExtras。失敗時は null で続行)
+  const extras = await lineImageExtras(mediaInfo);
+  const { message, media } = await saveLinePost({ roomId, senderId: sender.id, type: 'image', content: content || null, replyTo, media: [{ info: mediaInfo, extras }] });
 
-    // 寸法とサムネイル (人・機械のアップロードと共通、services/mediaExtras。失敗時は null で続行)
-    const { width, height, thumbnailPath } = await lineImageExtras(mediaInfo);
+  // ★ 付随処理は announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
+  await afterSave('image', message.id, async () => announcePost({
+    roomId,
+    io: io ?? null,
+    emit: { ...(await emitBase(message, sender, replyTo)), media },
+    push: machinePush(roomId, sender, message.id, mediaPushBody('📷 写真', content)),
+    webhook: LINE_NO_WEBHOOK,
+    preview: LINE_MEDIA_NO_PREVIEW,
+  }));
 
-    const mediaResult = await client.query<MediaRow>(
-      `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize, width, height,
-        thumbnailPath]
-    );
-    await client.query('COMMIT');
-
-    // ★ 付随処理は announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
-    // #463 ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす (連投もまとめない、利用者判断)
-    await announcePost({
-      roomId,
-      io: io ?? null,
-      emit: { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: replyTo ? await fetchReplyMessage(replyTo) : null, media: [mediaResult.rows[0]] },
-      push: { kind: 'machine', post: { roomId, senderId: sender.id, senderName: sender.display_name, messageId: message.id, body: mediaPushBody('📷 写真', content) } },
-      webhook: LINE_NO_WEBHOOK,
-      preview: LINE_MEDIA_NO_PREVIEW,
-    });
-
-    logger.info(`[lineMessageBridge] image post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName}`);
-    return { message, media: mediaResult.rows[0] };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  logger.info(`[lineMessageBridge] image post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName}`);
+  return { message, media: media[0] };
 }
 
 /**
@@ -217,49 +252,21 @@ export async function postImagesToTealus(
   if (!sender) throw new Error('sender is required');
   if (!mediaInfos || mediaInfos.length === 0) throw new Error('mediaInfos is required (non-empty)');
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const msgResult = await client.query<MessageRow>(
-      `INSERT INTO messages (room_id, sender_id, content, type)
-       VALUES ($1, $2, $3, 'image') RETURNING *`,
-      [roomId, sender.id, content || null]
-    );
-    const message = msgResult.rows[0];
+  const toSave: LineMediaToSave[] = [];
+  for (const info of mediaInfos) toSave.push({ info, extras: await lineImageExtras(info) });   // postImageToTealus と同じ
+  const { message, media } = await saveLinePost({ roomId, senderId: sender.id, type: 'image', content: content || null, media: toSave });
 
-    const media: MediaRow[] = [];
-    for (const mediaInfo of mediaInfos) {
-      const { width, height, thumbnailPath } = await lineImageExtras(mediaInfo);   // postImageToTealus と同じ
+  await afterSave('image-set', message.id, async () => announcePost({
+    roomId,
+    io: io ?? null,
+    emit: { ...(await emitBase(message, sender, null)), media },
+    push: machinePush(roomId, sender, message.id, mediaPushBody(`📷 写真 (${media.length} 件)`, content)),
+    webhook: LINE_NO_WEBHOOK,
+    preview: LINE_MEDIA_NO_PREVIEW,
+  }));
 
-      const mediaResult = await client.query<MediaRow>(
-        `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-        [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize, width, height,
-          thumbnailPath]
-      );
-      media.push(mediaResult.rows[0]);
-    }
-    await client.query('COMMIT');
-
-    // ★ 付随処理は announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
-    // #463 ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす (連投もまとめない、利用者判断)
-    await announcePost({
-      roomId,
-      io: io ?? null,
-      emit: { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: null, media: media },
-      push: { kind: 'machine', post: { roomId, senderId: sender.id, senderName: sender.display_name, messageId: message.id, body: mediaPushBody(`📷 写真 (${media.length} 件)`, content) } },
-      webhook: LINE_NO_WEBHOOK,
-      preview: LINE_MEDIA_NO_PREVIEW,
-    });
-
-    logger.info(`[lineMessageBridge] image-set post: room=${roomId} msg=${message.id} files=${media.length}`);
-    return { message, media };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  logger.info(`[lineMessageBridge] image-set post: room=${roomId} msg=${message.id} files=${media.length}`);
+  return { message, media };
 }
 
 /**
@@ -279,71 +286,40 @@ export async function postVoiceToTealus(
   if (!sender) throw new Error('sender is required');
   if (!mediaInfo) throw new Error('mediaInfo is required');
 
-  const client = await pool.connect();
+  const { message, media } = await saveLinePost({
+    roomId, senderId: sender.id, type: 'voice', content: content || null, replyTo,
+    media: [{ info: mediaInfo, extras: NO_EXTRAS }], pendingTranscription: true,
+  });
+
+  // ★ 保存のあとの失敗で文字起こしを始めないままにしない (改善ループ 29 回目、本体の音声の口 voice.mts と同じ形)
+  await afterSave('voice', message.id, async () => announcePost({
+    roomId,
+    io: io ?? null,
+    emit: { ...(await emitBase(message, sender, replyTo)), media },
+    push: machinePush(roomId, sender, message.id, mediaPushBody('🎤 音声メッセージ', content)),
+    webhook: LINE_NO_WEBHOOK,
+    preview: LINE_MEDIA_NO_PREVIEW,
+  }));
+
+  // ★ ★ ★ Background transcription trigger (= voice.js line 116-118 同型)
+  // ★ #383 で announcePost の後に置いた (#8 と同じ並び)。以前は配信と通知の間で、機械の通知を待つ分 (DB 1 回) だけ早かった
+  // organon polyseme inject (= 5/31 Day 15 完成) もここから自動連動
   try {
-    await client.query('BEGIN');
-    const msgResult = await client.query<MessageRow>(
-      `INSERT INTO messages (room_id, sender_id, content, type, reply_to)
-       VALUES ($1, $2, $3, 'voice', $4) RETURNING *`,
-      [roomId, sender.id, content || null, replyTo || null]
-    );
-    const message = msgResult.rows[0];
-
-    const mediaResult = await client.query<MediaRow>(
-      `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize]
-    );
-
-    // pending transcription record (= voice.js 同型)
-    await client.query(
-      `INSERT INTO voice_transcriptions (message_id, status) VALUES ($1, 'pending')`,
-      [message.id]
-    );
-
-    await client.query('COMMIT');
-
-    // ★ 付随処理は announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
-    // #463 ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす (連投もまとめない、利用者判断)
-    // ★ 保存のあとの失敗で文字起こしを始めないままにしない (改善ループ 29 回目、本体の音声の口 voice.mts と同じ形)
-    try {
-      await announcePost({
-        roomId,
-        io: io ?? null,
-        emit: { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: replyTo ? await fetchReplyMessage(replyTo) : null, media: [mediaResult.rows[0]] },
-        push: { kind: 'machine', post: { roomId, senderId: sender.id, senderName: sender.display_name, messageId: message.id, body: mediaPushBody('🎤 音声メッセージ', content) } },
-        webhook: LINE_NO_WEBHOOK,
-        preview: LINE_MEDIA_NO_PREVIEW,
-      });
-    } catch (err) {
-      logger.error(`[lineMessageBridge] 音声の保存のあとの付随処理に失敗 (便は保存済み・文字起こしは続ける): ${errorText(err)}`);
-    }
-
-    // ★ ★ ★ Background transcription trigger (= voice.js line 116-118 同型)
-    // ★ #383 で announcePost の後に置いた (#8 と同じ並び)。以前は配信と通知の間で、機械の通知を待つ分 (DB 1 回) だけ早かった
-    // organon polyseme inject (= 5/31 Day 15 完成) もここから自動連動
-    try {
-      transcribeVoiceMessage(message.id, mediaInfo.relativePath, io, roomId).catch((err: unknown) => {
-        logger.error(`[lineMessageBridge] Background transcription error: ${errorText(err)}`);
-      });
-    } catch (e) {
-      logger.warn(`[lineMessageBridge] transcribeVoiceMessage not available: ${errorText(e)}`);
-    }
-
-    logger.info(`[lineMessageBridge] voice post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName}`);
-    return { message, media: mediaResult.rows[0] };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
+    transcribeVoiceMessage(message.id, mediaInfo.relativePath, io, roomId).catch((err: unknown) => {
+      logger.error(`[lineMessageBridge] Background transcription error: ${errorText(err)}`);
+    });
+  } catch (e) {
+    logger.warn(`[lineMessageBridge] transcribeVoiceMessage not available: ${errorText(e)}`);
   }
+
+  logger.info(`[lineMessageBridge] voice post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName}`);
+  return { message, media: media[0] };
 }
 
 /**
  * file message を Tealus に post (= Phase 2.1、bot.js /push-file 同型)
  *
- * 一般 file (= 画像/動画/PDF 等の任意添付) を file type で投影。thumbnail は画像のときだけ (改善ループ 34)、width/height なし、
+ * 一般 file (= 画像/動画/PDF 等の任意添付) を file type で投影。寸法とサムネイルは画像のときだけ (改善ループ 34・リファクタリングループ 19)、
  * transcribe trigger なし。LINE webhook の type=file event 用。
  *
  * @param params.roomId
@@ -362,51 +338,23 @@ export async function postFileToTealus(
 
   // ★ 「ファイル」として届いた写真にもサムネイルを作る (改善ループ 34)。無いと、メディアの一覧が原寸 (数 MB) を読む。
   //   画像だけ (動画・PDF は作らない)。失敗しても投稿は続ける
-  let thumbnailPath: string | null = null;
-  if (mediaInfo.mimeType?.startsWith('image/')) {
-    try {
-      thumbnailPath = await generateThumbnail(mediaInfo.filePath, mediaInfo.mimeType);
-    } catch (err) {
-      logger.warn(`[lineMessageBridge] file thumbnail failed: ${errorText(err)}`);
-    }
-  }
+  // ★ リファクタリングループ 19: 縦横も入れる (bot の push-file と同じ services/mediaExtras。以前はサムネイルだけで、縦横は null)
+  const extras = mediaInfo.mimeType?.startsWith('image/')
+    ? await mediaExtras(mediaInfo.filePath, mediaInfo.mimeType, { tag: '[lineMessageBridge]' })
+    : NO_EXTRAS;
+  const { message, media } = await saveLinePost({ roomId, senderId: sender.id, type: 'file', content: content || null, replyTo, media: [{ info: mediaInfo, extras }] });
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const msgResult = await client.query<MessageRow>(
-      `INSERT INTO messages (room_id, sender_id, content, type, reply_to)
-       VALUES ($1, $2, $3, 'file', $4) RETURNING *`,
-      [roomId, sender.id, content || null, replyTo || null]
-    );
-    const message = msgResult.rows[0];
+  await afterSave('file', message.id, async () => announcePost({
+    roomId,
+    io: io ?? null,
+    emit: { ...(await emitBase(message, sender, replyTo)), media },
+    push: machinePush(roomId, sender, message.id, mediaPushBody(`📎 ${mediaInfo.fileName}`, content)),
+    webhook: LINE_NO_WEBHOOK,
+    preview: LINE_MEDIA_NO_PREVIEW,
+  }));
 
-    const mediaResult = await client.query<MediaRow>(
-      `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, thumbnail_path)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize, thumbnailPath]
-    );
-    await client.query('COMMIT');
-
-    // ★ 付随処理は announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
-    // #463 ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす (連投もまとめない、利用者判断)
-    await announcePost({
-      roomId,
-      io: io ?? null,
-      emit: { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: replyTo ? await fetchReplyMessage(replyTo) : null, media: [mediaResult.rows[0]] },
-      push: { kind: 'machine', post: { roomId, senderId: sender.id, senderName: sender.display_name, messageId: message.id, body: mediaPushBody(`📎 ${mediaInfo.fileName}`, content) } },
-      webhook: LINE_NO_WEBHOOK,
-      preview: LINE_MEDIA_NO_PREVIEW,
-    });
-
-    logger.info(`[lineMessageBridge] file post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName}`);
-    return { message, media: mediaResult.rows[0] };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  logger.info(`[lineMessageBridge] file post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName}`);
+  return { message, media: media[0] };
 }
 
 /**
@@ -437,43 +385,22 @@ export async function postVideoToTealus(
   } catch (e) {
     logger.warn(`[lineMessageBridge] generateThumbnail failed for video: ${errorText(e)}`);
   }
+  const { message, media } = await saveLinePost({
+    roomId, senderId: sender.id, type: 'video', content: content || null, replyTo,
+    media: [{ info: mediaInfo, extras: { ...NO_EXTRAS, thumbnailPath } }],
+  });
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const msgResult = await client.query<MessageRow>(
-      `INSERT INTO messages (room_id, sender_id, content, type, reply_to)
-       VALUES ($1, $2, $3, 'video', $4) RETURNING *`,
-      [roomId, sender.id, content || null, replyTo || null]
-    );
-    const message = msgResult.rows[0];
+  await afterSave('video', message.id, async () => announcePost({
+    roomId,
+    io: io ?? null,
+    emit: { ...(await emitBase(message, sender, replyTo)), media },
+    push: machinePush(roomId, sender, message.id, mediaPushBody('🎬 動画', content)),
+    webhook: LINE_NO_WEBHOOK,
+    preview: LINE_MEDIA_NO_PREVIEW,
+  }));
 
-    const mediaResult = await client.query<MediaRow>(
-      `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, thumbnail_path)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize, thumbnailPath]
-    );
-    await client.query('COMMIT');
-
-    // ★ 付随処理は announcePost から (#383 段階 1、docs/07 §5.1)。中身は __tests__/socket/linePostPayload で固定
-    // #463 ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす (連投もまとめない、利用者判断)
-    await announcePost({
-      roomId,
-      io: io ?? null,
-      emit: { ...message, sender_display_name: sender.display_name, sender_avatar_url: sender.avatar_url, reply_to_message: replyTo ? await fetchReplyMessage(replyTo) : null, media: [mediaResult.rows[0]] },
-      push: { kind: 'machine', post: { roomId, senderId: sender.id, senderName: sender.display_name, messageId: message.id, body: mediaPushBody('🎬 動画', content) } },
-      webhook: LINE_NO_WEBHOOK,
-      preview: LINE_MEDIA_NO_PREVIEW,
-    });
-
-    logger.info(`[lineMessageBridge] video post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName} thumb=${thumbnailPath || 'null'}`);
-    return { message, media: mediaResult.rows[0] };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  logger.info(`[lineMessageBridge] video post: room=${roomId} msg=${message.id} file=${mediaInfo.fileName} thumb=${thumbnailPath || 'null'}`);
+  return { message, media: media[0] };
 }
 
 /** LINE webhook の location event fields */

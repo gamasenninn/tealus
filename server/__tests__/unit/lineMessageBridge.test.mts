@@ -670,3 +670,52 @@ describe('LINE の写真の通知 (#463 ルームの管理者が選ぶ)', () => 
     expect(mockSendPush.mock.calls[0][2]).toMatchObject({ body: '[田中@出品] 📷 写真', data: { roomId: 'room-1', messageId: 'msg-img' } });
   });
 });
+
+// ★ リファクタリングループ 19 (12-01): 保存 (COMMIT) のあとで配信や通知が投げても、便は保存済みなので投げ返さない
+//   (以前は音声だけが拾っていた。ほかの 5 本は ROLLBACK (効かない) して投げ、呼び手の routes/line.mts が
+//   LINE の便との対応 (linkPosted) を書かずに飛ばした = その便への LINE の引用返信が引き当てられなくなった)
+describe('保存のあとの失敗 (リファクタリングループ 19)', () => {
+  const brokenIo = () => ({ to: jest.fn(() => { throw new Error('配信に失敗'); }) }) as unknown as Server;
+  const mediaInfo = { filePath: '/tmp/a.jpg', relativePath: 'line-images/a.jpg', fileName: 'a.jpg', fileSize: 1, mimeType: 'image/jpeg' };
+  const cases: Array<[string, () => Promise<{ message: unknown }>, number]> = [
+    ['text', () => postTextToTealus({ roomId: 'r', sender: TEST_SENDER, content: 'こんにちは', io: brokenIo() }), 3],
+    ['image', () => postImageToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfo, io: brokenIo() }), 4],
+    ['images', () => postImagesToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfos: [mediaInfo], io: brokenIo() }), 4],
+    ['file', () => postFileToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfo, io: brokenIo() }), 4],
+    ['video', () => postVideoToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfo: { ...mediaInfo, mimeType: 'video/mp4' }, io: brokenIo() }), 4],
+    ['voice', () => postVoiceToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfo: { ...mediaInfo, mimeType: 'audio/m4a' }, io: brokenIo() }), 5],
+  ];
+  test.each(cases)('★ %s: 配信が投げても便を返し、ROLLBACK しない', async (_kind, post, n) => {
+    setupSqlSequence([{}, { rows: [{ id: 'saved' }] }, ...Array.from({ length: n - 2 }, () => ({ rows: [{ id: 'media' }] }))]);
+    const result = await post();
+    expect(result.message).toEqual({ id: 'saved' });
+    expect(mockClient.query.mock.calls.map((c) => c[0])).not.toContain('ROLLBACK');
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+
+  test('★ 保存の前に失敗したら ROLLBACK して投げる (今までどおり)', async () => {
+    mockClient.query.mockReset();
+    mockClient.query.mockImplementation((sql: unknown) => (String(sql).includes('INSERT INTO message_media') ? Promise.reject(new Error('DB')) : Promise.resolve({ rows: [{ id: 'm' }] })));
+    await expect(postImageToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfo })).rejects.toThrow('DB');
+    expect(mockClient.query.mock.calls.map((c) => c[0])).toContain('ROLLBACK');
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+
+  test('★ ROLLBACK 自体が失敗しても元のエラーを投げる', async () => {
+    mockClient.query.mockReset();
+    mockClient.query.mockImplementation((sql: unknown) => {
+      const s = String(sql);
+      if (s.includes('INSERT INTO messages')) return Promise.reject(new Error('元のエラー'));
+      if (s === 'ROLLBACK') return Promise.reject(new Error('接続が切れた'));
+      return Promise.resolve({ rows: [] });
+    });
+    await expect(postTextToTealus({ roomId: 'r', sender: TEST_SENDER, content: 'x' })).rejects.toThrow('元のエラー');
+  });
+
+  test('★ ファイルで届いた画像も縦横を入れる (bot の push-file と同じ。以前はサムネイルだけ)', async () => {
+    setupSqlSequence([{}, { rows: [{ id: 'm' }] }, { rows: [{ id: 'media' }] }, {}]);
+    await postFileToTealus({ roomId: 'r', sender: TEST_SENDER, mediaInfo });
+    const insert = mockClient.query.mock.calls.find((c) => String(c[0]).includes('INSERT INTO message_media'))!;
+    expect(insert[1]).toEqual(expect.arrayContaining([100, 80]));
+  });
+});
