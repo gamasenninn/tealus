@@ -235,6 +235,18 @@ describe('RoomSettings — 会話モードの道具 (#418)', () => {
     })));
   });
 
+  it('★ 保存に失敗したら チェックを元に戻す (リファクタリングループ 25。以前は画面だけ外れたまま残った)', async () => {
+    vi.mocked(api.updateRoom).mockRejectedValueOnce(new Error('保存できません'));
+    render(<RoomSettings {...baseProps} currentRoom={voiceRoom} isAdmin={true} isSysAdmin={false} />);
+    await waitFor(() => expect(screen.getByLabelText(/execute_sql/)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText(/execute_sql/));
+
+    await waitFor(() => expect(screen.getByText(/保存できません/)).toBeInTheDocument());
+    expect(screen.getByLabelText(/execute_sql/)).toBeChecked();
+    expect(baseProps.selectRoom).not.toHaveBeenCalled();
+  });
+
   it('★★ 消す系にチェックを入れると 戻す道具として保存される', async () => {
     render(<RoomSettings {...baseProps} currentRoom={voiceRoom} isAdmin={true} isSysAdmin={false} />);
     await waitFor(() => expect(screen.getByLabelText(/write_file/)).toBeInTheDocument());

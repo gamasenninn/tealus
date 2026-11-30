@@ -3,6 +3,7 @@ import { api, type TtsOptions } from '../../services/api';
 import { editAppUrls, type AppUrlsAction } from '../../utils/appUrlsEdit';
 import type { AppUrl, Room } from '../../types';
 import { useRoomStore } from '../../stores/roomStore';
+import { errorText } from '../../utils/errorText';
 import './RoomSettings.css';
 
 
@@ -154,14 +155,24 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
     }
   };
 
-  // --- ルーム設定（管理者） ---
-  const handleTranscriptionEditChange = async (value: string) => {
+  /**
+   * 部屋の設定を 1 つ保存して、手元の部屋の情報を取り直す。成功したら onSaved で画面の値を変える。
+   * ★ リファクタリングループ 25 (12-01): 「updateRoom → 画面の値 → selectRoom → 失敗は理由を出す」が 7 か所に写されていた。
+   * @returns 保存できたか
+   */
+  const patchRoom = async (patch: Partial<Room>, onSaved?: () => void): Promise<boolean> => {
     try {
-      await api.updateRoom(roomId, { allow_member_transcription_edit: value === 'member' });
-      setTranscriptionEdit(value);
-      await selectRoom(roomId);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
+      await api.updateRoom(roomId, patch);
+      onSaved?.();
+    } catch (err) { showError(errorText(err)); return false; }
+    // 保存はできている。取り直しの失敗で「保存できなかった」扱いにしない (selectRoom は今は投げないが、投げる物を渡されても戻さない)
+    try { await selectRoom(roomId); } catch { /* 開き直せば読み直す */ }
+    return true;
   };
+
+  // --- ルーム設定（管理者） ---
+  const handleTranscriptionEditChange = (value: string) =>
+    patchRoom({ allow_member_transcription_edit: value === 'member' }, () => setTranscriptionEdit(value));
 
   /**
    * #405 会話モードの可否 (docs/08 §4.1)。★ 全ルーム解放にしない根拠は §4 の理由② ——
@@ -205,35 +216,25 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
       ? nowAllowed ? [...restoredTools, name] : restoredTools.filter((t) => t !== name)
       : restoredTools;
 
+    // チェックはすぐ動かす (保存に数百 ms かかる)。★ リファクタリングループ 25: 保存に失敗したら元に戻す (以前は画面だけ外れたまま残った)
+    // 戻すのは押した 1 つだけ (丸ごと前の配列に戻すと、続けて押した別の道具の切り替えまで画面から消える)
+    const wasDenied = deniedTools.includes(name);
+    const wasRestored = restoredTools.includes(name);
+    const putBack = (list: string[], had: boolean) => (had ? (list.includes(name) ? list : [...list, name]) : list.filter((t) => t !== name));
     setDeniedTools(nextDenied);
     setRestoredTools(nextRestored);
-    try {
-      await api.updateRoom(roomId, {
-        voice_conversation_denied_tools: nextDenied,
-        voice_conversation_tools: nextRestored,
-      });
-      await selectRoom(roomId);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
+    if (!(await patchRoom({ voice_conversation_denied_tools: nextDenied, voice_conversation_tools: nextRestored }))) {
+      setDeniedTools((cur) => putBack(cur, wasDenied));
+      setRestoredTools((cur) => putBack(cur, wasRestored));
+    }
   };
 
   // #463 機械 (is_bot) の投稿でも通知を鳴らすか。★ 各自のオフ (個人設定) がこれより優先する
-  const handleMachinePushChange = async (value: string) => {
-    const enabled = value === 'on';
-    try {
-      await api.updateRoom(roomId, { push_machine_posts: enabled });
-      setMachinePush(enabled);
-      await selectRoom(roomId);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
-  };
+  const handleMachinePushChange = (value: string) =>
+    patchRoom({ push_machine_posts: value === 'on' }, () => setMachinePush(value === 'on'));
 
-  const handleVoiceConversationChange = async (value: string) => {
-    const enabled = value === 'on';
-    try {
-      await api.updateRoom(roomId, { voice_conversation_enabled: enabled });
-      setVoiceConversation(enabled);
-      await selectRoom(roomId);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
-  };
+  const handleVoiceConversationChange = (value: string) =>
+    patchRoom({ voice_conversation_enabled: value === 'on' }, () => setVoiceConversation(value === 'on'));
 
   /**
    * ★ このルームの MCP の道具を、名指しで会話モードに出す (#405)。
@@ -242,25 +243,16 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
    * ★ 道具の名前は agent-server のログに出る (会話を開くと「未許可: ...」で列挙される)。
    */
 
-  const handleMessageEditChange = async (value: string) => {
-    try {
-      await api.updateRoom(roomId, { message_edit_policy: value as Room['message_edit_policy'] });
-      setMessageEditPolicy(value);
-      await selectRoom(roomId);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
-  };
+  const handleMessageEditChange = (value: string) =>
+    patchRoom({ message_edit_policy: value as Room['message_edit_policy'] }, () => setMessageEditPolicy(value));
 
   // --- アプリパネル ---
   // ★ 改善ループ 76 (#649 C): 7 本の手続きの作り替えを editAppUrls 1 つにした (テストあり)。
   //   保存は 1 か所 (saveApps)。作り替えの元は「今の部屋の中身」に合わせ直した手元の一覧 (下の effect)
   const saveApps = async (action: AppUrlsAction): Promise<boolean> => {
-    try {
-      const updated = editAppUrls(appUrls, action);
-      await api.updateRoom(roomId, { app_urls: updated });
-      setAppUrls(updated);
-      await selectRoom(roomId);
-      return true;
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); return false; }
+    let updated: AppUrl[];
+    try { updated = editAppUrls(appUrls, action); } catch (err) { showError(errorText(err)); return false; }
+    return patchRoom({ app_urls: updated }, () => setAppUrls(updated));
   };
 
   const handleToggleAutoOpen = (index: number) => saveApps({ kind: 'toggle', index, field: 'auto_open' });
@@ -295,14 +287,8 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const handleRemoveApp = (index: number) => saveApps({ kind: 'remove', index });
 
   // --- システム設定 ---
-  const handleToggleAnnouncement = async () => {
-    try {
-      const newValue = !isAnnouncement;
-      await api.updateRoom(roomId, { is_announcement: newValue });
-      setIsAnnouncement(newValue);
-      await selectRoom(roomId);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
-  };
+  const handleToggleAnnouncement = () =>
+    patchRoom({ is_announcement: !isAnnouncement }, () => setIsAnnouncement(!isAnnouncement));
 
   return (
     <>
