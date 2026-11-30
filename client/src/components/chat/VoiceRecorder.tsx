@@ -26,7 +26,6 @@ function VoiceRecorder({ stream, onSend, onCancel, isTransceiverActive }: VoiceR
     // Clean previous state if any
     chunksRef.current = [];
 
-
     // Audio context for level meter
     // ★ #562 画面で 1 つの AudioContext (MessageInput がマイクのタップ直後に unlockAudio() 済み)。iPhone で止まったままにしない
     const audioCtx = getSharedAudioContext()!;

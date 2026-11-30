@@ -203,12 +203,12 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const today = useLocalToday();   // ★ 改善ループ 141: 開きっぱなしで 0 時を越しても印が前の日のままにならない
   const overdue = countOverdue(tasks, today);
 
-  /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */
   // 「元の会話」へ飛ぶ。行き先の決まりは utils/taskSource (自分の一覧と共有されたもので同じ)
   const openSource = (src: SourceTarget) => {
     if (embedded && onOpenSource) onOpenSource({ id: src.roomId, name: src.name, msgId: src.msgId });
     else navigate(`/rooms/${src.roomId}?msg=${src.msgId}`);
   };
+  /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */
   const renderShared = (groups: Group[]) => groups.map((g) => (
     <section key={`shared-${g.key}`} className="task-group shared" role="region" aria-label={`共有: ${g.name}`}>
       <h2 className="task-group-title"><span>{`# ${g.name}`}</span><span className="task-group-count">{g.tasks.length} 件</span></h2>
