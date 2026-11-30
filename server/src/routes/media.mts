@@ -6,7 +6,7 @@ import { authenticate } from '../middleware/auth.mts';
 import { requireMember } from '../middleware/roomAccess.mts';
 import fs from 'node:fs';
 import { upload, getMessageType, getSubdir, decodeFileName, findOversizedFile, sizeLimitMessage } from '../middleware/upload.mts';
-import { generateThumbnail } from '../services/thumbnail.mts';
+import { mediaExtras } from '../services/mediaExtras.mts';
 import { MAX_UPLOAD_FILES } from '../constants/config.mts';
 import { attachMedia, attachForwards } from '../services/messageAttachments.mts';
 import type { AttachableMessage } from '../services/messageAttachments.mts';
@@ -75,22 +75,8 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
       const subdir = getSubdir(file.mimetype);
       const relativePath = `${subdir}/${file.filename}`;
 
-      // Generate thumbnail for images
-      const thumbnailPath = await generateThumbnail(file.path, file.mimetype);
-
-      // Get image dimensions
-      let width: number | null = null;
-      let height: number | null = null;
-      if (file.mimetype.startsWith('image/')) {
-        try {
-          const sharp = (await import('sharp')).default;
-          const metadata = await sharp(file.path).metadata();
-          width = metadata.width ?? null;
-          height = metadata.height ?? null;
-        } catch {
-          // Ignore metadata errors
-        }
-      }
+      // 寸法とサムネイル (4 か所の写しを services/mediaExtras に。リファクタリングループ 3)
+      const { width, height, thumbnailPath } = await mediaExtras(file.path, file.mimetype, { tag: '[media upload]' });
 
       const mediaResult = await client.query<MediaRow>(
         `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)

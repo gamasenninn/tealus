@@ -24,6 +24,7 @@ import type { AuthUser, MediaRow, MessageRow } from '../types.mts';
 import type { SavedLineContent } from './lineBridge.mts';
 import { transcribeVoiceMessage } from './transcription.mts';
 import { generateThumbnail } from './thumbnail.mts';
+import { mediaExtras } from './mediaExtras.mts';
 import { errorText } from '../utils/logFormat.mts';
 
 // ★ ★ Option D refactor (= Day 21 PM): sender info は ★ ★ ★ helper 内で query せず、
@@ -129,14 +130,8 @@ export async function postTextToTealus(
  *   (2026-10-09 時点で 9,879 枚・3.5GB。docs/setup-line-bridge.md は「投影 + サムネイル」と書いていた)。
  *   作れなくても投稿はする (null)
  */
-async function imageThumbnail(mediaInfo: { filePath: string; mimeType: string }): Promise<string | null> {
-  try {
-    return await generateThumbnail(mediaInfo.filePath, mediaInfo.mimeType);
-  } catch (e) {
-    logger.warn(`[lineMessageBridge] generateThumbnail failed for image: ${errorText(e)}`);
-    return null;
-  }
-}
+const lineImageExtras = (mediaInfo: { filePath: string; mimeType: string }) =>
+  mediaExtras(mediaInfo.filePath, mediaInfo.mimeType, { isImage: true, tag: '[lineMessageBridge]' });
 
 /**
  * image message を Tealus に post
@@ -165,23 +160,14 @@ export async function postImageToTealus(
     );
     const message = msgResult.rows[0];
 
-    // image dimensions (= bot.js /push-image 同型、sharp metadata、失敗時は null で続行)
-    let width: number | null = null;
-    let height: number | null = null;
-    try {
-      const { default: sharp } = await import('sharp');
-      const metadata = await sharp(mediaInfo.filePath).metadata();
-      width = metadata.width || null;
-      height = metadata.height || null;
-    } catch (e) {
-      logger.warn(`[lineMessageBridge] sharp metadata failed: ${errorText(e)}`);
-    }
+    // 寸法とサムネイル (人・機械のアップロードと共通、services/mediaExtras。失敗時は null で続行)
+    const { width, height, thumbnailPath } = await lineImageExtras(mediaInfo);
 
     const mediaResult = await client.query<MediaRow>(
       `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
       [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize, width, height,
-        await imageThumbnail(mediaInfo)]
+        thumbnailPath]
     );
     await client.query('COMMIT');
 
@@ -243,23 +229,13 @@ export async function postImagesToTealus(
 
     const media: MediaRow[] = [];
     for (const mediaInfo of mediaInfos) {
-      // image dimensions (= postImageToTealus 同型、失敗時は null で続行)
-      let width: number | null = null;
-      let height: number | null = null;
-      try {
-        const { default: sharp } = await import('sharp');
-        const metadata = await sharp(mediaInfo.filePath).metadata();
-        width = metadata.width || null;
-        height = metadata.height || null;
-      } catch (e) {
-        logger.warn(`[lineMessageBridge] sharp metadata failed: ${errorText(e)}`);
-      }
+      const { width, height, thumbnailPath } = await lineImageExtras(mediaInfo);   // postImageToTealus と同じ
 
       const mediaResult = await client.query<MediaRow>(
         `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
         [message.id, mediaInfo.relativePath, mediaInfo.fileName, mediaInfo.mimeType, mediaInfo.fileSize, width, height,
-          await imageThumbnail(mediaInfo)]
+          thumbnailPath]
       );
       media.push(mediaResult.rows[0]);
     }

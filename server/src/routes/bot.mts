@@ -15,7 +15,7 @@ import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { upload, MEDIA_ROOT, getMessageType, getSubdir, decodeFileName, rejectOversizedUpload, uploadSizeError, discardUploadOnFailure } from '../middleware/upload.mts';
 import sharp from 'sharp';
-import { generateThumbnail } from '../services/thumbnail.mts';
+import { mediaExtras } from '../services/mediaExtras.mts';
 import { fireWebhooks } from '../services/webhook.mts';
 import { transcribeMessage } from '../services/transcription.mts';
 import { postAsUser } from '../services/postAsUser.mts';
@@ -322,21 +322,6 @@ router.post('/heartbeat', async (req, res) => {
   }
 });
 
-/** 画像なら寸法、画像・動画ならサムネイル (それ以外は null)。push-image / push-file で共通 (#548) */
-async function mediaExtras(file: Express.Multer.File): Promise<{ width: number | null; height: number | null; thumbnailPath: string | null }> {
-  let width: number | null = null;
-  let height: number | null = null;
-  if (file.mimetype.startsWith('image/')) {
-    try {
-      const metadata = await sharp(file.path).metadata();
-      width = metadata.width || null;
-      height = metadata.height || null;
-    } catch { /* ignore */ }
-  }
-  const thumbnailPath = await generateThumbnail(file.path, file.mimetype);
-  return { width, height, thumbnailPath };
-}
-
 /**
  * 画像・ファイルの説明文も本文と同じ上限 (改善ループ 17 回目)。multipart の欄は multer の既定 (1MB) まで通っていた。
  * 断るときは受け取ったファイルを消す (rejectOversizedUpload と同じ)
@@ -444,7 +429,7 @@ function postBotAttachment(kind: BotAttachmentKind) {
       );
       message = msgResult.rows[0];
       // ★ #548 画像・動画ならサムネイルと寸法も (アシスタントの画像は push-file を通る。以前は 30 日で 93% が原寸のまま一覧に出ていた)
-      const { width, height, thumbnailPath } = await mediaExtras(file);
+      const { width, height, thumbnailPath } = await mediaExtras(file.path, file.mimetype, { tag: '[bot push]' });   // push-image / push-file で共通 (#548)
       const mediaResult = await client.query<MediaRow>(
         `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

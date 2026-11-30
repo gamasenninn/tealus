@@ -19,7 +19,7 @@ jest.mock('../../src/db/pool.mts', () => ({ pool: {
 
 // Mock logger
 
-// Mock sharp (= optional dependency、image metadata fallback test 用)
+// Mock sharp (寸法は services/mediaExtras が読む。リファクタリングループ 3 からこの mock が実際に使われる)
 jest.mock('sharp', () => {
   return jest.fn(() => ({
     metadata: jest.fn().mockResolvedValue({ width: 100, height: 80 }),
