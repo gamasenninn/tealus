@@ -23,7 +23,7 @@
 │                                                                  │
 │   Outbound (この文書 Part 1)                                      │
 │     Claude Code session                                          │
-│         ↓ tealus-mcp (MCP tool 19 個、v0.15.0+)                   │
+│         ↓ tealus-mcp (MCP tool 22 個、v0.21.0)                    │
 │     Tealus Bot API                                               │
 │         ↓                                                        │
 │     Tealus DB / room broadcast                                   │
@@ -301,7 +301,7 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 
 # Part 2: Inbound — cc-tealus bridge で Tealus から Claude Code へ wake-up できるように
 
-このパートは [#213](https://github.com/gamasenninn/tealus/issues/213) Phase A の実装。「Tealus 上で `@cc-{project}` mention されると、Claude Code session が **ミリ秒単位** で wake up する」仕組み。
+このパートは [#213](https://github.com/gamasenninn/tealus/issues/213) Phase A の実装。「Tealus 上で `@cc-{project}` mention されると、Claude Code session が wake up する」仕組み (★ 届くまでの秒数は測っていない。2026-11-30 に「ミリ秒単位」の言い方を外した)。
 
 ## ステップ 1B. agent-server を最新に上げる (~1 分)
 
@@ -544,7 +544,7 @@ listen-tealus skill を実行して、Tealus からの mention を待機して
 
 > ⚠️ **重要**: `@cc-{project}` は **メッセージの先頭** に書いてください (#215 以降の仕様)。例えば `これ見て @cc-tealus` のような文中 mention は **無効** です (改行直後の `@cc-{project}` は OK、行頭扱い)。
 
-数秒以内に Claude Code session に通知が出れば成功 ✅:
+Claude Code session に通知が出れば成功 ✅ (届くまでの秒数は測っていません。1 分たっても出なければトラブルシュートへ):
 
 ```
 📨 新着 from 田中太郎 (room: 開発)
@@ -674,7 +674,7 @@ PaneDeck が知れるのは「ペインに送った」までです。**処理し
 両方向が動いている状態で、以下を試して 1 cycle 完走できれば setup 完了:
 
 1. **Tealus 上で Bot 参加ルームに投稿**: `@cc-tealus 今日のテスト案件、AI 班連絡で軽く議論しといて`
-2. **Claude Code session が wake up** (sub-second)
+2. **Claude Code session が wake up**
 3. **session が文脈を理解** (現在の git 状態 / 開いた issue 等を踏まえて reply 案生成)
 4. **L2 で user 確認** → OK
 5. **session が `mcp__tealus__send_message` で AI 班連絡ルームに自動投稿**
