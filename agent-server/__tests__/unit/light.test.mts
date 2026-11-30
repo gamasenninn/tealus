@@ -123,3 +123,17 @@ describe('Light Agent (SDK版)', () => {
     expect(agent.model).toBe('gpt-5.4-mini');
   });
 });
+
+describe('splitMessage — 改行の位置で切る (改善ループ 144)', () => {
+  test('★ 上限の手前の改行で切る (文の途中で切らない)。つなぐと元と同じ', () => {
+    const line = 'あ'.repeat(99) + '\n';   // 100 字の行
+    const text = line.repeat(50);          // 5,000 字
+    const chunks = splitMessage(text, 4000);
+    expect(chunks.join('')).toBe(text);
+    expect(chunks[0].endsWith('\n')).toBe(true);
+    expect(chunks.every((c) => c.length <= 4000)).toBe(true);
+  });
+  test('改行が無ければ上限で切る (従来どおり)', () => {
+    expect(splitMessage('x'.repeat(8500), 4000).map((c) => c.length)).toEqual([4000, 4000, 500]);
+  });
+});

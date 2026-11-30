@@ -2,6 +2,7 @@
  * Light Agent（OpenAI Agents SDK版）
  * Agent + run() パターンで MCP・ツール・セッション管理に対応
  */
+import { splitMessage } from '../lib/splitMessage.mts';
 import { Agent, run, codeInterpreterTool, setDefaultOpenAIClient, type MCPServer } from '@openai/agents';
 import OpenAI from 'openai';
 import * as config from '../config.mts';
@@ -315,12 +316,5 @@ export async function processLight({ roomId, prompt, workspacePath, mcpServers =
 /**
  * 長いメッセージを分割
  */
-export function splitMessage(text: string, maxLength: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text;
-  while (remaining.length > 0) {
-    chunks.push(remaining.slice(0, maxLength));
-    remaining = remaining.slice(maxLength);
-  }
-  return chunks;
-}
+// ★ 改善ループ 144: 中身は 1 か所 (lib/splitMessage.mts)。改行の位置で切る
+export { splitMessage };

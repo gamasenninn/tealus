@@ -51,6 +51,7 @@ function TtsButton({ text, roomId }: TtsButtonProps) {
       if (typeof window !== 'undefined' && window.speechSynthesis &&
           (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
         browserTts.cancel();
+        if (!isAudioHeld()) notifyAudioStopped();   // ★ 改善ループ 144: 手で止めたら点灯も離す (143 は aivis の道だけだった)
         return;
       }
       browserTts.speakNow(text);

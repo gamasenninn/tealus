@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Message } from '../types';
 import { scrollIntoContainer } from '../utils/scrollWithin';
 
@@ -7,27 +7,42 @@ import { scrollIntoContainer } from '../utils/scrollWithin';
  * voice:ended → 次の音声メッセージを自動再生
  * voice:started → Wake Lock取得
  * voice:stop-continuous → Wake Lock解放
+ *
+ * ★ 改善ループ 144: 点灯の持ち主は部屋にいる間ずっと 1 つ (effect は部屋に入ったとき 1 回だけ張る)。
+ *   以前は依存が [messages] で、新着・「既読 N」の更新・文字起こしの更新で配列が作り直されるたびに後片付けで離し、
+ *   鳴っている途中に画面が消えた。投稿の一覧は ref で最新を読む
+ * ★ 取りに行っている間 (request は非同期) に「離す」が来たら、取れたあとで離す (以前は空振りして点いたまま残った)
+ * ★ 画面を隠すとブラウザが点灯を外すので、戻ったとき、まだ要るなら取り直す
  */
 export function useVoiceContinuousPlay(messages: Message[]): void {
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
   useEffect(() => {
     let wakeLock: WakeLockSentinel | null = null;
+    let wanted = false;
+    let requesting = false;
 
     const acquireWakeLock = async () => {
+      wanted = true;
+      if (!('wakeLock' in navigator) || wakeLock || requesting) return;
+      requesting = true;
       try {
-        if ('wakeLock' in navigator && !wakeLock) {
-          wakeLock = await navigator.wakeLock.request('screen');
-          wakeLock.addEventListener('release', () => { wakeLock = null; });
-        }
-      } catch (e) { /* Wake Lock not supported or failed */ }
+        const lock = await navigator.wakeLock.request('screen');
+        if (!wanted) { lock.release().catch(() => {}); return; }   // 待っている間に離すと言われた
+        wakeLock = lock;
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+      } catch { /* Wake Lock not supported or failed */ } finally { requesting = false; }
     };
 
     const releaseWakeLock = () => {
-      if (wakeLock) { wakeLock.release(); wakeLock = null; }
+      wanted = false;
+      if (wakeLock) { const l = wakeLock; wakeLock = null; l.release().catch(() => {}); }
     };
 
     const handleVoiceEnded = (e: Event) => {
       const endedId = (e as CustomEvent<{ messageId: string }>).detail.messageId;
-      const voiceMessages = messages.filter(m => m.type === 'voice');
+      const voiceMessages = messagesRef.current.filter(m => m.type === 'voice');
       const currentIdx = voiceMessages.findIndex(m => m.id === endedId);
       if (currentIdx >= 0 && currentIdx < voiceMessages.length - 1) {
         const nextMsg = voiceMessages[currentIdx + 1];
@@ -42,14 +57,10 @@ export function useVoiceContinuousPlay(messages: Message[]): void {
       }
     };
 
-    const handleStopContinuous = () => {
-      releaseWakeLock();
-    };
+    const handleStopContinuous = () => { releaseWakeLock(); };
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && wakeLock === null) {
-        // 再生中ならWake Lock再取得
-      }
+      if (document.visibilityState === 'visible' && wanted && wakeLock === null) acquireWakeLock();
     };
 
     const handleVoiceStarted = () => { acquireWakeLock(); };
@@ -65,5 +76,5 @@ export function useVoiceContinuousPlay(messages: Message[]): void {
       document.removeEventListener('visibilitychange', handleVisibility);
       releaseWakeLock();
     };
-  }, [messages]);
+  }, []);
 }

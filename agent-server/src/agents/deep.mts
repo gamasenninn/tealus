@@ -4,6 +4,7 @@
  * --dangerously-skip-permissions で全パーミッション許可
  * --mcp-config で Tealus MCP を接続（自律的コンテキスト取得）
  */
+import { splitMessage } from '../lib/splitMessage.mts';
 import { TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.mts';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -318,12 +319,5 @@ export async function processDeep({ roomId, prompt, workspacePath, agentId, sess
 /**
  * 長いメッセージを分割
  */
-export function splitMessage(text: string, maxLength: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text;
-  while (remaining.length > 0) {
-    chunks.push(remaining.slice(0, maxLength));
-    remaining = remaining.slice(maxLength);
-  }
-  return chunks;
-}
+// ★ 改善ループ 144: 中身は 1 か所 (lib/splitMessage.mts)。改行の位置で切る
+export { splitMessage };

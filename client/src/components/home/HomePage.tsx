@@ -174,7 +174,9 @@ function HomePage() {
 
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr);
-    return d.toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' });
+    // ★ 改善ループ 144: お知らせは古いものも残るので、今年でなければ年も出す (検索結果と同じ)
+    const year = d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined;
+    return d.toLocaleDateString('ja-JP', { year, month: 'long', day: 'numeric' });
   };
 
   const tabs: HomeTab[] = [

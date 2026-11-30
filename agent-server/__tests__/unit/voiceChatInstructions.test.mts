@@ -108,3 +108,11 @@ describe('buildInstructions — 今日の日付 (改善ループ 143)', () => {
     expect(s).toMatch(/今日は \d{4}-\d{2}-\d{2} \([日月火水木金土]\)/);
   });
 });
+
+describe('buildInstructions — 今日の日付の置き方 (改善ループ 144)', () => {
+  test('★ 時刻は入れない (始めたときの時刻のまま古くなる)・末尾に置く (先頭の接頭辞を分ごとに変えない)', () => {
+    const s = buildInstructions('朝礼', '/nowhere', deps(ORGANON_BLOCK, VOCAB_BLOCK));
+    expect(s).not.toMatch(/\(日本時間\)[^\n]*\d{2}:\d{2}|\d{2}:\d{2} \(日本時間\)/);
+    expect(s.trimEnd().split('\n\n').pop()).toMatch(/^今日は \d{4}-\d{2}-\d{2} \([日月火水木金土]\) \(日本時間\)/);
+  });
+});

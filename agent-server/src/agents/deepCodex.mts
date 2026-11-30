@@ -13,6 +13,7 @@
  * 関連: Issue #276 (= [spike] codex exec / app server の deep capability 検証)
  *       Light v2 (#258、lightV2.mts) で確立済の Codex SDK auth pattern を CLI mode で再現
  */
+import { splitMessage } from '../lib/splitMessage.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -433,15 +434,8 @@ export function isToolCallSendMessageToOwnRoom(event: CodexJsonlEvent | null | u
 /**
  * 長いメッセージを分割 (= deep.mts 同型)
  */
-export function splitMessage(text: string, maxLength: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text;
-  while (remaining.length > 0) {
-    chunks.push(remaining.slice(0, maxLength));
-    remaining = remaining.slice(maxLength);
-  }
-  return chunks;
-}
+// ★ 改善ループ 144: 中身は 1 か所 (lib/splitMessage.mts)。改行の位置で切る
+export { splitMessage };
 
 export interface ProcessDeepCodexParams {
   roomId: string;

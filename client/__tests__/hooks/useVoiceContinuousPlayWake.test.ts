@@ -1,0 +1,59 @@
+/**
+ * 改善ループ 144: 画面の点灯は、鳴っている途中に部屋の投稿一覧が動いても離さない。
+ * ★ 以前は点灯の持ち主が effect の中の変数で、依存が [messages]。新着・「既読 N」の更新 (143 からは AI の班の既読も) で
+ *   effect が作り直されるたびに後片付けで離し、次の voice:started まで戻らなかった
+ * ★ 取りに行っている間に「離す」が来たら、取れたあとで離す (以前は空振りして点いたまま残った)
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+import { useVoiceContinuousPlay } from '../../src/hooks/useVoiceContinuousPlay';
+import type { Message } from '../../src/types';
+
+let releases = 0;
+let pending: Array<() => void> = [];
+function sentinel() {
+  const s = { release: vi.fn(async () => { releases += 1; }), addEventListener: vi.fn() };
+  return s as unknown as WakeLockSentinel;
+}
+const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
+
+describe('useVoiceContinuousPlay の点灯 (改善ループ 144)', () => {
+  beforeEach(() => {
+    releases = 0; pending = [];
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: vi.fn(() => Promise.resolve(sentinel())) } });
+  });
+  afterEach(() => { delete (navigator as unknown as Record<string, unknown>).wakeLock; });
+
+  it('★★ 鳴っている途中に投稿一覧が変わっても点灯を離さない', async () => {
+    const m1 = [{ id: 'a', type: 'voice' }] as unknown as Message[];
+    const { rerender } = renderHook(({ m }) => useVoiceContinuousPlay(m), { initialProps: { m: m1 } });
+    window.dispatchEvent(new CustomEvent('voice:started'));
+    await flush();
+    rerender({ m: [...m1] });   // 「既読 N」の更新などで配列が作り直された
+    await flush();
+    expect(releases).toBe(0);
+    window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
+    await flush();
+    expect(releases).toBe(1);
+  });
+
+  it('★ 取りに行っている間に離すと言われたら、取れたあとで離す', async () => {
+    let resolve!: (s: WakeLockSentinel) => void;
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: vi.fn(() => new Promise<WakeLockSentinel>((r) => { resolve = r; })) } });
+    renderHook(() => useVoiceContinuousPlay([]));
+    window.dispatchEvent(new CustomEvent('voice:started'));
+    window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
+    resolve(sentinel());
+    await flush();
+    expect(releases).toBe(1);
+  });
+
+  it('部屋を離れたら (外したら) 離す', async () => {
+    const { unmount } = renderHook(() => useVoiceContinuousPlay([]));
+    window.dispatchEvent(new CustomEvent('voice:started'));
+    await flush();
+    unmount();
+    await flush();
+    expect(releases).toBe(1);
+  });
+});

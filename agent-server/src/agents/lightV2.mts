@@ -11,6 +11,7 @@
  * - approval policy: 'never' (Tealus chat に approval UI なし、Light v1 と同方針)
  * - sandbox: 'workspace-write' (workspace 内 file 操作は許可、外部は不可)
  */
+import { splitMessage } from '../lib/splitMessage.mts';
 import path from 'node:path';
 import fs from 'node:fs';
 import type {
@@ -611,15 +612,8 @@ export function buildLightV2FailureMessage(args: {
   return known ?? `Light v2 でエラーが発生しました: ${args.rawExcerpt}`;
 }
 
-export function splitMessage(text: string, maxLength: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text;
-  while (remaining.length > 0) {
-    chunks.push(remaining.slice(0, maxLength));
-    remaining = remaining.slice(maxLength);
-  }
-  return chunks;
-}
+// ★ 改善ループ 144: 中身は 1 か所 (lib/splitMessage.mts)。改行の位置で切る
+export { splitMessage };
 
 // #292 plug interface contract (= 統一 processLight 名で export、processLightV2 alias 維持で後方互換)
 export const processLight = processLightV2;
