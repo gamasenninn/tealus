@@ -28,6 +28,7 @@ import { replyBarText } from '../../utils/replyQuote';
 import { notifyFailure } from '../../stores/confirmStore';
 import { holdAudio, releaseAudio } from '../../utils/audioExclusive';
 import { arrivedAfter, lastMessageId } from '../../services/failedSend';
+import { useTransientMessage } from '../../hooks/useTransientMessage';
 
 /**
  * #619 送れなかった音声・写真。手元に残して「もう一度送る」を出す (以前は失敗を出すだけで録音・写真は消えた)。
@@ -83,9 +84,10 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
   }, [collapsible, expanded, onOverlapChange]);
   const [isSending, setIsSending] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState('');
+  // ★ リファクタリングループ 22: 出して N 秒後に消す知らせは useTransientMessage で (前のタイマーが次の知らせを早く消していた)
+  const [uploadError, showUploadError] = useTransientMessage();
   const [failedSend, setFailedSend] = useState<FailedSend | null>(null);
-  const [sendNotice, setSendNotice] = useState('');
+  const [sendNotice, showSendNotice] = useTransientMessage();
   const [recorderStream, setRecorderStream] = useState<MediaStream | null>(null);
   const [showStamps, setShowStamps] = useState(false);
   const [showMention, setShowMention] = useState(false);
@@ -357,8 +359,7 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
     } catch (err) {
       console.error('Send error:', err);
       // ★ #537 送れなかったことを知らせる (入力欄の文は残っている)。以前は何も出なかった
-      setUploadError(err instanceof Error ? err.message : '送れませんでした。もう一度送ってください');
-      setTimeout(() => setUploadError(''), 8000);
+      showUploadError(err instanceof Error ? err.message : '送れませんでした。もう一度送ってください', 8000);
     } finally {
       setIsSending(false);
     }
@@ -394,15 +395,14 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
       const type = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'default';
       const maxMB = limits[type];
       if (file.size > maxMB * 1024 * 1024) {
-        setUploadError(`${file.name || 'ファイル'} のサイズが上限（${maxMB}MB）を超えています`);
-        setTimeout(() => setUploadError(''), 5000);
+        showUploadError(`${file.name || 'ファイル'} のサイズが上限（${maxMB}MB）を超えています`, 5000);
         return;
       }
     }
 
     setIsSending(true);
     setUploadProgress(0);
-    setUploadError('');
+    showUploadError('');
     const sinceId = lastMessageId(useMessageStore.getState().messages);
     try {
       await api.uploadMedia(roomId, files, (progress) => {
@@ -463,8 +463,7 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
     unlockAudio();   // ★ #562 タップの中で (await より前に) 音量ゲージの AudioContext を動かし始める (iPhone)
     // 事前チェック: insecure context (HTTPS 未対応) では mediaDevices が undefined になる
     if (!window.isSecureContext || !navigator.mediaDevices) {
-      setUploadError('マイクの利用には HTTPS 接続が必要です。HTTPS で再度アクセスするか、管理者に確認してください。');
-      setTimeout(() => setUploadError(''), 8000);
+      showUploadError('マイクの利用には HTTPS 接続が必要です。HTTPS で再度アクセスするか、管理者に確認してください。', 8000);
       return;
     }
 
@@ -487,8 +486,7 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
       } else {
         message = `マイクの利用に失敗しました: ${e.message || e.name || 'unknown error'}`;
       }
-      setUploadError(message);
-      setTimeout(() => setUploadError(''), 8000);
+      showUploadError(message, 8000);
     }
   };
 
@@ -530,8 +528,7 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
     try {
       await useMessageStore.getState().fetchMessages(roomId);
       if (arrivedAfter(useMessageStore.getState().messages, f.sinceId, user?.id ?? '', f.kind)) {
-        setSendNotice('送れていました (もう一度は送りません)');
-        setTimeout(() => setSendNotice(''), 5000);
+        showSendNotice('送れていました (もう一度は送りません)', 5000);
         window.dispatchEvent(new CustomEvent('scroll:bottom'));
         return;
       }
