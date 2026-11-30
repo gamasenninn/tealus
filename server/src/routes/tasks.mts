@@ -9,8 +9,9 @@ import { logger } from '../utils/logger.mts';
 import * as E from '../constants/errors.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { readRequester, requesterOf } from '../services/requesterScope.mts';
-import { listTasks, getTask, createTask, updateTask, deleteTask, TaskInputError } from '../services/taskRepo.mts';
+import { listTasks, listSharedTasks, getTask, createTask, updateTask, deleteTask, TaskInputError } from '../services/taskRepo.mts';
 import { isGuest } from '../utils/permissions.mts';
+import { isUuid } from '../utils/uuid.mts';
 import { pool } from '../db/pool.mts';
 
 /**
@@ -41,6 +42,13 @@ router.get('/', async (req, res) => {
   try {
     res.json({ tasks: await listTasks(req.user!.id, { status: q(req.query.status), roomId: q(req.query.room_id) }) });
   } catch (err) { fail(res, err, 'list'); }
+});
+
+// ★ 共有されたもの (docs/16 §7.1): 自分が入っている部屋の、他人が共有したタスク。見るだけ
+router.get('/shared', async (req, res) => {
+  try {
+    res.json({ tasks: await listSharedTasks([req.user!.id], { roomId: q(req.query.room_id), excludeOwner: req.user!.id }) });
+  } catch (err) { fail(res, err, 'shared list'); }
 });
 
 router.post('/', async (req, res) => {
@@ -79,6 +87,8 @@ botRouter.use((req: Request, res: Response, next) => {
   if (!requesterOf(res)) return res.status(400).json({ error: '誰のタスクか (X-Tealus-Requester) が要ります' });
   next();
 });
+
+const AI_NO_SHARE = 'AI は共有の印を付けたり外したりできません (何を共有するかは本人が決めます)。共有したほうがよさそうなら、ひとこと (note) に書いてください';
 // ★ 頼んだ人がお客様なら断る (お客様の一覧に AI が書かない)。印の人が居ないとき・無効・機械の口座も断る (改善ループ 146・147)
 botRouter.use(async (_req: Request, res: Response, next) => {
   try {
@@ -93,6 +103,24 @@ botRouter.use(async (_req: Request, res: Response, next) => {
   } catch (err) { fail(res, err, 'bot requester'); }
 });
 
+/**
+ * ★ 部屋の共有タスク (docs/16 §8-8 の 3、11-30 利用者「見せる (読むだけ)」)。部屋の指定が要る。
+ *   AI と頼んだ人の両方がその部屋にいるときだけ (AI の答えを通して、頼んだ人の入っていない部屋の中身を見せない)
+ *   ★ 頼んだ人の確かめ (お客様・無効・機械を断る) の後に置く
+ */
+botRouter.get('/shared', async (req, res) => {
+  const roomId = q(req.query.room_id);
+  if (!roomId) return res.status(400).json({ error: 'どの部屋の共有タスクか (room_id) が要ります' });
+  if (!isUuid(roomId)) return res.status(400).json({ error: 'room_id が ID の形ではありません' });
+  try {
+    const { rows } = await pool.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM room_members WHERE room_id = $1 AND user_id = ANY($2::uuid[])',
+      [roomId, [req.user!.id, requesterOf(res)]]);
+    if (rows[0].n < 2) return res.status(403).json({ error: 'この部屋の共有タスクは読めません (AI と頼んだ人の両方がその部屋にいるときだけ)' });
+    res.json({ tasks: await listSharedTasks([req.user!.id, requesterOf(res)!], { roomId }) });
+  } catch (err) { fail(res, err, 'bot shared list'); }
+});
+
 botRouter.get('/', async (req, res) => {
   try {
     res.json({ tasks: await listTasks(requesterOf(res)!, { status: q(req.query.status), roomId: q(req.query.room_id) }) });
@@ -105,6 +133,7 @@ botRouter.post('/', async (req, res) => {
   try {
     const { status: _ignored, ai_suggests_done: _ai, ...input } = (req.body ?? {}) as Record<string, unknown>;   // 足すときは open から
     if (input.section === 'held') return res.status(400).json({ error: AI_NO_HOLD });
+    if (input.shared !== undefined) return res.status(400).json({ error: AI_NO_SHARE });
     res.status(201).json({ task: await createTask(requesterOf(res)!, req.user!.id, input) });
   } catch (err) { fail(res, err, 'bot create'); }
 });
@@ -114,6 +143,8 @@ botRouter.patch('/:taskId', async (req, res) => {
     if ((req.body ?? {}).status !== undefined) {
       return res.status(400).json({ error: 'AI は状態を変えられません。済んだと思ったら ai_suggests_done: true を付けてください (済みにするのは本人)' });
     }
+    // ★ 共有は人の判断 (docs/16 §7.1 の 3、11-30)
+    if ((req.body ?? {}).shared !== undefined) return res.status(400).json({ error: AI_NO_SHARE });
     // ★ 保留は人の判断 (docs/16 §4.2、11-28)。AI は保留に入れない・保留から出さない
     const section = (req.body ?? {}).section;
     if (section === 'held') return res.status(400).json({ error: AI_NO_HOLD });

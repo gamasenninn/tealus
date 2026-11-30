@@ -20,6 +20,7 @@ const TASKS: Task[] = [
 
 const api = vi.hoisted(() => ({
   listTasks: vi.fn(),
+  listSharedTasks: vi.fn(),
   updateTask: vi.fn(async () => ({ task: {} })),
   addTask: vi.fn(async () => ({ task: {} })),
   deleteTask: vi.fn(async () => ({ success: true })),
@@ -39,6 +40,7 @@ const renderPage = () => render(<MemoryRouter><TaskPage /></MemoryRouter>);
 describe('TaskPage', () => {
   beforeEach(() => {
     api.listTasks.mockReset().mockResolvedValue({ tasks: TASKS });
+    api.listSharedTasks.mockReset().mockResolvedValue({ tasks: [] });
     api.updateTask.mockClear(); api.addTask.mockClear(); navigate.mockClear();
   });
   afterEach(() => vi.restoreAllMocks());
@@ -465,6 +467,87 @@ describe('TaskPage', () => {
       fireEvent.click(await screen.findByRole('button', { name: /元の会話/ }));
       expect(onOpenSource).toHaveBeenCalledWith({ id: 'r1', name: '開発', msgId: 'm1' });
       expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('共有 (docs/16 §7.1、11-30)', () => {
+    const SHARED_TASKS: Task[] = [
+      { ...base, id: 's1', number: 40, title: '請求を出す', section: 'do', room_id: 'r2', room_name: '業務', owner_id: 'u2', owner_name: '田中', shared: true },
+      { ...base, id: 's2', number: 41, title: '発注した', section: 'do', room_id: 'r2', room_name: '業務', owner_id: 'u2', owner_name: '田中', shared: true,
+        status: 'done', done_at: new Date(2026, 10, 29, 9, 0).toISOString() },
+    ];
+    const row = (title: string) => screen.getByText(title).closest('.task-item') as HTMLElement;
+
+    it('他人の共有は自分の一覧の下に「共有されたもの」として、持ち主の名前と 済み / まだ つきで出る (□ は無い・印刷しない)', async () => {
+      api.listSharedTasks.mockResolvedValue({ tasks: SHARED_TASKS });
+      renderPage();
+      await screen.findByText('請求を出す');
+      const block = document.querySelector('.task-shared-block') as HTMLElement;
+      expect(block.classList.contains('no-print')).toBe(true);
+      expect(within(block).getByText('共有されたもの')).toBeTruthy();
+      expect(within(row('請求を出す')).getByText('田中')).toBeTruthy();
+      expect(within(row('請求を出す')).getByText('まだ')).toBeTruthy();
+      expect(within(row('発注した')).getByText('済み')).toBeTruthy();
+      expect(within(row('発注した')).getByText('11/29 済')).toBeTruthy();
+      expect(row('請求を出す').querySelector('input[type=checkbox]')).toBeNull();
+      expect(within(row('請求を出す')).queryByRole('button', { name: '直す' })).toBeNull();
+      // 自分の一覧の数は変わらない (共有されたものを数えない)
+      expect(screen.getAllByRole('region').map((g) => g.getAttribute('aria-label'))).toEqual(['開発', '業務', '部屋なし', '共有: 業務']);
+    });
+
+    it('絞りの「共有」では共有されたものだけを出し、印刷にも出る。足すは出さない', async () => {
+      api.listSharedTasks.mockResolvedValue({ tasks: SHARED_TASKS });
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getByRole('button', { name: '共有' }));
+      await waitFor(() => expect(screen.queryByText('ビルドしてよいか')).toBeNull());
+      expect(screen.getByText('請求を出す')).toBeTruthy();
+      expect(document.querySelector('.task-shared-block')).toBeNull();
+      expect(row('請求を出す').closest('.no-print')).toBeNull();
+      expect(screen.queryByRole('button', { name: /足す/ })).toBeNull();
+      // 本体へは status=shared を送らない
+      expect(api.listTasks).toHaveBeenLastCalledWith({});
+    });
+
+    it('自分の共有しているタスクに「共有」の印', async () => {
+      api.listTasks.mockResolvedValue({ tasks: [{ ...TASKS[0], shared: true }, TASKS[2]] });
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      expect(within(row('ビルドしてよいか')).getByText('共有')).toBeTruthy();
+      expect(within(row('返事を待つ')).queryByText('共有')).toBeNull();
+    });
+
+    it('「直す」で共有を付ける。部屋なしでは付けられない', async () => {
+      api.updateTask.mockResolvedValue({ task: { ...TASKS[0], shared: true } });
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(within(row('ビルドしてよいか')).getByRole('button', { name: '直す' }));
+      const form = within(screen.getByRole('form', { name: '直す' }));
+      const share = form.getByLabelText(/部屋の人に共有する/) as HTMLInputElement;
+      expect(share.disabled).toBe(false);
+      fireEvent.click(share);
+      fireEvent.click(form.getByRole('button', { name: '保存' }));
+      await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith('t1', expect.objectContaining({ shared: true })));
+
+      fireEvent.click(within(row('個人のこと')).getByRole('button', { name: '直す' }));
+      const form2 = within(screen.getByRole('form', { name: '直す' }));
+      expect((form2.getByLabelText(/部屋の人に共有する/) as HTMLInputElement).disabled).toBe(true);
+    });
+
+    it('共有を変えていなければ shared を送らない', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(within(row('ビルドしてよいか')).getByRole('button', { name: '直す' }));
+      fireEvent.click(within(screen.getByRole('form', { name: '直す' })).getByRole('button', { name: '保存' }));
+      await waitFor(() => expect(api.updateTask).toHaveBeenCalled());
+      expect((api.updateTask.mock.calls[0] as unknown[])[1]).not.toHaveProperty('shared');
+    });
+
+    it('共有の口が無い前の本体でも、自分の一覧は出る', async () => {
+      api.listSharedTasks.mockRejectedValue(new Error('404'));
+      renderPage();
+      expect(await screen.findByText('ビルドしてよいか')).toBeTruthy();
+      expect(document.querySelector('.task-error')).toBeNull();
     });
   });
 });

@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
     source_message_ids: ['m1'], ai_suggests_done: false, owner_id: 'me', created_by: 'me', done_at: null, done_by: null,
     sort_order: 0, due_date: null, created_at: '2026-11-26T00:00:00Z', updated_at: '2026-11-26T00:00:00Z',
   }] })),
+  listSharedTasks: vi.fn(async () => ({ tasks: [] })),
 }));
 vi.mock('../../src/services/api', () => ({ api }));
 import MultiTalk from '../../src/components/multi/MultiTalk';

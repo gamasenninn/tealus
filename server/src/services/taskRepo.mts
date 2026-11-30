@@ -39,6 +39,8 @@ export interface TaskRow {
   due_date: string | null;
   /** 保留にした時刻 (051)。区分が held のときだけ入る */
   held_at: Date | null;
+  /** 部屋の人に共有する (052、docs/16 §7.1)。付けるのは持ち主だけ。部屋の付いていないタスクは false のまま */
+  shared: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -92,6 +94,43 @@ export async function listTasks(ownerId: string, opts: { status?: string; roomId
   return rows;
 }
 
+/** 共有されたものに出す済みのタスクの日数 (docs/16 §8-8 の 2、11-30 利用者) */
+export const SHARED_DONE_DAYS = 7;
+
+export interface SharedTaskRow extends TaskRow { owner_name: string | null }
+
+/**
+ * 共有されたもの (docs/16 §7.1)。見る人 (viewerIds の全員) が入っている部屋の、共有の印が付いたタスク。
+ * ★ 持ち主がいまその部屋にいるものだけ (抜けた人の共有は出さない)。済んだものは SHARED_DONE_DAYS 日まで
+ * ★ 元の会話の部屋は「見る人」全員が入っているときだけ出す (持ち主だけの部屋の名前を漏らさない)
+ * ★ viewerIds が複数なのは AI の口 (AI と頼んだ人の両方が入っている部屋だけ)。
+ *   excludeOwner: 本人の画面では自分のものを除く (自分の一覧にある)
+ */
+export async function listSharedTasks(viewerIds: string[], opts: { roomId?: string; excludeOwner?: string } = {}): Promise<SharedTaskRow[]> {
+  const params: unknown[] = [viewerIds, SHARED_DONE_DAYS];
+  const allIn = (alias: string, room: string) =>
+    `(SELECT count(*) FROM room_members ${alias} WHERE ${alias}.room_id = ${room} AND ${alias}.user_id = ANY($1::uuid[])) = cardinality($1::uuid[])`;
+  const where = [
+    't.shared',
+    allIn('vm', 't.room_id'),
+    'EXISTS (SELECT 1 FROM room_members om WHERE om.room_id = t.room_id AND om.user_id = t.owner_id)',
+    `(t.status = 'open' OR t.done_at > now() - make_interval(days => $2::int))`,
+  ];
+  if (opts.roomId) {
+    if (!isUuid(opts.roomId)) throw new TaskInputError('room_id が ID の形ではありません', 400);
+    params.push(opts.roomId); where.push(`t.room_id = $${params.length}`);
+  }
+  if (opts.excludeOwner) { params.push(opts.excludeOwner); where.push(`t.owner_id <> $${params.length}`); }
+  const { rows } = await query<SharedTaskRow>(`SELECT t.*, ow.display_name AS owner_name,
+      COALESCE(r.name, ${partnerName('r')}) AS room_name,
+      CASE WHEN ${allIn('svm', 'sm.room_id')} THEN sm.room_id END AS source_room_id,
+      CASE WHEN ${allIn('svm2', 'sm.room_id')} THEN COALESCE(sr.name, ${partnerName('sr')}) END AS source_room_name
+    FROM tasks t JOIN rooms r ON r.id = t.room_id JOIN users ow ON ow.id = t.owner_id
+    LEFT JOIN messages sm ON sm.id = t.source_message_ids[1] LEFT JOIN rooms sr ON sr.id = sm.room_id
+    WHERE ${where.join(' AND ')} ${ORDER}`, params);
+  return rows;
+}
+
 /** タスクは ID (UUID) でも、画面の番号 (会社全体の通し番号) でも指せる。AI が利用者の「12 番」をそのまま渡しても通る (改善ループ 139) */
 // 9 桁まで (列は INTEGER。10 桁を通すと 2147483648 以上で DB の範囲エラー = 500 になった。改善ループ 140)
 const isTaskNumber = (id: string) => /^[1-9][0-9]{0,8}$/.test(id);
@@ -127,7 +166,7 @@ function isDateOnly(v: string): boolean {
   return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
 }
 
-function checkFields(f: { room_id?: unknown; title?: unknown; section?: unknown; status?: unknown; note?: unknown; sort_order?: unknown; source_message_ids?: unknown; due_date?: unknown }, creating: boolean): void {
+function checkFields(f: { shared?: unknown; room_id?: unknown; title?: unknown; section?: unknown; status?: unknown; note?: unknown; sort_order?: unknown; source_message_ids?: unknown; due_date?: unknown }, creating: boolean): void {
   if (creating || f.title !== undefined) {
     if (typeof f.title !== 'string' || f.title.trim() === '') throw new TaskInputError('題 (title) が要ります', 400);
   }
@@ -137,6 +176,7 @@ function checkFields(f: { room_id?: unknown; title?: unknown; section?: unknown;
   if (f.note !== undefined && f.note !== null && typeof f.note !== 'string') throw new TaskInputError('note は文字です', 400);
   // ★ 改善ループ 146: 0・false などは「部屋の確かめ」を素通りして DB の型で 500 になっていた (11-29 の空文字と同じ種類)
   if (f.room_id !== undefined && f.room_id !== null && typeof f.room_id !== 'string') throw new TaskInputError('room_id は部屋の ID (文字) か null です', 400);
+  if (f.shared !== undefined && typeof f.shared !== 'boolean') throw new TaskInputError('shared は true / false です', 400);
   if (f.sort_order !== undefined && !Number.isInteger(f.sort_order)) throw new TaskInputError('sort_order は整数です', 400);
   if (f.source_message_ids !== undefined && !Array.isArray(f.source_message_ids)) throw new TaskInputError('source_message_ids は配列です', 400);
   if (f.due_date !== undefined && f.due_date !== null && (typeof f.due_date !== 'string' || !isDateOnly(f.due_date))) {
@@ -161,7 +201,8 @@ export async function createTask(ownerId: string, createdBy: string, input: Reco
   return (await getTask(rows[0].id, ownerId))!;
 }
 
-const EDITABLE = ['title', 'note', 'section', 'status', 'room_id', 'source_message_ids', 'sort_order', 'ai_suggests_done', 'due_date'] as const;
+const EDITABLE = ['title', 'note', 'section', 'status', 'room_id', 'source_message_ids', 'sort_order', 'ai_suggests_done', 'due_date', 'shared'] as const;
+const NO_ROOM_NO_SHARE = '部屋の付いていないタスクは共有できません (共有はタスクの部屋の人に見せるものです)';
 
 /** 直す。見つからない (他人のもの) なら null。done にすると時刻と人を入れ AI の印を下ろす。done から戻すと消す */
 export async function updateTask(id: string, ownerId: string, actorId: string, patch: Record<string, unknown>): Promise<TaskRow | null> {
@@ -172,6 +213,10 @@ export async function updateTask(id: string, ownerId: string, actorId: string, p
   if (patch.ai_suggests_done !== undefined && typeof patch.ai_suggests_done !== 'boolean') throw new TaskInputError('ai_suggests_done は true / false です', 400);
   if (patch.number !== undefined) throw new TaskInputError('番号は変えられません', 400);
   await checkScope(ownerId, patch.room_id as string | null | undefined, patch.source_message_ids as string[] | undefined);
+  // ★ 共有はタスクの部屋の人に見せるもの (docs/16 §7.1 の 1)。部屋なしでは付けられず、部屋を外したら共有も外す
+  const roomAfter = patch.room_id !== undefined ? patch.room_id : cur.room_id;
+  if (patch.shared === true && !roomAfter) throw new TaskInputError(NO_ROOM_NO_SHARE, 400);
+  if (!roomAfter && cur.shared && patch.shared === undefined) patch = { ...patch, shared: false };
 
   const sets: string[] = [];
   const params: unknown[] = [];

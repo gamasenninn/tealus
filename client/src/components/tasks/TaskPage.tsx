@@ -11,6 +11,9 @@
  * ★ 部屋 (11-28 採用者の知らせ): 上で部屋を絞っているときに足したら、その部屋に入れる。「直す」で部屋も変えられる (選べるのは自分が入っている部屋)。
  *   「元の会話」は元の投稿のある部屋 (source_room_id) へ飛ぶので、部屋を変えてもつなぎは残す (改善ループ 138。最初は外していた)
  *   絞っている部屋のタスクが表示から消えても (済み・保留へ切り替え)、絞りの選択肢には残す (見えない絞りで足すと見失う)
+ * ★ 共有 (11-30、docs/16 §7.1): 「直す」で「部屋の人に共有する」(部屋なしでは付けられない)。他人が共有したものは
+ *   自分の一覧に混ぜず、下に「共有されたもの」として持ち主の名前つきで出す (見るだけ・印刷しない)。
+ *   絞りの「共有」を選ぶと共有されたものだけを出し、そのときは印刷にも出る (§8-8 の 4「絞りで選べば出せる」)
  */
 import { useLocalToday, notifyTasksChanged } from '../../hooks/useLocalToday';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -28,11 +31,14 @@ const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'later', label: '今日でなくてよい' },
   { key: 'held', label: '保留' },
 ];
+/** 絞りの「共有」: 他人が共有したものだけを出す (本体へは status として送らない) */
+const SHARED = 'shared';
 const STATUS_FILTERS: { key: string | undefined; label: string }[] = [
   { key: undefined, label: '残り' },
   { key: 'done', label: '済み' },
   { key: 'held', label: '保留' },
   { key: 'all', label: 'すべて' },
+  { key: SHARED, label: '共有' },
 ];
 const NO_ROOM = '__none__';
 const FOLD_KEY = 'taskNotesFolded';
@@ -40,7 +46,7 @@ const readFolded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; 
 const writeFolded = (v: boolean) => { try { localStorage.setItem(FOLD_KEY, v ? '1' : '0'); } catch { /* 覚えられなくても画面は動く */ } };
 
 interface Group { key: string; name: string; tasks: Task[] }
-interface Draft { title: string; note: string; section: TaskSection; due: string; room: string }
+interface Draft { title: string; note: string; section: TaskSection; due: string; room: string; shared: boolean }
 interface RoomOption { id: string; name: string }
 
 /** 作った日 (月/日)。番号は会社全体の通し番号なので、いつのものかは横に添える (docs/16 §8-5、11-26 利用者) */
@@ -80,18 +86,29 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const [newTitle, setNewTitle] = useState('');
   const [newSection, setNewSection] = useState<TaskSection>('do');
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft>({ title: '', note: '', section: 'do', due: '', room: '' });
+  const [draft, setDraft] = useState<Draft>({ title: '', note: '', section: 'do', due: '', room: '', shared: false });
+  const [sharedTasks, setSharedTasks] = useState<Task[]>([]);
+  const viewShared = status === SHARED;
   const [myRooms, setMyRooms] = useState<RoomOption[] | null>(null);
   const [folded, setFolded] = useState(readFolded);
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const toggleFolded = () => { const v = !folded; setFolded(v); writeFolded(v); setOpened(new Set()); };
   const toggleOpened = (id: string) => setOpened((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
+  /** 自分の一覧と共有されたものを一緒に引く。共有の口が無い前の本体なら、共有されたものは空にする */
+  const fetchBoth = useCallback(async (s: string | undefined) => {
+    const [own, shared] = await Promise.all([
+      api.listTasks(s && s !== SHARED ? { status: s } : {}),
+      api.listSharedTasks().catch(() => ({ tasks: [] as Task[] })),
+    ]);
+    setTasks(own.tasks || []);
+    setSharedTasks(shared.tasks || []);
+  }, []);
+
   const load = useCallback(async (s: string | undefined) => {
     setLoading(true);
     try {
-      const data = await api.listTasks(s ? { status: s } : {});
-      setTasks(data.tasks || []);
+      await fetchBoth(s);
       setLoadedAt(new Date());
       setError('');
     } catch (err) {
@@ -99,7 +116,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchBoth]);
 
   useEffect(() => { load(status); }, [load, status]);
 
@@ -107,8 +124,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const reload = async () => {
     setReloading(true);
     try {
-      const data = await api.listTasks(status ? { status } : {});
-      setTasks(data.tasks || []);
+      await fetchBoth(status);
       setLoadedAt(new Date());
       setError('');
     } catch (err) {
@@ -119,12 +135,15 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   };
 
   const rooms = useMemo(() => {
-    const list = groupByRoom(tasks).map((g) => ({ key: g.key, name: g.name }));
+    const list = groupByRoom(viewShared ? sharedTasks : tasks).map((g) => ({ key: g.key, name: g.name }));
     return room && !list.some((r) => r.key === room) ? [...list, { key: room, name: roomLabel }] : list;
-  }, [tasks, room, roomLabel]);
+  }, [tasks, sharedTasks, viewShared, room, roomLabel]);
   // 足す先: 部屋を 1 つに絞っているときはその部屋 (「部屋なし」・全部のときは部屋なし)
   const addRoom = room && room !== NO_ROOM ? rooms.find((r) => r.key === room) ?? null : null;
-  const shown = useMemo(() => groupByRoom(room ? tasks.filter((t) => (t.room_id ?? NO_ROOM) === room) : tasks), [tasks, room]);
+  const byRoom = useCallback((list: Task[]) => (room ? list.filter((t) => (t.room_id ?? NO_ROOM) === room) : list), [room]);
+  const shown = useMemo(() => (viewShared ? [] : groupByRoom(byRoom(tasks))), [tasks, byRoom, viewShared]);
+  // 共有されたもの: 自分の一覧の下 (見るだけ・印刷しない)。絞りの「共有」ではこれだけを出し、印刷にも出す
+  const sharedShown = useMemo(() => groupByRoom(byRoom(sharedTasks)), [sharedTasks, byRoom]);
 
   const setDone = async (t: Task, done: boolean) => {
     const next = done ? 'done' : 'open';
@@ -152,7 +171,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   };
 
   const startEdit = (t: Task) => {
-    setDraft({ title: t.title, note: t.note ?? '', section: t.section, due: t.due_date ?? '', room: t.room_id ?? '' });
+    setDraft({ title: t.title, note: t.note ?? '', section: t.section, due: t.due_date ?? '', room: t.room_id ?? '', shared: !!t.shared });
     setEditing(t.id);
     // 部屋の選択肢は、はじめて「直す」を開いたときに 1 回だけ引く
     if (myRooms === null) {
@@ -173,6 +192,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     if (!title) return;
     const fields: Parameters<typeof api.updateTask>[1] = { title, note: draft.note.trim() || null, section: draft.section, due_date: draft.due || null };
     if (draft.room !== (t.room_id ?? '')) fields.room_id = draft.room || null;
+    // 共有は部屋があるときだけ (部屋を外すと本体が共有も外す)
+    const sharedNext = !!draft.room && draft.shared;
+    if (sharedNext !== !!t.shared) fields.shared = sharedNext;
     try {
       const res = await api.updateTask(t.id, fields);
       setTasks((ts) => ts.map((x) => (x.id === t.id ? { ...x, ...fields, ...(res?.task ?? {}) } as Task : x)));
@@ -188,6 +210,43 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const remaining = tasks.filter((t) => t.status !== 'done' && t.section !== 'held').length;
   const today = useLocalToday();   // ★ 改善ループ 141: 開きっぱなしで 0 時を越しても印が前の日のままにならない
   const overdue = countOverdue(tasks, today);
+
+  /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */
+  const openSource = (t: Task) => {
+    if (!t.source_room_id) return;
+    const msgId = t.source_message_ids[0];
+    if (embedded && onOpenSource) onOpenSource({ id: t.source_room_id, name: t.source_room_name ?? '', msgId });
+    else navigate(`/rooms/${t.source_room_id}?msg=${msgId}`);
+  };
+  const renderShared = (groups: Group[]) => groups.map((g) => (
+    <section key={`shared-${g.key}`} className="task-group shared" role="region" aria-label={`共有: ${g.name}`}>
+      <h2 className="task-group-title"><span>{`# ${g.name}`}</span><span className="task-group-count">{g.tasks.length} 件</span></h2>
+      {g.tasks.map((t) => (
+        <div key={t.id} className={`task-item shared-item ${t.status === 'done' ? 'done' : ''}`}>
+          <span className={`task-shared-state ${t.status === 'done' ? 'done' : ''}`}>{t.status === 'done' ? '済み' : 'まだ'}</span>
+          <div className="task-body">
+            <div className="task-title">
+              <span className="task-no">{t.number}</span>
+              <span className="task-title-text">{t.title}</span>
+              <span className="task-owner">{t.owner_name ?? ''}</span>
+              {t.due_date && <span className="task-due">{dueLabel(t.due_date)}</span>}
+              {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
+              {t.status === 'done' && t.done_at && <span className="task-done-on">{madeOn(t.done_at)} 済</span>}
+            </div>
+            {(t.note || t.source_room_id) && (
+              <div className="task-note">
+                {t.note}
+                {t.source_room_id && t.source_message_ids.length > 0 && (
+                  <button className="task-source no-print" onClick={() => openSource(t)}>元の会話 ›</button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </section>
+  ));
+
   return (
     <div className={embedded ? 'task-page embedded' : 'task-page'}>
       <header className="task-header no-print">
@@ -203,7 +262,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       </header>
 
       <h1 className="task-print-title print-only">
-        タスク <span>{(loadedAt ?? new Date()).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })} 時点</span>
+        {viewShared ? '共有されたタスク' : 'タスク'} <span>{(loadedAt ?? new Date()).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })} 時点</span>
       </h1>
 
       <div className="task-filters no-print">
@@ -223,6 +282,8 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
       {loading ? (
         <div className="task-empty">読み込み中...</div>
+      ) : viewShared ? (
+        sharedShown.length === 0 ? <div className="task-empty">共有されたタスクはありません</div> : renderShared(sharedShown)
       ) : shown.length === 0 ? (
         <div className="task-empty">{status === undefined ? '残っているタスクはありません' : 'タスクはありません'}</div>
       ) : (
@@ -261,6 +322,11 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                             {roomOptions(t).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                           </select>
                         </label>
+                        <label className="task-edit-share">
+                          <input type="checkbox" checked={!!draft.room && draft.shared} disabled={!draft.room}
+                            onChange={(e) => setDraft({ ...draft, shared: e.target.checked })} />
+                          部屋の人に共有する{!draft.room && ' (部屋を選ぶと共有できます)'}
+                        </label>
                       </div>
 
                       <div className="task-edit-row">
@@ -293,6 +359,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                         {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
                         {dueState(t, today) === 'today' && <span className="task-due-flag today">今日まで</span>}
                         {t.section === 'held' && t.held_at && t.status !== 'done' && <span className="task-held">保留 {madeOn(t.held_at)}〜</span>}
+                        {t.shared && <span className="task-shared-badge" title="部屋の人に共有しています">共有</span>}
                       </div>
                       {noteShown && (
                         <div className="task-note">
@@ -322,7 +389,14 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
         ))
       )}
 
-      <div className="task-add no-print">
+      {!loading && !viewShared && sharedShown.length > 0 && (
+        <div className="task-shared-block no-print">
+          <h2 className="task-shared-heading">共有されたもの</h2>
+          {renderShared(sharedShown)}
+        </div>
+      )}
+
+      {!viewShared && <div className="task-add no-print">
         {adding ? (
           <div className="task-add-form">
             {addRoom && <p className="task-add-room">{`# ${addRoom.name} に足します`}</p>}
@@ -337,7 +411,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
           <button className="task-add-open" onClick={() => setAdding(true)}><Plus size={18} /> 足す</button>
         )}
         <p className="task-hint">AI が会話からまとめて足します。手でも足せます。</p>
-      </div>
+      </div>}
     </div>
   );
 }

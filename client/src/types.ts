@@ -321,6 +321,10 @@ export interface Task {
   due_date: string | null;
   /** 保留にした時刻 (051)。区分が held のときだけ入る (前の本体は返さない) */
   held_at?: string | null;
+  /** 部屋の人に共有する (052、docs/16 §7.1)。前の本体は返さない */
+  shared?: boolean;
+  /** 共有されたもの (/tasks/shared) だけ: 持ち主の表示名 */
+  owner_name?: string | null;
   created_at: string;
   updated_at: string;
 }

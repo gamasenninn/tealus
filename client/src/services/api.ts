@@ -859,11 +859,16 @@ class ApiClient {
     return this.request<{ tasks: Task[] }>('GET', `/tasks${q ? `?${q}` : ''}`);
   }
 
+  // 共有されたもの (docs/16 §7.1): 自分が入っている部屋の、他人が共有したタスク (見るだけ)
+  listSharedTasks() {
+    return this.request<{ tasks: Task[] }>('GET', '/tasks/shared');
+  }
+
   addTask(fields: { title: string; note?: string; section?: TaskSection; room_id?: string | null; due_date?: string | null }) {
     return this.request<{ task: Task }>('POST', '/tasks', fields);
   }
 
-  updateTask(id: string, fields: Partial<Pick<Task, 'title' | 'note' | 'section' | 'status' | 'room_id' | 'source_message_ids' | 'sort_order' | 'ai_suggests_done' | 'due_date'>>) {
+  updateTask(id: string, fields: Partial<Pick<Task, 'title' | 'note' | 'section' | 'status' | 'room_id' | 'source_message_ids' | 'sort_order' | 'ai_suggests_done' | 'due_date' | 'shared'>>) {
     return this.request<{ task: Task }>('PATCH', `/tasks/${id}`, fields);
   }
 
