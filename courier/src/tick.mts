@@ -56,7 +56,22 @@ export const FAILED_RETRY_MS = 30_000;
 /** 保留だった班 (印が消えたのを見た回に数えを空にするため) */
 const wasHeld = new Set<string>();
 
-export function resetTickMemory(): void { stateSince.clear(); dryCursor.clear(); lastLook.clear(); uncertainSent.clear(); failedAt.clear(); }
+export function resetTickMemory(): void { stateSince.clear(); dryCursor.clear(); lastLook.clear(); uncertainSent.clear(); failedAt.clear(); wasHeld.clear(); }
+
+/**
+ * 班のカーソルの置き場。★ 空回しは手元 (dryCursor) だけ、本番はファイル。
+ * ★ リファクタリングループ 15 (11-30): 以前は「空回しならメモリ、でなければファイル」を 5 か所でそれぞれ決めていて、
+ *   改善ループ 85・88・105 はどれもこの取り違えだった。遅れて届いたと分かった便 (SSH 越し) はここを通らずファイルに書いていた
+ */
+function cursorFor(d: TickDeps, project: string): { get(): string | null; set(id: string): void } {
+  return {
+    // ★ 空回しはカーソルのファイルを作らないので、手元で覚えたカーソルを先に見る。
+    //   以前はファイルだけを見ていて、空回しでは毎回「初回」と見なして末尾へ飛び直し、新着を 1 つも記録しなかった
+    //   (2026-11-19 18:36〜18:59 の本番で 4 便を記録しなかった)
+    get: () => (d.dryRun ? dryCursor.get(project) : undefined) ?? loadCursor(d.stateDir, project),
+    set: (id) => { if (d.dryRun) dryCursor.set(project, id); else saveCursor(d.stateDir, project, id); },
+  };
+}
 
 function report(project: string, state: BridgeState, pending: number, now: number): BridgeReport {
   const prev = stateSince.get(project);
@@ -76,10 +91,8 @@ export async function tickBridge(b: Bridge, deps: TickDeps): Promise<BridgeRepor
   // ★ 人が印を消した。数えはメモリにあるので、ここで空にしないと 1 時間の窓が明けるまで再保留する (2026-11-23 印を消して 4 秒後にまた保留)
   if (wasHeld.delete(b.project)) d.limiter.reset(b.project);
 
-  // ★ 空回しはカーソルのファイルを作らないので、手元で覚えたカーソルを先に見る。
-  //   以前はファイルだけを見ていて、空回しでは毎回「初回」と見なして末尾へ飛び直し、新着を 1 つも記録しなかった
-  //   (2026-11-19 18:36〜18:59 の本番で 4 便を記録しなかった)
-  const stored = (d.dryRun ? dryCursor.get(b.project) : undefined) ?? loadCursor(d.stateDir, b.project);
+  const cur = cursorFor(d, b.project);
+  const stored = cur.get();
 
   const q = readQueue(path.join(b.queueDir ?? d.queueDir, `${b.project}.jsonl`));
   if (!q.ok) {
@@ -90,21 +103,16 @@ export async function tickBridge(b: Bridge, deps: TickDeps): Promise<BridgeRepor
     // ★ 写しが空 (取れたが便が一度も無い) も「先頭から」。写しは置き換えで書くので、書きかけで空に見える瞬間は無い
     //   (手元の queue は書き直しの途中で空に見えうるので、こちらは今までどおり読めないとみなす)
     const begin = b.queueDir ? q.reason === 'empty' : q.reason === 'ENOENT';
-    if (stored === null && begin) {
-      if (d.dryRun) dryCursor.set(b.project, QUEUE_BEGIN);
-      else saveCursor(d.stateDir, b.project, QUEUE_BEGIN);
-    }
+    if (stored === null && begin) cur.set(QUEUE_BEGIN);
     return report(b.project, 'unreadable', 0, now);   // ★ 読めない瞬間は新着ともカーソルの消失ともみなさない
   }
   if (stored === null) {
     // ★ 初回は末尾から (過去分は流さない)
     const last = q.ids.length ? q.ids[q.ids.length - 1] : null;
-    if (last && !d.dryRun) saveCursor(d.stateDir, b.project, last);
-    if (last && d.dryRun) dryCursor.set(b.project, last);
+    if (last) cur.set(last);
     return report(b.project, 'idle', 0, now);
   }
-  const cursor = d.dryRun ? (dryCursor.get(b.project) ?? stored) : stored;
-  const fresh = newSince(q.ids, cursor);
+  const fresh = newSince(q.ids, stored);
   if (fresh.ids.length === 0) {
     // ★ 空回しの班は見に行かない (まだ移していない班の届け先は居ないのが普通で、「居ない」と鳴ってしまう。2026-11-20 PaneDeck 班)
     if (d.dryRun) return report(b.project, 'idle', 0, now);
@@ -126,7 +134,7 @@ export async function tickBridge(b: Bridge, deps: TickDeps): Promise<BridgeRepor
     const seqNow = (await b.courier.progress?.()) ?? null;
     if (seqNow !== null && seqNow !== pendingUncertain.seq) {
       uncertainSent.delete(b.project);
-      saveCursor(d.stateDir, b.project, pendingUncertain.last);
+      cur.set(pendingUncertain.last);
       d.record({ kind: 'delivered', project: b.project, count: pendingUncertain.count, last: pendingUncertain.last, confirmed_late: true });
       return report(b.project, 'delivered', 0, now);
     }
@@ -147,7 +155,7 @@ export async function tickBridge(b: Bridge, deps: TickDeps): Promise<BridgeRepor
   //   41 便目で hold-<班>.json を書き、業務メモに「保留」が出て、以後の記録も止まっていた
   if (d.dryRun) {
     d.record({ kind: 'dry-run', project: b.project, count: fresh.ids.length, ids: fresh.ids, last: fresh.last, lost: fresh.lost, courier_status: st });
-    dryCursor.set(b.project, fresh.last!);
+    cur.set(fresh.last!);
     return report(b.project, 'delivered', 0, now);
   }
 
@@ -175,7 +183,7 @@ export async function tickBridge(b: Bridge, deps: TickDeps): Promise<BridgeRepor
     return report(b.project, r.error === 'blocked' ? 'blocked' : 'failed', fresh.ids.length, now);
   }
   failedAt.delete(b.project);
-  saveCursor(d.stateDir, b.project, fresh.last!);   // ★ 受け付けられてから進める
+  cur.set(fresh.last!);   // ★ 受け付けられてから進める
   d.record({ kind: 'delivered', project: b.project, count: fresh.ids.length, last: fresh.last, lost: fresh.lost, ref: r.ref });
   return report(b.project, 'delivered', 0, now);
 }

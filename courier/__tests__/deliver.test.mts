@@ -305,6 +305,22 @@ describe('配る輪 (tickBridge)', () => {
     expect(events.filter((e) => e.kind === 'dry-run')).toHaveLength(1);
   });
 
+  // ★ リファクタリングループ 15 (11-30): 保留だった印 (wasHeld) は resetTickMemory で消えず、前のテストの保留が次のテストの数えを空にした
+  it('★ resetTickMemory は保留だった印も消す (次の回に数えを空にしない)', async () => {
+    const lim = new RateLimiter(1, 3600_000, () => t);
+    saveCursor(stateDir, 'pd', id(1));
+    writeQueue(1, 2);
+    const c = fake('idle');
+    await tickBridge({ project: 'pd', courier: c }, deps({ limiter: lim }));
+    writeQueue(1, 2, 3);
+    expect((await tickBridge({ project: 'pd', courier: c }, deps({ limiter: lim }))).state).toBe('held');
+    fs.rmSync(path.join(stateDir, 'hold-pd.json'));
+    resetTickMemory();
+    const reset = jest.spyOn(lim, 'reset');
+    await tickBridge({ project: 'pd', courier: c }, deps({ limiter: lim }));
+    expect(reset).not.toHaveBeenCalled();
+  });
+
   it('★ 空回しでカーソルのファイルが無いとき、2 回目以降を「初回」と見なさない (2026-11-19 の本番で 4 便を記録しなかった)', async () => {
     writeQueue(1);
     const c = fake('missing');
