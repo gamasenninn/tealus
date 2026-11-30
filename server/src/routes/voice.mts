@@ -1,5 +1,6 @@
 import { getIo } from '../io-registry.mts';
 import { logger } from '../utils/logger.mts';
+import { errorText } from '../utils/logFormat.mts';
 import * as E from '../constants/errors.mts';
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -159,7 +160,8 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
       logger.error('Background transcription error:', err);
     });
   } catch (err) {
-    if (!committed) await client.query('ROLLBACK');
+    // ★ リファクタリングループ 29: ROLLBACK 自体の失敗で元のエラーを隠さない (db/transaction と同じ扱い)
+    if (!committed) await client.query('ROLLBACK').catch((e: unknown) => logger.error(`[voice] ROLLBACK に失敗: ${errorText(e)}`));
     logger.error('Voice upload error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
   } finally {

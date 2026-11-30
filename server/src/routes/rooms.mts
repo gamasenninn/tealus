@@ -4,6 +4,7 @@ import express from 'express';
 import path from 'node:path';
 import multer from 'multer';
 import { pool } from '../db/pool.mts';
+import { withTransaction } from '../db/transaction.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { requireMember, requireMemberOrSystemAdmin, requireRoomAdmin, requireGroup, requireSoloMember } from '../middleware/roomAccess.mts';
 import { canCreateRoom, isGuest, canSearchUsers } from '../utils/permissions.mts';
@@ -71,6 +72,9 @@ function fetchRoomMembers(roomId: string) {
     [roomId]
   );
 }
+
+/** fetchRoomMembers の行 (型を付けていない pool.query の結果) */
+type RoomMemberRows = Array<{ user_id: string; status_message?: string | null } & Record<string, unknown>>;
 
 router.use(authenticate);
 
@@ -215,58 +219,60 @@ router.post('/', async (req, res) => {
   const sameName = await pool.query<{ n: number }>(
     "SELECT count(*)::int n FROM rooms WHERE type = 'group' AND lower(btrim(name)) = lower(btrim($1))", [name]);
 
-  const client = await pool.connect();
+  // ★ リファクタリングループ 29 (12-01): 取引は withTransaction (ROLLBACK の失敗で元のエラーを隠さない)。
+  //   保存のあとの処理 (メンバーの取り直し・知らせ) は取引の外。以前は同じ try にあり、そこで失敗すると COMMIT 済みなのに
+  //   ROLLBACK (効かない) して 500 を返した = 部屋はできているのに失敗と出て、作り直すと同じ部屋が 2 つできた
+  let room: RoomRow;
   try {
-    await client.query('BEGIN');
+    room = await withTransaction(async (client) => {
+      // Create room
+      const roomResult = await client.query<RoomRow>(
+        // ★ 新しいグループは「送った本人なら編集できる」(sender) で作る (2026-10-24 小野さん判断、docs/02)。
+        //   DB の列の既定は none のまま (1 対 1 と、それより前の部屋は変えない)
+        `INSERT INTO rooms (type, name, created_by, message_edit_policy)
+         VALUES ('group', $1, $2, 'sender')
+         RETURNING *`,
+        [name, userId]
+      );
+      const room = roomResult.rows[0];
 
-    // Create room
-    const roomResult = await client.query<RoomRow>(
-      // ★ 新しいグループは「送った本人なら編集できる」(sender) で作る (2026-10-24 小野さん判断、docs/02)。
-      //   DB の列の既定は none のまま (1 対 1 と、それより前の部屋は変えない)
-      `INSERT INTO rooms (type, name, created_by, message_edit_policy)
-       VALUES ('group', $1, $2, 'sender')
-       RETURNING *`,
-      [name, userId]
-    );
-    const room = roomResult.rows[0];
-
-    // Add creator as admin
-    await client.query(
-      `INSERT INTO room_members (room_id, user_id, role)
-       VALUES ($1, $2, 'admin')`,
-      [room.id, userId]
-    );
-
-    // Add other members (★ 上で確かめて重複と自分を除いた分)
-    for (const memberId of otherIds) {
+      // Add creator as admin
       await client.query(
         `INSERT INTO room_members (room_id, user_id, role)
-         VALUES ($1, $2, 'member')`,
-        [room.id, memberId]
+         VALUES ($1, $2, 'admin')`,
+        [room.id, userId]
       );
-    }
 
-    // デフォルト TODO タグ作成
-    await client.query(
-      `INSERT INTO tags (room_id, name, is_todo, created_by) VALUES ($1, 'TODO', true, $2)`,
-      [room.id, userId]
-    );
+      // Add other members (★ 上で確かめて重複と自分を除いた分)
+      for (const memberId of otherIds) {
+        await client.query(
+          `INSERT INTO room_members (room_id, user_id, role)
+           VALUES ($1, $2, 'member')`,
+          [room.id, memberId]
+        );
+      }
 
-    await client.query('COMMIT');
-
-    // Fetch members
-    const membersResult = await fetchRoomMembers(room.id);
-
-    // ★ #486 入った全員の接続を部屋に入れ、本人に知らせる (読み込み直すまで出なかった)
-    announceRoomJoined(room.id, membersResult.rows.map((m: { user_id: string }) => m.user_id));
-    res.status(201).json({ room, members: membersFor(req.user!, membersResult.rows), same_name_rooms: sameName.rows[0].n });
+      // デフォルト TODO タグ作成
+      await client.query(
+        `INSERT INTO tags (room_id, name, is_todo, created_by) VALUES ($1, 'TODO', true, $2)`,
+        [room.id, userId]
+      );
+      return room;
+    });
   } catch (err) {
-    await client.query('ROLLBACK');
     logger.error('Create room error:', err);
-    res.status(500).json({ error: E.SERVER_ERROR });
-  } finally {
-    client.release();
+    return res.status(500).json({ error: E.SERVER_ERROR });
   }
+
+  let members: RoomMemberRows = [];
+  try {
+    members = (await fetchRoomMembers(room.id)).rows;
+    // ★ #486 入った全員の接続を部屋に入れ、本人に知らせる (読み込み直すまで出なかった)
+    announceRoomJoined(room.id, members.map((m: { user_id: string }) => m.user_id));
+  } catch (err) {
+    logger.error(`Create room: 部屋は作れたが、メンバーの取り直し・知らせに失敗 room=${room.id}`, err);
+  }
+  res.status(201).json({ room, members: membersFor(req.user!, members), same_name_rooms: sameName.rows[0].n });
 });
 
 /**
@@ -316,11 +322,8 @@ router.post('/direct', async (req, res) => {
       return res.status(200).json({ room, members: membersFor(req.user!, membersResult.rows) });
     }
 
-    // Create new direct room
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    // Create new direct room (★ リファクタリングループ 29: 取引は withTransaction、保存のあとの処理は取引の外。グループの作成と同じ)
+    const room = await withTransaction(async (client) => {
       const roomResult = await client.query<RoomRow>(
         // ★ 1 対 1 も「送った本人なら編集できる」(sender) で作る (2026-10-24 小野さん判断、docs/02)
         `INSERT INTO rooms (type, created_by, message_edit_policy)
@@ -340,20 +343,18 @@ router.post('/direct', async (req, res) => {
         `INSERT INTO tags (room_id, name, is_todo, created_by) VALUES ($1, 'TODO', true, $2)`,
         [room.id, userId]
       );
+      return room;
+    });
 
-      await client.query('COMMIT');
-
-      const membersResult = await fetchRoomMembers(room.id);
-
+    let members: RoomMemberRows = [];
+    try {
+      members = (await fetchRoomMembers(room.id)).rows;
       // ★ #486 1 対 1 の相手にも、読み込み直さずに出るようにする
-      announceRoomJoined(room.id, membersResult.rows.map((m: { user_id: string }) => m.user_id));
-      res.status(201).json({ room, members: membersFor(req.user!, membersResult.rows) });
+      announceRoomJoined(room.id, members.map((m: { user_id: string }) => m.user_id));
     } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
+      logger.error(`Create direct room: 部屋は作れたが、メンバーの取り直し・知らせに失敗 room=${room.id}`, err);
     }
+    res.status(201).json({ room, members: membersFor(req.user!, members) });
   } catch (err) {
     logger.error('Create direct room error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });

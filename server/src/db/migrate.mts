@@ -129,7 +129,8 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
         await client.query(`INSERT INTO ${LEDGER} (filename) VALUES ($1)`, [file]);
         await client.query('COMMIT');
       } catch (err) {
-        await client.query('ROLLBACK');
+        // ★ リファクタリングループ 29: ROLLBACK 自体の失敗で、落ちた migration の理由を隠さない
+        await client.query('ROLLBACK').catch((e: unknown) => log(`  ROLLBACK に失敗 (元のエラーを出します): ${e instanceof Error ? e.message : String(e)}`));
         throw err;
       }
       log(`  Done: ${file}`);
