@@ -49,12 +49,16 @@ export class TaskInputError extends Error {
   constructor(message: string, status: 400 | 403) { super(message); this.status = status; }
 }
 
+// ★ 改善ループ 147: 1 対 1 の部屋は名前が無い (rooms.name が null) ので、相手の表示名を名前にする
+//   (入っているのに画面が「(入っていない部屋)」と出していた)
+const partnerName = (alias: string) => `(SELECT u.display_name FROM room_members pm JOIN users u ON u.id = pm.user_id
+    WHERE ${alias}.type = 'direct' AND pm.room_id = ${alias}.id AND pm.user_id <> t.owner_id LIMIT 1)`;
 // ★ 改善ループ 146: 部屋の名前・元の会話の部屋は、持ち主がいまその部屋にいるときだけ出す。
 //   入っているかを確かめていたのは書くときだけで、抜けた・外されたあとも部屋の今の名前が見え続けた
 const SELECT = `SELECT t.*,
-  CASE WHEN rm.user_id IS NOT NULL THEN r.name END AS room_name,
+  CASE WHEN rm.user_id IS NOT NULL THEN COALESCE(r.name, ${partnerName('r')}) END AS room_name,
   CASE WHEN srm.user_id IS NOT NULL THEN sm.room_id END AS source_room_id,
-  CASE WHEN srm.user_id IS NOT NULL THEN sr.name END AS source_room_name
+  CASE WHEN srm.user_id IS NOT NULL THEN COALESCE(sr.name, ${partnerName('sr')}) END AS source_room_name
   FROM tasks t LEFT JOIN rooms r ON r.id = t.room_id
   LEFT JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = t.owner_id
   LEFT JOIN messages sm ON sm.id = t.source_message_ids[1] LEFT JOIN rooms sr ON sr.id = sm.room_id

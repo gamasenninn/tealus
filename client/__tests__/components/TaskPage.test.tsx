@@ -87,6 +87,13 @@ describe('TaskPage', () => {
     expect(navigate).toHaveBeenCalledWith('/rooms/r1?msg=m1');
   });
 
+  it('★ 改善ループ 147: 元の部屋に持ち主がいない (source_room_id が null で返る) なら「元の会話」を出さない (タスクの部屋へ落として別の部屋を開いていた)', async () => {
+    api.listTasks.mockResolvedValue({ tasks: [{ ...TASKS[0], source_room_id: null, source_room_name: null }] });
+    renderPage();
+    await screen.findByText('ビルドしてよいか');
+    expect(screen.queryByRole('button', { name: /元の会話/ })).toBeNull();
+  });
+
   it('絞り: 「済み」で status=done を読み直す。部屋で絞ると見出しはその部屋だけ', async () => {
     renderPage();
     await screen.findByText('ビルドしてよいか');

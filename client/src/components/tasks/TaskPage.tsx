@@ -270,7 +270,11 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                     </form>
                     ) : (
                     (() => {
-                    const srcRoom = t.source_message_ids.length > 0 ? (t.source_room_id ?? t.room_id) : null;
+                    // ★ 改善ループ 147: source_room_id が null で返るのは「元の部屋に持ち主がいない」(146)。そのときはボタンを出さない
+                    //   (タスクの部屋へ落とすと、別の部屋を開いて投稿が見つからない)。欄が無い古い本体のときだけタスクの部屋へ
+                    const srcRoom = t.source_message_ids.length > 0
+                      ? ('source_room_id' in t ? (t.source_room_id ?? null) : t.room_id)
+                      : null;
                     const hasNote = !!(t.note || srcRoom);
                     const noteShown = hasNote && (!folded || opened.has(t.id));
                     return (

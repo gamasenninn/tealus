@@ -419,4 +419,19 @@ describe('タスク一覧 (docs/16)', () => {
       expect(task.source_room_id).toBeNull();
     });
   });
+  describe('改善ループ 147', () => {
+    it('★ 1 対 1 の部屋を括りにしたタスクは相手の名前で出る (名前が無く「入っていない部屋」と出ていた)', async () => {
+      const dm = (await as(me).post('/api/rooms/direct', { user_id: other.user.id })).body.room?.id
+        ?? (await getTestPool().query(`INSERT INTO rooms (type, created_by) VALUES ('direct', $1) RETURNING id`, [me.user.id])).rows[0].id;
+      await getTestPool().query('INSERT INTO room_members (room_id, user_id) VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING', [dm, me.user.id, other.user.id]);
+      const t = (await as(me).post('/api/tasks', { title: '1対1の話', room_id: dm })).body.task;
+      expect(t.room_name).toBe('別の人');
+    });
+
+    it('★ AI の口の頼んだ人が居ない ID なら 403 (足すときに 500 だった)', async () => {
+      const ghost = '00000000-0000-4000-8000-000000000001';
+      expect((await asBot(ghost).post('/api/bot/tasks', { title: 'x' })).status).toBe(403);
+      expect((await asBot(ghost).get('/api/bot/tasks')).status).toBe(403);
+    });
+  });
 });

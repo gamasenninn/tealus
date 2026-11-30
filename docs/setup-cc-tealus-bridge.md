@@ -279,9 +279,9 @@ stdio (`@tealus list_rooms`) と同じ結果が返れば transport 透明性が�
 | `send_form` | 選択式フォームを送信 |
 | `get_messages` | ルームのメッセージ履歴取得。voice transcription は default で `formatted_text` のみ inline (`include_raw=true` / `include_transcription=false` で verbosity 制御、v0.7.0〜) |
 | `get_message_media` | メッセージのメディア取得 (画像は AI 直接視認可、音声は文字起こし優先) |
-| `get_message_edit_history` | メッセージの編集履歴を取得 |
+| `get_message_edit_history` | メッセージの編集履歴を取得。`text_content` = 本文そのもの (部分置換の元はこちら)、`current_content` = 今の全文 (音声・動画は最新の文字起こし) |
 | `edit_message` | 既存メッセージの本文を直す (v0.15.0〜、[#394](https://github.com/gamasenninn/tealus/issues/394)) |
-| `transcribe_media` | 音声 / 動画の文字起こし (`force_retranscribe` で cache を無視) |
+| `transcribe_media` | 音声メッセージと動画の文字起こし (添付の音声ファイルは不可。`force_retranscribe` で cache を無視) |
 | `read_document` | 添付ドキュメントの読み取り |
 | `search_messages` | キーワード / タグ / 期間 / 発言者でメッセージ全文検索 |
 | `list_tags` | ルームのタグ一覧 |

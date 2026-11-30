@@ -54,7 +54,8 @@ export function useVoiceContinuousPlay(messages: Message[], roomId?: string): vo
           const el = document.querySelector(`[data-msg-id="${nextMsg.id}"]`);
           if (el) scrollIntoContainer(el, { block: 'center', behavior: 'smooth' });   // ★ メッセージ欄の中だけ動かす
         }, 100);
-      } else {
+      } else if (!isAudioHeld()) {
+        // ★ 改善ループ 147: 通話・会話モードが掴んでいる間は、連続再生の最後でも離さない (146 は合図を出す側だけを守っていた)
         releaseWakeLock();
       }
     };

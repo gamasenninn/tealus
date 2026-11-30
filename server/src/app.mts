@@ -308,7 +308,8 @@ app.get('*', (req, res, next) => {
   // ★ 改善ループ 146: 拡張子つきの道 (sw.js・assets の .js/.css・画像など) で無いものは 404。
   //   index.html で答えるとブラウザが HTML を sw として断る (ビルドの最中に開いた 2 回、11-23・11-27)
   if (/\.(?:js|mjs|css|map|json|webmanifest|png|jpe?g|gif|svg|ico|webp|woff2?|txt|wasm)$/i.test(req.path)) {
-    return res.status(404).type('text').send('Not Found');
+    // no-store: 途中の CDN に 404 を覚えさせない (ビルドが終われば次の読み込みで届くように)
+    return res.status(404).set('Cache-Control', NO_STORE).type('text').send('Not Found');
   }
   // Dev mode では client 未ビルドなので分かりやすいメッセージを返す（通常は Vite dev server 経由でアクセス）
   if (!fs.existsSync(clientIndexPath)) {

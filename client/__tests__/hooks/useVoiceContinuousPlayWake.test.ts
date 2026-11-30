@@ -79,4 +79,16 @@ describe('useVoiceContinuousPlay の点灯 (改善ループ 144)', () => {
       expect(req.mock.calls.length).toBe(before + 1);
     } finally { releaseAudio('call'); }
   });
+
+  it('★ 改善ループ 147: 連続再生の最後でも、通話などが掴んでいれば離さない', async () => {
+    holdAudio('call');
+    try {
+      renderHook(() => useVoiceContinuousPlay([{ id: 'a', type: 'voice' }] as unknown as Message[], 'A'));
+      window.dispatchEvent(new CustomEvent('voice:started'));
+      await flush();
+      window.dispatchEvent(new CustomEvent('voice:ended', { detail: { messageId: 'a' } }));
+      await flush();
+      expect(releases).toBe(0);
+    } finally { releaseAudio('call'); }
+  });
 });
