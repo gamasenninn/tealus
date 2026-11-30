@@ -8,6 +8,7 @@ import { useRoomStore } from '../../stores/roomStore';
 import { useConfirm } from '../../stores/confirmStore';
 import type { Message, Room } from '../../types';
 import './ForwardModal.css';
+import { roomDisplayName, filterRoomsByName } from '../../utils/roomName';
 
 interface ForwardModalProps {
   message: Message;
@@ -35,7 +36,7 @@ function ForwardModal({ message, onClose }: ForwardModalProps) {
 
   // トーストを表示するヘルパー（body 直下に3秒表示）
   const showToast = (targetRoom: Room) => {
-    const name = targetRoom.name || targetRoom.partner_display_name || 'DM';
+    const name = roomDisplayName(targetRoom);
     const toast = buildForwardToast(name, () => {
       navigate(`/rooms/${targetRoom.id}`);
       toast.remove();
@@ -48,17 +49,12 @@ function ForwardModal({ message, onClose }: ForwardModalProps) {
     }, 3000);
   };
 
-  const filteredRooms = rooms
-    .filter(r => r.id !== message.room_id) // 現在のルームを除外
-    .filter(r => {
-      if (!search.trim()) return true;
-      const name = (r.name || r.partner_display_name || '').toLowerCase();
-      return name.includes(search.toLowerCase());
-    });
+  // 現在のルームを除外し、名前で絞る (名前の出し方と絞り方は utils/roomName)
+  const filteredRooms = filterRoomsByName(rooms.filter(r => r.id !== message.room_id), search);
 
   const handleSelect = async (targetRoom: Room) => {
     if (sending) return;
-    const targetName = targetRoom.name || targetRoom.partner_display_name || 'DM';
+    const targetName = roomDisplayName(targetRoom);
     const ok = await confirm({
       body: `「${targetName}」にメッセージを転送しますか？`,
       okLabel: '転送',
@@ -111,7 +107,7 @@ function ForwardModal({ message, onClose }: ForwardModalProps) {
             <div className="forward-empty">転送先のルームがありません</div>
           ) : (
             filteredRooms.map(r => {
-              const name = r.name || r.partner_display_name || 'DM';
+              const name = roomDisplayName(r);
               return (
                 <button
                   key={r.id}

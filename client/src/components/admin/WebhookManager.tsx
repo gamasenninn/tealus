@@ -4,6 +4,7 @@ import { useConfirm } from '../../stores/confirmStore';
 import ContextMenu, { type ContextMenuItem, type ContextMenuState } from '../chat/ContextMenu';
 import { Pencil, Bell, Ban, CheckCircle, Trash2 } from 'lucide-react';
 import type { Room, Webhook } from '../../types';
+import { roomDisplayName } from '../../utils/roomName';
 
 const EVENT_OPTIONS = [
   { value: 'message.created', label: 'メッセージ作成' },
@@ -164,7 +165,7 @@ function WebhookManager() {
                 <select value={formRoomId} onChange={e => setFormRoomId(e.target.value)}>
                   <option value="">全ルーム</option>
                   {rooms.map(r => (
-                    <option key={r.id} value={r.id}>{r.name || r.partner_display_name || 'DM'}</option>
+                    <option key={r.id} value={r.id}>{roomDisplayName(r)}</option>
                   ))}
                 </select>
               </div>

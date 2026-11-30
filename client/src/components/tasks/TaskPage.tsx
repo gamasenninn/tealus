@@ -23,6 +23,7 @@ import { api } from '../../services/api';
 import type { Task, TaskSection } from '../../types';
 import { dueState, dueLabel, countOverdue } from '../../utils/taskDue';
 import './TaskPage.css';
+import { roomDisplayName } from '../../utils/roomName';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'decide', label: '決める' },
@@ -176,7 +177,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     // 部屋の選択肢は、はじめて「直す」を開いたときに 1 回だけ引く
     if (myRooms === null) {
       api.getRooms()
-        .then((d) => setMyRooms((d.rooms || []).map((r) => ({ id: r.id, name: r.name || r.partner_display_name || '1 対 1' }))))
+        .then((d) => setMyRooms((d.rooms || []).map((r) => ({ id: r.id, name: roomDisplayName(r, '1 対 1') }))))
         .catch((err) => { setMyRooms([]); setError(err instanceof Error ? err.message : String(err)); });
     }
   };

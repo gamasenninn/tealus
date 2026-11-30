@@ -11,6 +11,7 @@ import { diagnoseShare, type ShareRecord } from './shareDiagnosis';
 import { sharedFileName, SHARE_NAME_HEADER } from './shareFileName';
 import { getLaunchState, takeLaunchFiles, onLaunchFiles } from '../../services/launchFiles';
 import './SharePage.css';
+import { roomDisplayName, filterRoomsByName } from '../../utils/roomName';
 
 /**
  * ★ #445 (2026-09-18): 制御中の SW に版を尋ねる。
@@ -136,16 +137,10 @@ function SharePage() {
     });
   }, []);
 
-  const getRoomDisplayName = (room: Room): string => {
-    if (room.type === 'group') return room.name!;
-    return room.partner_display_name || 'トーク';
-  };
+  // 名前の出し方と絞り方は utils/roomName (リファクタリングループ 7。以前は名前の空のグループで検索が落ちた)
+  const getRoomDisplayName = (room: Room): string => roomDisplayName(room, 'トーク');
 
-  const filteredRooms = rooms.filter((room) => {
-    if (!search) return true;
-    const name = getRoomDisplayName(room).toLowerCase();
-    return name.includes(search.toLowerCase());
-  });
+  const filteredRooms = filterRoomsByName(rooms, search);
 
   const handleSend = async (roomId: string) => {
     if (sending) return;

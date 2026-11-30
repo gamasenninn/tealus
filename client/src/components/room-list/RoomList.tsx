@@ -20,6 +20,7 @@ import './RoomList.css';
 import { roomPreview } from '../../utils/replyQuote';
 import { roomTabs, filterRoomsByTab, hiddenRoomsInTab, loadRoomTab, saveRoomTab } from '../../utils/roomTabs';
 import { countOverdue } from '../../utils/taskDue';
+import { roomDisplayName } from '../../utils/roomName';
 
 // ★ 6/7 Day 22 PM: room 一覧 tab 切替 (= user voice 13:1X、Option C 同型 class 複製)
 // ★ 2026-11-13: タブの決まりは utils/roomTabs.ts (お客様の部屋のタブ・窓口のいる部屋をほかのタブから外す・選んだタブを覚える)
@@ -181,7 +182,7 @@ function RoomList() {
 
   const getRoomDisplayName = (room: RoomRow) => {
     if (room.type === 'group') return `${room.name}（${room.member_count}）`;
-    return room.partner_display_name || 'ダイレクトメッセージ';
+    return roomDisplayName(room, 'ダイレクトメッセージ');
   };
 
   return (
@@ -255,7 +256,7 @@ function RoomList() {
               }
               if (onMulti) {
                 // ★ #502 パネルの見出しは部屋の名前だけ (グループの人数は付けない。以前の MultiTalk と同じ)
-                const name = room.type === 'group' ? (room.name || '') : (room.partner_display_name || 'DM');
+                const name = roomDisplayName(room, room.type === 'group' ? '' : 'DM');
                 useMultiTalkStore.getState().requestOpen({ id: room.id, name });
                 return;
               }
