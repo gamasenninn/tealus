@@ -9,6 +9,7 @@ import { MINIMIZED_HEIGHT, asNormal, toggleMinimize, toggleMaximize, onBarDouble
 import TaskPage from '../tasks/TaskPage';
 import { findInsertTarget, insertPanel, layoutPanels, type InsertHint, type LayoutMode } from './panelOrder';
 import './MultiTalk.css';
+import { isGuest as isGuestRole } from '../../utils/permissions';
 
 /*
  * ★ #502 (2026-10-05) 部屋の一覧は持たない。左の RoomList (DesktopShell) 1 つだけで、
@@ -53,7 +54,7 @@ function MultiTalk() {
   const navigate = useNavigate();
   const userId = useAuthStore((s) => s.user?.id ?? 'anon');
   // ★ 改善ループ 138: お客様はタスクを使えない (本体も 403)。左の一覧と同じく、ここでもボタンと帯を出さない
-  const isGuest = useAuthStore((s) => s.user?.role === 'guest');
+  const isGuest = useAuthStore((s) => isGuestRole(s.user));
   const pendingOpen = useMultiTalkStore((s) => s.pendingOpen);
   const sidebarHidden = useMultiTalkStore((s) => s.sidebarHidden);
   const tasksOpen = useMultiTalkStore((s) => s.tasksOpen);

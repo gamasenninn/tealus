@@ -9,6 +9,7 @@ import { useConfirm } from '../../stores/confirmStore';
 import type { Message, Room } from '../../types';
 import './ForwardModal.css';
 import { roomDisplayName, filterRoomsByName } from '../../utils/roomName';
+import { withReason } from '../../utils/errorText';
 
 interface ForwardModalProps {
   message: Message;
@@ -74,7 +75,7 @@ function ForwardModal({ message, onClose }: ForwardModalProps) {
       onClose();
       showToast(targetRoom);
     } catch (err) {
-      setError('転送に失敗しました: ' + (err instanceof Error ? err.message : ''));
+      setError(withReason('転送に失敗しました', err));
     } finally {
       setSending(false);
     }

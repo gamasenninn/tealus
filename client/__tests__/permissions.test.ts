@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isAdmin, isGuest, canCreateRoom, canInviteToRoom, canCreateStamp, canDeleteRoomTag, canSearchUsers, roleLabel, canEditTranscription, canEditMessage } from '../src/utils/permissions';
+import { isAdmin, isGuest, canCreateRoom, canInviteToRoom, canCreateStamp, canDeleteRoomTag, canSearchUsers, roleLabel, canEditTranscription, canEditMessage, canEditStampPack } from '../src/utils/permissions';
 
 describe('client permissions helper (#282 Phase D)', () => {
   const admin = { role: 'admin' };
@@ -106,5 +106,19 @@ describe('canEditMessage', () => {
     ['stamp は本文が無くても', { type: 'stamp', hasContent: false }, false],
   ] as const)('%s', (_label, over, expected) => {
     expect(canEditMessage({ ...base, ...over })).toBe(expected);
+  });
+});
+
+// リファクタリングループ 9 (11-30): StampPicker の中の写しを utils/permissions へ
+describe('canEditStampPack', () => {
+  it('作った人・システム管理者は直せる。他の人・利用者なしは不可', () => {
+    expect(canEditStampPack({ created_by: 'u1' }, { id: 'u1', role: 'user' })).toBe(true);
+    expect(canEditStampPack({ created_by: 'u1' }, { id: 'u2', role: 'admin' })).toBe(true);
+    expect(canEditStampPack({ created_by: 'u1' }, { id: 'u2', role: 'user' })).toBe(false);
+    expect(canEditStampPack(null, null)).toBe(false);
+  });
+  it('組も作った人も無いとき、id の無い利用者を「直せる」にしない (以前は undefined === undefined で通った)', () => {
+    expect(canEditStampPack(undefined, { role: 'user' })).toBe(false);
+    expect(canEditStampPack({ created_by: null }, { role: 'user' })).toBe(false);
   });
 });

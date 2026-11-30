@@ -11,6 +11,7 @@
  * 並行 confirm: 古い方を false で resolve し新しい方に置換 (last-wins)。
  */
 import { create } from 'zustand';
+import { withReason } from '../utils/errorText';
 
 export interface ConfirmOptions {
   title?: string;
@@ -63,8 +64,7 @@ export function notify(body: string, title?: string): Promise<void> {
  * 理由はサーバが日本語で返す (api 層が Error に包む)。取れなければ理由を付けない
  */
 export function notifyFailure(what: string, err: unknown): Promise<void> {
-  const reason = err instanceof Error && err.message ? `: ${err.message}` : '';
-  return notify(`${what}に失敗しました${reason}`);
+  return notify(withReason(`${what}に失敗しました`, err));
 }
 
 /** #485-5 文字を入れてもらう (prompt の代わり)。OK で入れた文字、キャンセルで null */

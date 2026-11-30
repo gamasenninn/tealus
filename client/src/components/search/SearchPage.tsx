@@ -8,6 +8,7 @@ import type { Message, Tag } from '../../types';
 import './SearchPage.css';
 import { notifyFailure } from '../../stores/confirmStore';
 import { formatDateSmartYear } from '../../utils/format';
+import { errorText } from '../../utils/errorText';
 
 // search API は TODO 属性 + room 名を平坦化して返す (types.ts の Message には未定義)。
 // また応答 key は results (api.ts の SearchResponse は messages で実態と差分あり)。
@@ -107,7 +108,7 @@ function SearchPage() {
     } catch (err) {
       console.error('Search error:', err);
       // ★ 前の検索の結果を残すと、失敗の表示の下に別の語の結果が並ぶ (改善ループ 14 回目)
-      if (seq === reqSeqRef.current) { setLoadError(err instanceof Error ? err.message : '原因不明'); if (offset === 0) setResults([]); }
+      if (seq === reqSeqRef.current) { setLoadError(errorText(err)); if (offset === 0) setResults([]); }
     } finally {
       if (seq === reqSeqRef.current) setSearching(false);
     }
@@ -146,7 +147,7 @@ function SearchPage() {
       setHasMore(data.results.length >= 50);
     } catch (err) {
       console.error('Tag search error:', err);
-      if (seq === reqSeqRef.current) { setLoadError(err instanceof Error ? err.message : '原因不明'); if (offset === 0) setResults([]); }
+      if (seq === reqSeqRef.current) { setLoadError(errorText(err)); if (offset === 0) setResults([]); }
     } finally {
       if (seq === reqSeqRef.current) setSearching(false);
     }

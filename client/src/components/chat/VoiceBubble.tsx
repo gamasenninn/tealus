@@ -11,6 +11,7 @@ import type { MediaItem, Message, QuotedMessage, Transcription } from '../../typ
 import { releaseScreenIfFree } from '../../utils/audioExclusive';
 import { quoteText } from '../../utils/replyQuote';
 import './VoiceBubble.css';
+import { withReason } from '../../utils/errorText';
 
 // types.ts の Transcription.status には中間状態 'transcribing' / 'formatting' が
 // 無いため local に widen する (socket 'voice:status' が届ける値)。
@@ -184,7 +185,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       // ここでは何もしない (transcription は親から再受信)
     } catch (err) {
       console.error('Retranscribe error:', err);
-      notify('再文字起こしに失敗しました: ' + (err instanceof Error ? err.message : '原因不明'));
+      notify(withReason('再文字起こしに失敗しました', err));
     } finally {
       setIsRetranscribing(false);
     }

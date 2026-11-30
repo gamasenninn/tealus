@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuthStore } from '../../stores/authStore';
-import { canCreateStamp } from '../../utils/permissions';
+import { canCreateStamp, canEditStampPack } from '../../utils/permissions';
 import { useConfirm, promptText, notifyFailure } from '../../stores/confirmStore';
 import { api } from '../../services/api';
 import StampGenerator from './StampGenerator';
@@ -8,6 +8,7 @@ import { LONG_PRESS_TIMEOUT } from '../../constants/ui';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { Stamp, StampPack } from '../../types';
 import './StampPicker.css';
+import { errorText } from '../../utils/errorText';
 
 // server 応答は file_path / thumbnail_path を持つ (types.ts の image_url とは別系統)
 type StampItem = Stamp & { file_path?: string };
@@ -52,7 +53,7 @@ function StampPicker({ onSelect, onClose }: StampPickerProps) {
       }
     } catch (err) {
       console.error('Load packs error:', err);
-      setLoadError(err instanceof Error ? err.message : '原因不明');
+      setLoadError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -68,7 +69,7 @@ function StampPicker({ onSelect, onClose }: StampPickerProps) {
       console.error('Load stamps error:', err);
       // ★ パックを切り替えて失敗したら、前のパックのスタンプを出したままにしない (改善ループ 14 回目)
       setStamps([]);
-      setLoadError(err instanceof Error ? err.message : '原因不明');
+      setLoadError(errorText(err));
     }
   };
 
@@ -79,7 +80,7 @@ function StampPicker({ onSelect, onClose }: StampPickerProps) {
   };
 
   const canEdit = (pack: StampPackItem | null | undefined) => {
-    return pack?.created_by === user?.id || user?.role === 'admin';
+    return canEditStampPack(pack, user);   // 判定は utils/permissions (リファクタリングループ 9)
   };
 
   const currentPack = packs.find(p => p.id === selectedPack);

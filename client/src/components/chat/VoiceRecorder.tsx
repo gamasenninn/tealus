@@ -26,10 +26,6 @@ function VoiceRecorder({ stream, onSend, onCancel, isTransceiverActive }: VoiceR
     // Clean previous state if any
     chunksRef.current = [];
 
-    // 録音の間は画面を消さない。持ち方は utils/wakeLock (リファクタリングループ 6: 長い録音で裏へ回ると点灯なしのままだった・
-    // 取れる前に外れると取れた点灯を離さなかった)
-    const wakeLock = createWakeLockHolder();
-    wakeLock.acquire();
 
     // Audio context for level meter
     // ★ #562 画面で 1 つの AudioContext (MessageInput がマイクのタップ直後に unlockAudio() 済み)。iPhone で止まったままにしない
@@ -54,6 +50,11 @@ function VoiceRecorder({ stream, onSend, onCancel, isTransceiverActive }: VoiceR
 
     // No timeslice — collect all data at stop() for better Safari compatibility
     recorder.start();
+
+    // 録音の間は画面を消さない。持ち方は utils/wakeLock (リファクタリングループ 6: 長い録音で裏へ回ると点灯なしのままだった・
+    // 取れる前に外れると取れた点灯を離さなかった)。★ 始められたあとで取る (前で投げると片づけが登録されず、見張りが残る)
+    const wakeLock = createWakeLockHolder();
+    wakeLock.acquire();
 
     // Timer
     const timer = setInterval(() => setDuration(d => d + 1), 1000);

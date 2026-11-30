@@ -61,6 +61,17 @@ export function canDeleteRoomTag(
   return !!tag.created_by && tag.created_by === user.id;
 }
 
+/**
+ * スタンプの組を直せるか (名前を変える・消す)。作った人かシステム管理者。
+ * ★ リファクタリングループ 9 (11-30): 以前は StampPicker の中に `pack?.created_by === user?.id || 管理者` と書いてあり、
+ *   組も利用者も無い (undefined === undefined) と「直せる」になった
+ */
+export function canEditStampPack(pack: { created_by?: string | null } | null | undefined, user: { id?: string; role?: string | null } | null | undefined): boolean {
+  if (!user) return false;
+  if (isAdmin(user)) return true;
+  return !!pack?.created_by && pack.created_by === user.id;
+}
+
 /** ★ #495 スタンプを作る権限。guest は送るだけ (サーバーの POST /api/stamps/generate も 403) */
 export function canCreateStamp(user: UserLike): boolean {
   return !isGuest(user);

@@ -9,6 +9,7 @@ import { BUILD_ID } from '../../utils/buildVersion';
 import { resetAppCache } from '../../services/resetAppCache';
 import PushSubscribeButton from './PushSubscribeButton';
 import './Profile.css';
+import { isAdmin } from '../../utils/permissions';
 
 function Profile() {
   const { user, initialize, logout, setNotificationSound, setUser } = useAuthStore();
@@ -291,7 +292,7 @@ function Profile() {
           <RefreshCw size={18} />
           <span>キャッシュクリア＆リロード</span>
         </button>
-        {user?.role === 'admin' && (
+        {isAdmin(user) && (
           <button className="profile-admin-btn" onClick={() => navigate('/admin')}>
             <Settings size={18} />
             <span>管理ダッシュボード</span>

@@ -5,6 +5,7 @@ import ImageViewer from './ImageViewer';
 import { ArrowLeft } from 'lucide-react';
 import type { Tag } from '../../types';
 import './MediaGallery.css';
+import { errorText } from '../../utils/errorText';
 
 // gallery API はフラットな media 行 (api.ts MediaGalleryResponse.media と整合)
 interface GalleryMediaItem {
@@ -57,7 +58,7 @@ function MediaGallery() {
     } catch (err) {
       console.error('Gallery load error:', err);
       // ★ 前の条件の写真を残すと、失敗の表示の下に別の条件の写真が並ぶ (改善ループ 14 回目)
-      if (seq === reqSeqRef.current) { setLoadError(err instanceof Error ? err.message : '原因不明'); if (!append) setMedia([]); }
+      if (seq === reqSeqRef.current) { setLoadError(errorText(err)); if (!append) setMedia([]); }
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
     }

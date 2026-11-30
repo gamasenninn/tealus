@@ -9,7 +9,7 @@ import AccessLog from './AccessLog';
 import DictionaryCultivation from './DictionaryCultivation';
 import DeletedMessages from './DeletedMessages';
 import CourierStatus from './CourierStatus';
-import { roleLabel } from '../../utils/permissions';
+import { roleLabel, isAdmin } from '../../utils/permissions';
 import ContextMenu, { type ContextMenuItem, type ContextMenuState } from '../chat/ContextMenu';
 import { ArrowLeft, Pencil, Ban, CheckCircle } from 'lucide-react';
 import type { User } from '../../types';
@@ -31,7 +31,7 @@ function AdminDashboard() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   useEffect(() => {
-    if (user?.role !== 'admin') {
+    if (!isAdmin(user)) {
       navigate('/');
       return;
     }

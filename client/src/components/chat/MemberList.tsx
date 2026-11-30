@@ -6,7 +6,7 @@ import { useConfirm } from '../../stores/confirmStore';
 import { api } from '../../services/api';
 import { Pencil } from 'lucide-react';
 import RoomSettings from './RoomSettings';
-import { canInviteToRoom, canDeleteRoom } from '../../utils/permissions';
+import { canInviteToRoom, canDeleteRoom, isAdmin as isSystemAdmin } from '../../utils/permissions';
 import type { RoomMember, User } from '../../types';
 import { isEmbeddedInSameApp } from '../../utils/embedded';
 import './MemberList.css';
@@ -36,7 +36,7 @@ function MemberList({ roomId, onClose }: MemberListProps) {
   const [error, setError] = useState('');
 
   const myRole = memberList.find(m => m.user_id === user!.id)?.role;
-  const isSysAdmin = user?.role === 'admin';
+  const isSysAdmin = isSystemAdmin(user);
   // ★ システム管理者は、どのグループ部屋でも部屋の管理者と同じ操作ができる (2026-10-31 小野さん判断 5、docs/02)
   const isAdmin = myRole === 'admin' || isSysAdmin;
 
@@ -110,7 +110,7 @@ function MemberList({ roomId, onClose }: MemberListProps) {
   };
 
   // #485-2 部屋の削除。人は退会しかできず、最後の 1 人が抜けると誰もいない部屋が残っていた
-  const canDelete = canDeleteRoom(currentRoom, user?.id, memberList.map(m => m.user_id), user?.role === 'admin');
+  const canDelete = canDeleteRoom(currentRoom, user?.id, memberList.map(m => m.user_id), isSysAdmin);
   // ★ #643 システム管理者は人が残っていても消せるので、確認で残っている人数を見せる (消すと全員の画面から消える)
   const othersLeft = memberList.filter(m => m.user_id !== user?.id).length;
   const handleDeleteRoom = async () => {

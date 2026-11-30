@@ -10,6 +10,7 @@ import { usePortalPassUrl } from '../../hooks/useAppPassUrl';
 import './HomePage.css';
 import { isWebUrl } from '../../utils/webUrl';
 import { formatDateSmartYear } from '../../utils/format';
+import { errorText } from '../../utils/errorText';
 
 // お知らせ API は is_unread を、media は file_path を返す (types.ts には未定義)
 type AnnouncementMessage = Omit<Message, 'media'> & {
@@ -147,7 +148,7 @@ function HomePage() {
       if (isAttending()) flushPendingRead();
     } catch (err) {
       console.error('Load announcements error:', err);
-      setLoadError(err instanceof Error ? err.message : '原因不明');
+      setLoadError(errorText(err));
     } finally {
       setLoading(false);
     }

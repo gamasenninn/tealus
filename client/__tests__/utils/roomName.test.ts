@@ -36,3 +36,11 @@ describe('filterRoomsByName', () => {
     expect(filterRoomsByName(rooms, '営').map((r) => r.id)).toEqual([1]);
   });
 });
+
+describe('filterRoomsByName の呼び方', () => {
+  it('fallback を渡すと、画面に出している呼び方でも探せる (共有の受け口の「トーク」)', () => {
+    const rooms = [{ type: 'direct', name: null, partner_display_name: null }];
+    expect(filterRoomsByName(rooms, 'トーク', 'トーク')).toHaveLength(1);
+    expect(filterRoomsByName(rooms, 'トーク')).toHaveLength(0);
+  });
+});

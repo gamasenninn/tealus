@@ -19,9 +19,12 @@ export function roomDisplayName(room: RoomNameSource, fallback = 'DM'): string {
   return room.name || room.partner_display_name || fallback;
 }
 
-/** 名前で絞る。前後の空白は無視し、大文字小文字を区別しない。空なら全部 */
-export function filterRoomsByName<T extends RoomNameSource>(rooms: T[], query: string): T[] {
+/**
+ * 名前で絞る。前後の空白は無視し、大文字小文字を区別しない。空なら全部。
+ * fallback は画面に出している呼び方 (出している語で探せるように。既定は呼び方では探さない)
+ */
+export function filterRoomsByName<T extends RoomNameSource>(rooms: T[], query: string, fallback = ''): T[] {
   const q = query.trim().toLowerCase();
   if (!q) return rooms;
-  return rooms.filter((r) => roomDisplayName(r, '').toLowerCase().includes(q));
+  return rooms.filter((r) => roomDisplayName(r, fallback).toLowerCase().includes(q));
 }

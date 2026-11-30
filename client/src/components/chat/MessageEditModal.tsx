@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import MediaAudio from '../media/MediaAudio';
 import TranscriptSeekBar from '../media/TranscriptSeekBar';
 import type { MediaItem } from '../../types';
+import { withReason } from '../../utils/errorText';
 
 interface MessageEditModalProps {
   initialText: string;
@@ -35,7 +36,7 @@ function MessageEditModal({ initialText, media, onConfirm, onClose }: MessageEdi
     try {
       await onConfirm(text);
     } catch (err) {
-      setSaveError(`保存できませんでした${err instanceof Error && err.message ? `: ${err.message}` : ''}`);
+      setSaveError(withReason('保存できませんでした', err));
     } finally {
       setSaving(false);
     }

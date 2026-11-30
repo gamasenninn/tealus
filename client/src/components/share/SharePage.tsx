@@ -140,7 +140,7 @@ function SharePage() {
   // 名前の出し方と絞り方は utils/roomName (リファクタリングループ 7。以前は名前の空のグループで検索が落ちた)
   const getRoomDisplayName = (room: Room): string => roomDisplayName(room, 'トーク');
 
-  const filteredRooms = filterRoomsByName(rooms, search);
+  const filteredRooms = filterRoomsByName(rooms, search, 'トーク')   // 出している語で探せる;
 
   const handleSend = async (roomId: string) => {
     if (sending) return;

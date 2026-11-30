@@ -12,6 +12,7 @@ import { notifyAudioStarted, subscribeAudioStarted, requestAudioSeek, requestAud
 import { formatDuration } from '../../utils/format';
 import { voiceEditKeyAction } from '../../utils/voiceEditKeys';
 import { applyAddress } from '../../utils/voiceAddress';
+import { isGuest as isGuestRole } from '../../utils/permissions';
 
 interface VoiceEditModalProps {
   messageId: string;
@@ -55,7 +56,7 @@ function VoiceEditModal({
   const messages = useMessageStore((s) => s.messages);
   const currentRoom = useRoomStore((s) => s.currentRoom);
   const userId = useAuthStore((s) => s.user?.id);
-  const isGuest = useAuthStore((s) => s.user?.role === 'guest');   // ★ ゲストは他の人の音声へ移らない (本体と同じ、2026-10-29)
+  const isGuest = useAuthStore((s) => isGuestRole(s.user));   // ★ ゲストは他の人の音声へ移らない (本体と同じ、2026-10-29)
   const allowMemberEdit = !!currentRoom?.allow_member_transcription_edit;
   // ★ 機械が送った音声は設定によらず直せる (2026-10-24、前/次の行き先にも入れる)
   const members = useRoomStore((s) => s.members) ?? NO_MEMBERS;
