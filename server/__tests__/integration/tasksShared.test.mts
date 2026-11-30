@@ -125,6 +125,42 @@ describe('タスクの共有 (docs/16 §7.1)', () => {
       expect(t.source_room_name).toBeNull();
     });
 
+    // ★ リファクタリングループ 1 (11-30): 1 対 1 の部屋の名前は「相手」= 見る人から見た持ち主。
+    //   持ち主から見た相手 (= 見る人自身) を出していた
+    it('1 対 1 の部屋の共有は、部屋の名前が持ち主の名前 (見る人自身の名前ではない)', async () => {
+      const dm = (await as(me).post('/api/rooms/direct', { partner_id: other.user.id })).body.room.id;
+      const t = (await as(me).post('/api/tasks', { title: '二人の話', room_id: dm })).body.task;
+      expect((await as(me).patch(`/api/tasks/${t.id}`, { shared: true })).status).toBe(200);
+      const list = (await as(other).get('/api/tasks/shared')).body.tasks;
+      expect(list).toHaveLength(1);
+      expect(list[0].room_name).toBe('持ち主');
+    });
+
+    it('部屋が消えて共有の印だけ残ったタスクに部屋を付けても、新しい部屋へは共有しない', async () => {
+      const s = await addShared();
+      await getTestPool().query('DELETE FROM rooms WHERE id = $1', [roomShared]);
+      const r = await as(me).patch(`/api/tasks/${s.id}`, { room_id: roomPrivate });
+      expect(r.status).toBe(200);
+      expect(r.body.task.shared).toBe(false);
+    });
+
+    it('AI の口: AI と頼んだ人の 1 対 1 の部屋の共有にも部屋の名前が出る', async () => {
+      const dm = (await as(me).post('/api/rooms/direct', { partner_id: bot.user.id })).body.room.id;
+      const t = (await as(me).post('/api/tasks', { title: 'AI との話', room_id: dm, shared: true })).body.task;
+      expect(t.shared).toBe(true);
+      const list = (await asBot(bot, me.user.id).get(`/api/bot/tasks/shared?room_id=${dm}`)).body.tasks;
+      expect(list).toHaveLength(1);
+      expect(list[0].room_name).toBeTruthy();
+    });
+
+    it('足すときに共有の印を付けられる (部屋なしは 400)。以前は黙って捨てていた', async () => {
+      const t = await as(me).post('/api/tasks', { title: '最初から共有', room_id: roomShared, shared: true });
+      expect(t.status).toBe(201);
+      expect(t.body.task.shared).toBe(true);
+      expect((await as(other).get('/api/tasks/shared')).body.tasks).toHaveLength(1);
+      expect((await as(me).post('/api/tasks', { title: '部屋なし', shared: true })).status).toBe(400);
+    });
+
     it('部屋で絞れる', async () => {
       await addShared();
       expect((await as(other).get(`/api/tasks/shared?room_id=${roomShared}`)).body.tasks).toHaveLength(1);
@@ -138,6 +174,18 @@ describe('タスクの共有 (docs/16 §7.1)', () => {
       const t = (await as(me).post('/api/tasks', { title: 'x', room_id: roomShared })).body.task;
       expect((await asBot(bot, me.user.id).patch(`/api/bot/tasks/${t.id}`, { shared: true })).status).toBe(400);
       expect((await asBot(bot, me.user.id).post('/api/bot/tasks', { title: 'y', room_id: roomShared, shared: true })).status).toBe(400);
+    });
+
+    // ★ リファクタリングループ 1: 部屋を変えると共有が別の部屋へ移る・部屋を外すと共有が外れる = AI が共有を動かせた
+    it('共有中のタスクの部屋を AI は変えられない (400)。共有していなければ変えられる', async () => {
+      const s = await addShared();
+      expect((await asBot(bot, me.user.id).patch(`/api/bot/tasks/${s.id}`, { room_id: roomPrivate })).status).toBe(400);
+      expect((await asBot(bot, me.user.id).patch(`/api/bot/tasks/${s.id}`, { room_id: null })).status).toBe(400);
+      // 同じ部屋を渡すのは変えていないので通す
+      expect((await asBot(bot, me.user.id).patch(`/api/bot/tasks/${s.id}`, { room_id: roomShared, note: 'a' })).status).toBe(200);
+      expect((await as(other).get('/api/tasks/shared')).body.tasks).toHaveLength(1);
+      const t = (await as(me).post('/api/tasks', { title: '共有なし', room_id: roomShared })).body.task;
+      expect((await asBot(bot, me.user.id).patch(`/api/bot/tasks/${t.id}`, { room_id: roomPrivate })).status).toBe(200);
     });
 
     it('部屋にいる AI は、その部屋の共有タスクを読める (持ち主の共有も含む)', async () => {

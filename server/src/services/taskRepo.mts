@@ -53,8 +53,10 @@ export class TaskInputError extends Error {
 
 // ★ 改善ループ 147: 1 対 1 の部屋は名前が無い (rooms.name が null) ので、相手の表示名を名前にする
 //   (入っているのに画面が「(入っていない部屋)」と出していた)
-const partnerName = (alias: string) => `(SELECT u.display_name FROM room_members pm JOIN users u ON u.id = pm.user_id
-    WHERE ${alias}.type = 'direct' AND pm.room_id = ${alias}.id AND pm.user_id <> t.owner_id LIMIT 1)`;
+// ★ 「相手」は見る人から見た相手。notMe は見る人を外す条件 (自分の一覧は持ち主、共有されたものは見る人全員)。
+//   リファクタリングループ 1 (11-30): 共有されたものでも持ち主を外していて、見る人自身の名前が出ていた
+const partnerName = (alias: string, notMe = 'pm.user_id <> t.owner_id') => `(SELECT u.display_name FROM room_members pm JOIN users u ON u.id = pm.user_id
+    WHERE ${alias}.type = 'direct' AND pm.room_id = ${alias}.id AND ${notMe} LIMIT 1)`;
 // ★ 改善ループ 146: 部屋の名前・元の会話の部屋は、持ち主がいまその部屋にいるときだけ出す。
 //   入っているかを確かめていたのは書くときだけで、抜けた・外されたあとも部屋の今の名前が見え続けた
 const SELECT = `SELECT t.*,
@@ -106,6 +108,8 @@ export interface SharedTaskRow extends TaskRow { owner_name: string | null }
  * ★ viewerIds が複数なのは AI の口 (AI と頼んだ人の両方が入っている部屋だけ)。
  *   excludeOwner: 本人の画面では自分のものを除く (自分の一覧にある)
  */
+// ★ AI の口は見る人が 2 人 (AI と頼んだ人)。その 2 人の 1 対 1 の部屋では両方を外すと誰も残らないので、持ち主を外した相手に戻る
+const VIEWERS_OUT = 'pm.user_id <> ALL($1::uuid[])';
 export async function listSharedTasks(viewerIds: string[], opts: { roomId?: string; excludeOwner?: string } = {}): Promise<SharedTaskRow[]> {
   const params: unknown[] = [viewerIds, SHARED_DONE_DAYS];
   const allIn = (alias: string, room: string) =>
@@ -122,9 +126,9 @@ export async function listSharedTasks(viewerIds: string[], opts: { roomId?: stri
   }
   if (opts.excludeOwner) { params.push(opts.excludeOwner); where.push(`t.owner_id <> $${params.length}`); }
   const { rows } = await query<SharedTaskRow>(`SELECT t.*, ow.display_name AS owner_name,
-      COALESCE(r.name, ${partnerName('r')}) AS room_name,
+      COALESCE(r.name, ${partnerName('r', VIEWERS_OUT)}, ${partnerName('r')}) AS room_name,
       CASE WHEN ${allIn('svm', 'sm.room_id')} THEN sm.room_id END AS source_room_id,
-      CASE WHEN ${allIn('svm2', 'sm.room_id')} THEN COALESCE(sr.name, ${partnerName('sr')}) END AS source_room_name
+      CASE WHEN ${allIn('svm2', 'sm.room_id')} THEN COALESCE(sr.name, ${partnerName('sr', VIEWERS_OUT)}, ${partnerName('sr')}) END AS source_room_name
     FROM tasks t JOIN rooms r ON r.id = t.room_id JOIN users ow ON ow.id = t.owner_id
     LEFT JOIN messages sm ON sm.id = t.source_message_ids[1] LEFT JOIN rooms sr ON sr.id = sm.room_id
     WHERE ${where.join(' AND ')} ${ORDER}`, params);
@@ -184,8 +188,10 @@ function checkFields(f: { shared?: unknown; room_id?: unknown; title?: unknown; 
   }
 }
 
+const NO_ROOM_NO_SHARE = '部屋の付いていないタスクは共有できません (共有はタスクの部屋の人に見せるものです)';
+
 export interface NewTask {
-  title: string; note?: string | null; section?: TaskSection; room_id?: string | null; source_message_ids?: string[]; sort_order?: number; due_date?: string | null;
+  title: string; note?: string | null; section?: TaskSection; room_id?: string | null; source_message_ids?: string[]; sort_order?: number; due_date?: string | null; shared?: boolean;
 }
 
 export async function createTask(ownerId: string, createdBy: string, input: Record<string, unknown>): Promise<TaskRow> {
@@ -193,16 +199,17 @@ export async function createTask(ownerId: string, createdBy: string, input: Reco
   if (input.room_id === '') input = { ...input, room_id: null };   // 空文字は「部屋なし」(以前は uuid の形で落ちて 500。改善ループ 138)
   const t = input as unknown as NewTask;
   await checkScope(ownerId, t.room_id, t.source_message_ids);
-  const params = [ownerId, createdBy, t.title.trim(), t.note ?? null, t.section ?? 'do', t.room_id ?? null, [...new Set(t.source_message_ids ?? [])], t.sort_order ?? 0, t.due_date ?? null];
+  // ★ リファクタリングループ 1: 足すときの共有の印を黙って捨てていた (検証だけして INSERT に無かった)
+  if (t.shared === true && !t.room_id) throw new TaskInputError(NO_ROOM_NO_SHARE, 400);
+  const params = [ownerId, createdBy, t.title.trim(), t.note ?? null, t.section ?? 'do', t.room_id ?? null, [...new Set(t.source_message_ids ?? [])], t.sort_order ?? 0, t.due_date ?? null, t.shared === true];
   // ★ 番号は列の既定 (tasks_number_seq、049) が振る。会社全体の通し番号で、消した番号は使い回さない
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO tasks (owner_id, created_by, title, note, section, room_id, source_message_ids, sort_order, due_date, held_at)
-     VALUES ($1, $2, $3, $4, $5::varchar, $6, $7::uuid[], $8, $9::date, CASE WHEN $5::varchar = 'held' THEN now() END) RETURNING id`, params);
+    `INSERT INTO tasks (owner_id, created_by, title, note, section, room_id, source_message_ids, sort_order, due_date, shared, held_at)
+     VALUES ($1, $2, $3, $4, $5::varchar, $6, $7::uuid[], $8, $9::date, $10, CASE WHEN $5::varchar = 'held' THEN now() END) RETURNING id`, params);
   return (await getTask(rows[0].id, ownerId))!;
 }
 
 const EDITABLE = ['title', 'note', 'section', 'status', 'room_id', 'source_message_ids', 'sort_order', 'ai_suggests_done', 'due_date', 'shared'] as const;
-const NO_ROOM_NO_SHARE = '部屋の付いていないタスクは共有できません (共有はタスクの部屋の人に見せるものです)';
 
 /** 直す。見つからない (他人のもの) なら null。done にすると時刻と人を入れ AI の印を下ろす。done から戻すと消す */
 export async function updateTask(id: string, ownerId: string, actorId: string, patch: Record<string, unknown>): Promise<TaskRow | null> {
@@ -216,7 +223,8 @@ export async function updateTask(id: string, ownerId: string, actorId: string, p
   // ★ 共有はタスクの部屋の人に見せるもの (docs/16 §7.1 の 1)。部屋なしでは付けられず、部屋を外したら共有も外す
   const roomAfter = patch.room_id !== undefined ? patch.room_id : cur.room_id;
   if (patch.shared === true && !roomAfter) throw new TaskInputError(NO_ROOM_NO_SHARE, 400);
-  if (!roomAfter && cur.shared && patch.shared === undefined) patch = { ...patch, shared: false };
+  // ★ リファクタリングループ 1: 部屋が消えて (外部キーで NULL) 共有の印だけ残ったタスクに部屋を付けると、黙って新しい部屋へ共有していた
+  if ((!roomAfter || !cur.room_id) && cur.shared && patch.shared === undefined) patch = { ...patch, shared: false };
 
   const sets: string[] = [];
   const params: unknown[] = [];

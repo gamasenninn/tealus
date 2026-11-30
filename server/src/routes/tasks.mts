@@ -13,6 +13,7 @@ import { listTasks, listSharedTasks, getTask, createTask, updateTask, deleteTask
 import { isGuest } from '../utils/permissions.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { pool } from '../db/pool.mts';
+import { aiRefusal, aiNeedsCurrent } from '../services/taskAiPolicy.mts';
 
 /**
  * ★ お客様 (guest) は使えない (11-27 ブラウザの試験で、お客様の口座でも呼べた)。段階 1 は社員本人の一覧だけ (docs/16 §4.1・§7)。
@@ -88,7 +89,6 @@ botRouter.use((req: Request, res: Response, next) => {
   next();
 });
 
-const AI_NO_SHARE = 'AI は共有の印を付けたり外したりできません (何を共有するかは本人が決めます)。共有したほうがよさそうなら、ひとこと (note) に書いてください';
 // ★ 頼んだ人がお客様なら断る (お客様の一覧に AI が書かない)。印の人が居ないとき・無効・機械の口座も断る (改善ループ 146・147)
 botRouter.use(async (_req: Request, res: Response, next) => {
   try {
@@ -127,32 +127,23 @@ botRouter.get('/', async (req, res) => {
   } catch (err) { fail(res, err, 'bot list'); }
 });
 
-const AI_NO_HOLD = 'AI は保留に入れたり出したりできません (保留にするかは本人が決めます)。保留にしたほうがよさそうなら、ひとこと (note) に書いてください';
-
+// ★ AI が触れてよい範囲は services/taskAiPolicy.mts の 1 か所で決める (状態・保留・共有は本人。リファクタリングループ 1)
 botRouter.post('/', async (req, res) => {
   try {
     const { status: _ignored, ai_suggests_done: _ai, ...input } = (req.body ?? {}) as Record<string, unknown>;   // 足すときは open から
-    if (input.section === 'held') return res.status(400).json({ error: AI_NO_HOLD });
-    if (input.shared !== undefined) return res.status(400).json({ error: AI_NO_SHARE });
+    const refusal = aiRefusal(input, null);
+    if (refusal) return res.status(400).json({ error: refusal });
     res.status(201).json({ task: await createTask(requesterOf(res)!, req.user!.id, input) });
   } catch (err) { fail(res, err, 'bot create'); }
 });
 
 botRouter.patch('/:taskId', async (req, res) => {
   try {
-    if ((req.body ?? {}).status !== undefined) {
-      return res.status(400).json({ error: 'AI は状態を変えられません。済んだと思ったら ai_suggests_done: true を付けてください (済みにするのは本人)' });
-    }
-    // ★ 共有は人の判断 (docs/16 §7.1 の 3、11-30)
-    if ((req.body ?? {}).shared !== undefined) return res.status(400).json({ error: AI_NO_SHARE });
-    // ★ 保留は人の判断 (docs/16 §4.2、11-28)。AI は保留に入れない・保留から出さない
-    const section = (req.body ?? {}).section;
-    if (section === 'held') return res.status(400).json({ error: AI_NO_HOLD });
-    if (section !== undefined) {
-      const cur = await getTask(req.params.taskId, requesterOf(res)!);
-      if (cur?.section === 'held') return res.status(400).json({ error: AI_NO_HOLD });
-    }
-    const task = await updateTask(req.params.taskId, requesterOf(res)!, req.user!.id, req.body ?? {});
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const cur = aiNeedsCurrent(body) ? await getTask(req.params.taskId, requesterOf(res)!) : null;
+    const refusal = aiRefusal(body, cur);
+    if (refusal) return res.status(400).json({ error: refusal });
+    const task = await updateTask(req.params.taskId, requesterOf(res)!, req.user!.id, body);
     if (!task) return res.status(404).json({ error: 'タスクが見つかりません' });
     res.json({ task });
   } catch (err) { fail(res, err, 'bot update'); }
