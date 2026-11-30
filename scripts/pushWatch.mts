@@ -52,13 +52,27 @@ if (!run) {
 }
 
 console.log(`★ run ${run.databaseId} を見ます`);
-const code = await new Promise<number>((resolve) => {
+const watchOnce = () => new Promise<number>((resolve) => {
   const child = execFile('gh', ['run', 'watch', String(run!.databaseId), '--exit-status'],
     { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, () => { /* 出力は下の stdio で流す */ });
   child.stdout?.pipe(process.stdout);
   child.stderr?.pipe(process.stderr);
   child.on('close', (c) => resolve(c ?? 1));
 });
+/** run の今の状態。引けなければ null */
+const runState = (): { status: string; conclusion: string | null } | null => {
+  try { return JSON.parse(sh('gh', ['run', 'view', String(run!.databaseId), '--json', 'status,conclusion'])); } catch { return null; }
+};
+// ★ 12-01: gh run watch は run がまだ走っている途中でも 0 以外で終わることがある (通信の途切れなど)。
+//   そのまま「赤い」と出すと、成功した run を失敗と報告する (実際に 1 回あった)。終わったと確かめてから結論を出す
+let code = await watchOnce();
+for (let i = 0; i < 5 && code !== 0; i++) {
+  const st = runState();
+  if (st?.status === 'completed') { code = st.conclusion === 'success' ? 0 : 1; break; }
+  console.error(`★ watch が途中で終わりました (状態: ${st?.status ?? '引けない'})。見直します`);
+  await sleep(5000);
+  code = await watchOnce();
+}
 
 if (code === 0) {
   console.log('★★★★ CI 成功');
