@@ -18,6 +18,7 @@ import {
   emitCcAck, getCcQueueDir, getAliasesConfigPath, type UnroutedAddressHint,
 } from './ccQueue.mts';
 import { claimWriter } from './ccWriter.mts';
+import { parseJsonText } from '../../utils/jsonConfig.mts';
 
 /** 本体が受け付けるか。★ 呼ぶたびに読む (テストが env を後から変える) */
 export function ccIntakeEnabled(): boolean {
@@ -234,7 +235,7 @@ export function warnIfAliasesNotCarried(agentAliasesPath: string): void {
   const mine = getAliasesConfigPath();
   if (fs.existsSync(mine)) return;
   try {
-    const a = JSON.parse(fs.readFileSync(agentAliasesPath, 'utf8')) as { aliases?: unknown[] };
+    const a = parseJsonText(fs.readFileSync(agentAliasesPath, 'utf8')) as { aliases?: unknown[] };
     if (Array.isArray(a.aliases) && a.aliases.length > 0) {
       logger.warn(`[cc-aliases] ★ 別名の設定が本体にありません (${mine})。agent-server の ${agentAliasesPath} に ${a.aliases.length} 件あります。写してください (docs/14 §7)`);
     }

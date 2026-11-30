@@ -22,6 +22,7 @@ import { logger } from '../../utils/logger.mts';
 import { publish } from './ccSubscribers.mts';
 import { statusSeqOf, emitAgentStatus } from '../agentStatus.mts';
 import { CC_MENTION_RE, CC_FANOUT_MAX, addressRunCcNames, findDroppedCcMentions, detectUnroutedAddressHint, type UnroutedAddressHint } from './ccAddress.mts';
+import { parseJsonText } from '../../utils/jsonConfig.mts';
 
 interface CcAlias {
   mention: string;
@@ -67,7 +68,7 @@ function loadAliases(): CcAlias[] {
   const configPath = getAliasesConfigPath();
   try {
     if (!fs.existsSync(configPath)) return [];
-    const data = JSON.parse(fs.readFileSync(configPath, 'utf8')) as CcAliasesFile;
+    const data = parseJsonText(fs.readFileSync(configPath, 'utf8')) as CcAliasesFile;   // 先頭の BOM は外す
     if (!Array.isArray(data.aliases)) return [];
     return data.aliases
       .filter((a): a is { mention: string; project: string } => !!a && typeof a.mention === 'string' && typeof a.project === 'string'

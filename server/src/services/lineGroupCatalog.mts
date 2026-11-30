@@ -20,6 +20,7 @@ import path from 'node:path';
 import { logger } from '../utils/logger.mts';
 import type { FetchLike } from './lineBridge.mts';
 import { errorText } from '../utils/logFormat.mts';
+import { parseJsonText } from '../utils/jsonConfig.mts';
 
 export const DEFAULT_CATALOG_FILE = path.join(import.meta.dirname, '../../config/line-groups.json');
 export const LINE_GROUP_SUMMARY_BASE = 'https://api.line.me/v2/bot/group';
@@ -43,7 +44,7 @@ export interface GroupCatalogEntry {
 export function readCatalog(filePath: string): CatalogFile {
   try {
     const text = fs.readFileSync(filePath, 'utf8');
-    const raw = JSON.parse(text) as CatalogFile | null;
+    const raw = parseJsonText(text) as CatalogFile | null;   // 人が注記を書き足すので先頭の BOM は外す
     // ★ _comment 等 meta key は読み取り時に保持 (= user の注記をそのまま残す)
     return raw || {};
   } catch (e) {

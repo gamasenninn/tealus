@@ -4,6 +4,7 @@ import { logger } from '../utils/logger.mts';
 import * as dictionaryRepo from './dictionaryRepo.mts';
 import { writeLocalTtl, DEFAULT_LOCAL_TTL_PATH } from './dictionaryTtl.mts';
 import { errorText } from '../utils/logFormat.mts';
+import { parseJsonText } from '../utils/jsonConfig.mts';
 
 /** guideline の vocabulary 1 エントリ (file JSON / テーブルオーバーレイ共通の形) */
 export interface VocabularyEntry {
@@ -50,7 +51,7 @@ function loadFileGuideline(): TranscriptionGuideline {
     if (cached && cachedMtimeMs === mtimeMs) return cached;
 
     const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<TranscriptionGuideline>;
+    const parsed = parseJsonText(raw) as Partial<TranscriptionGuideline>;   // 先頭の BOM は外す
     cached = {
       version: parsed.version || 1,
       whisper_context: typeof parsed.whisper_context === 'string' ? parsed.whisper_context : '',

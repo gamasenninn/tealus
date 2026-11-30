@@ -8,11 +8,11 @@
  *   - **黙って減らさない。** 壊れた行は落とすが、必ず warn を返す
  *   - ファイルが無いのは正常 (見張り未設定)。起動は止めない
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { isHeartbeatName } from './heartbeats.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { isUuid } from '../utils/uuid.mts';
+import { readJsonFile, isNonEmptyString } from '../utils/jsonConfig.mts';
 
 export const CONFIG_PATH = path.join(import.meta.dirname, '..', '..', 'config', 'watchdogs.json');
 
@@ -108,8 +108,6 @@ export function markFor(id: string): string {
 }
 
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-
-const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 
 function parseHours(v: unknown): [number, number] | null {
   if (typeof v !== 'string') return null;
@@ -245,14 +243,12 @@ export function loadWatchdogsFrom(parsed: unknown): LoadResult {
 
 /** 設定ファイルを読む。★ 無いのは正常 (未設定)。壊れているのは warn。起動は止めない */
 export function loadWatchdogs(configPath: string = CONFIG_PATH): LoadResult {
-  let text: string;
+  const f = readJsonFile(configPath);   // 先頭の BOM はここで外す
+  if (f.kind === 'missing') return { config: null, warnings: [] };
+  if (f.kind === 'bad') return { config: null, warnings: [`watchdogs.json が JSON として読めません: ${errorText(f.error)}`] };
+  // ★ 検証が投げても起動は止めない (以前は JSON.parse と同じ try の中だった)
   try {
-    text = fs.readFileSync(configPath, 'utf8');
-  } catch {
-    return { config: null, warnings: [] };
-  }
-  try {
-    return loadWatchdogsFrom(JSON.parse(text.replace(/^﻿/, '')));
+    return loadWatchdogsFrom(f.value);
   } catch (err) {
     return { config: null, warnings: [`watchdogs.json が JSON として読めません: ${errorText(err)}`] };
   }

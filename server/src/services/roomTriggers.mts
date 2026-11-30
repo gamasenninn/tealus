@@ -9,9 +9,9 @@
  *
  * ★★ 判定のたびに読み直す = 再起動不要。前例は line-group-mappings.json (§4)。
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { errorText } from '../utils/logFormat.mts';
+import { readJsonFile, isNonEmptyString } from '../utils/jsonConfig.mts';
 
 /**
  * 種別。★ text は **原則 許さない** —— ループ防止の本体 (docs/06 §6.1)。
@@ -90,8 +90,6 @@ export function markFor(id: string): string {
 export function buildBody(t: RoomTrigger): string {
   return `${t.message}\n${markFor(t.id)}`;
 }
-
-const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 
 /** 1 行を検証する。通れば RoomTrigger、駄目なら理由 */
 function validate(raw: unknown, index: number): RoomTrigger | string {
@@ -197,22 +195,17 @@ export function loadTriggersFrom(parsed: unknown, mtime: Date | null = null): Lo
  *   **起動は止めない** —— トリガーの設定ミスで本体が上がらない方が高くつく。
  */
 export function loadTriggers(configPath: string = CONFIG_PATH): LoadResult {
-  let text: string;
-  let mtime: Date | null = null;
-  try {
-    text = fs.readFileSync(configPath, 'utf8');
-    // ★ 「有効にした時刻」として使う。読めなければ null (= 従来どおりの挙動に落ちる)
-    try { mtime = fs.statSync(configPath).mtime; } catch { mtime = null; }
-  } catch {
-    return { triggers: [], warnings: [], mtime: null };
+  // ★ mtime は「有効にした時刻」として使う。読めなければ null (= 従来どおりの挙動に落ちる)
+  // ★ 先頭の BOM は外す (リファクタリングループ 2。以前は BOM 付きで全部止まった)
+  const f = readJsonFile(configPath);
+  if (f.kind === 'missing') return { triggers: [], warnings: [], mtime: null };
+  if (f.kind === 'bad') {
+    return { triggers: [], warnings: [`room-triggers.json が JSON として読めません: ${errorText(f.error)}`], mtime: f.mtime };
   }
+  // ★ 検証が投げても起動は止めない (以前は JSON.parse と同じ try の中だった。例: types に toString の壊れた値)
   try {
-    return loadTriggersFrom(JSON.parse(text), mtime);
+    return loadTriggersFrom(f.value, f.mtime);
   } catch (err) {
-    return {
-      triggers: [],
-      warnings: [`room-triggers.json が JSON として読めません: ${errorText(err)}`],
-      mtime,
-    };
+    return { triggers: [], warnings: [`room-triggers.json が JSON として読めません: ${errorText(err)}`], mtime: f.mtime };
   }
 }

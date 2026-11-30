@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '../utils/logger.mts';
 import { errorText } from '../utils/logFormat.mts';
+import { parseJsonText } from '../utils/jsonConfig.mts';
 
 export const DEFAULT_MAPPINGS_FILE = path.join(import.meta.dirname, '../../config/line-group-mappings.json');
 
@@ -65,7 +66,7 @@ export function loadGroupToRoomMap(
   // Priority 1: file
   try {
     const text = fs.readFileSync(filePath, 'utf8');
-    const raw = JSON.parse(text) as unknown;
+    const raw = parseJsonText(text);   // 先頭の BOM は外す (手で書くファイル)
     return normalizeMap(raw);
   } catch (e) {
     // file なし or parse fail → fallback chain
@@ -101,7 +102,7 @@ export function getGroupMappingMeta(
   const filePath = options.filePath || process.env.LINE_GROUP_TO_ROOM_FILE || DEFAULT_MAPPINGS_FILE;
   try {
     const text = fs.readFileSync(filePath, 'utf8');
-    const raw = JSON.parse(text) as Record<string, unknown>;
+    const raw = parseJsonText(text) as Record<string, unknown>;
     const target = raw[groupId];
     if (typeof target === 'string') return { room_id: target, description: null };
     if (target && typeof target === 'object') {
