@@ -134,4 +134,18 @@ describe('既読で配る「既読 N」は、位置が動いた範囲だけ (改
     expect(got[0].read_counts).toEqual({ [a1]: 1, [a3]: 1 });
     expect(got[0].read_counts[draft]).toBeUndefined();
   });
+  it('★ 改善ループ 143: AI の口 (bot の mark-read) で読んでも、位置が動いた範囲の「既読 N」が部屋に届く', async () => {
+    // 以前は bot の既読は位置を進めるだけで配らず、次に誰かが部屋を読んだときの配り直しで追いついていた。
+    // 142 で配り直しが「位置が動いた範囲だけ」になり、bot の分は開いている画面に届かないままになった
+    const bot = await createTestUser({ login_id: 'BOT1431', display_name: '班' });
+    await getTestPool().query('UPDATE users SET is_bot = true WHERE id = $1', [bot.user.id]);
+    await getTestPool().query('INSERT INTO room_members (room_id, user_id) VALUES ($1, $2)', [roomId, bot.user.id]);
+    const m1 = await insert(roomId, other.id, 1);
+    const m2 = await insert(roomId, other.id, 2);
+    const got = await watch(other.token, roomId);
+    const res = await request(app).post('/api/bot/mark-read').set(auth(bot.token)).send({ message_ids: [m2] });
+    expect(res.status).toBe(200);
+    await until(() => got.length > 0);
+    expect(got).toEqual([{ room_id: roomId, read_counts: { [m1]: 1, [m2]: 1 } }]);
+  });
 });

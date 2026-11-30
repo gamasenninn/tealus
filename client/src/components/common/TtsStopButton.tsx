@@ -8,6 +8,7 @@
 import { useTtsStore } from '../../stores/ttsStore';
 import { stopCurrentTts } from '../../services/ttsAudioPlayer';
 import { cancel as cancelBrowserTts } from '../../services/browserTts';
+import { isAudioHeld, notifyAudioStopped } from '../../utils/audioExclusive';
 import { VolumeX } from 'lucide-react';
 import './TtsStopButton.css';
 
@@ -18,6 +19,9 @@ function TtsStopButton() {
   const handleStop = () => {
     stopCurrentTts();
     cancelBrowserTts();
+    // ★ 改善ループ 143: 手で止めたら画面の点灯も離す (読み終わりでは 142 で離していたが、止めるボタンの道に無かった)。
+    //   止める処理そのもの (stopCurrentTts) は「他の音が始まった」ときにも呼ばれ、そこで離すと相手の点灯を消すので、離すのはボタンの側だけ
+    if (!isAudioHeld()) notifyAudioStopped();
   };
 
   return (

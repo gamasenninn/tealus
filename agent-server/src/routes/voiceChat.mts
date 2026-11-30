@@ -38,6 +38,7 @@ import { capToolOutput } from '../lib/voiceChatToolOutput.mts';
 import { requesterRoomIds, scopeToolArgs, filterListRooms, describeToolForVoice } from '../lib/voiceChatRequesterScope.mts';
 import { pool } from '../context/sessionManager.mts';
 import { readRoomConfig } from '../lib/roomConfigPaths.mts';
+import { todayLine } from '../lib/todayLine.mts';
 
 export const router = express.Router();
 
@@ -268,6 +269,9 @@ export function buildInstructions(
     '★ 道具を呼ぶ前に「確認しますね」のように一言だけ挟んでください (黙って待たせない)。',
     '話し言葉で、短く答えてください。聞かれていないことを足さないこと。',
     '役職や呼び方はそのまま残してください。人物のフルネームに言い換えないこと。',
+    // ★ 改善ループ 143: 今日の日付 (Light v2 は 141 から)。会話モードは日付を知らず、「今月」「明日まで」を見当の年月で組んでいた。
+    //   instructions はセッションの安定した接頭辞なので、始めたときの 1 回だけ (日をまたいだ長い会話では古くなる)
+    todayLine(),
   ].join('\n');
 
   // ★ ルーム固有の指示は載せる (2026-09-05)。**そのルームの知識そのもの**で、会話モードが

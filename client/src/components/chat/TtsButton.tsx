@@ -5,7 +5,7 @@ import { notify } from '../../stores/confirmStore';
 import * as browserTts from '../../services/browserTts';
 import { getConfig } from '../../services/clientConfig';
 import { playTtsSrc, stopCurrentTts as stopTtsPlayback, isCurrentTts, ttsGeneration } from '../../services/ttsAudioPlayer';
-import { isAudioHeld } from '../../utils/audioExclusive';
+import { isAudioHeld, notifyAudioStopped } from '../../utils/audioExclusive';
 import { unlockAudio } from '../../services/audioContext';
 
 // ★ #664 「いま鳴っている音」は ttsAudioPlayer の 1 つだけを見る (以前はここにも写しがあった)。
@@ -64,6 +64,7 @@ function TtsButton({ text, roomId }: TtsButtonProps) {
       //   停止ボタンが次の読み上げまで残った。後片付けで onEnded が呼ばれ、audioRef も空になる
       stopTtsPlayback();
       audioRef.current = null;
+      if (!isAudioHeld()) notifyAudioStopped();   // ★ 改善ループ 143: 手で止めたら画面の点灯も離す (TtsStopButton と同じ)
       return;
     }
 

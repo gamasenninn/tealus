@@ -436,8 +436,10 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
                   <input type="checkbox" checked={app.wake_lock || false} onChange={() => handleToggleWakeLock(i)} />
                   <span>画面をONに保つ</span>
                 </label>
-                <label className="app-url-auto-open" title="相手のサイトと取り決めがあるときだけ効きます。メンバーはパスワードなしで開けます">
-                  <input type="checkbox" checked={app.pass || false} onChange={() => handleTogglePass(i)} />
+                {/* ★ 改善ループ 143: 新しく付けられるのはシステム管理者だけ (docs/11 §5.1)。他の人には押せない形で出す (押すと 403 だった)。
+                    付いているものを外すのは誰でもできる */}
+                <label className="app-url-auto-open" title={!isSysAdmin && !app.pass ? '通行証を付けられるのはシステム管理者だけです' : '相手のサイトと取り決めがあるときだけ効きます。メンバーはパスワードなしで開けます'}>
+                  <input type="checkbox" checked={app.pass || false} disabled={!isSysAdmin && !app.pass} onChange={() => handleTogglePass(i)} />
                   <span>Tealus の通行証を添える</span>
                 </label>
               </div>

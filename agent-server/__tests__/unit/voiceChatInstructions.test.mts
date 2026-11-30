@@ -101,3 +101,10 @@ describe('buildInstructions — 知識を載せる (#437)', () => {
     expect(s).toMatch(/フルネーム/);
   });
 });
+
+describe('buildInstructions — 今日の日付 (改善ループ 143)', () => {
+  test('★ 会話モードにも今日の日付 (日本時間) を渡す。Light v2 だけに入っていて、声で「今月」「明日まで」と言われても年月を見当で組んでいた', () => {
+    const s = buildInstructions('朝礼', '/nowhere', deps('', ''));
+    expect(s).toMatch(/今日は \d{4}-\d{2}-\d{2} \([日月火水木金土]\)/);
+  });
+});

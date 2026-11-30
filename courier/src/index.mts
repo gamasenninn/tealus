@@ -9,6 +9,7 @@
  * - 外のコマンド (herdr) はこの機械で execFile (シェルを通さない。引数は形を確かめた値だけ)
  */
 import { execFile } from 'node:child_process';
+import { eventsDay } from './eventsDay.mts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,7 +43,7 @@ function log(line: string): void {
 
 /** 出来事の記録 (本文は入らない)。~/.tealus/courier/events-YYYYMMDD.jsonl */
 function record(event: Record<string, unknown>): void {
-  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const day = eventsDay();
   try {
     fs.appendFileSync(path.join(COURIER_DIR, `events-${day}.jsonl`), JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n');
   } catch { /* 記録の失敗で配達を止めない */ }

@@ -140,6 +140,8 @@ export function playTtsSrc(src: string, { onEnded, onError }: PlayTtsOptions = {
       currentAudio = null;
       useTtsStore.getState().setPlaying(false);
       if (unsubscribeOther) { unsubscribeOther(); unsubscribeOther = null; }
+      // ★ 改善ループ 143: 鳴らせなかったときも点灯を離す (止めるボタン・次の音では currentAudio が先に空になるので、ここは通らない)
+      if (!isAudioHeld()) notifyAudioStopped();
     }
     release(onError ? () => onError(err) : undefined);
   };

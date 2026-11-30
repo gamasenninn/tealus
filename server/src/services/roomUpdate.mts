@@ -55,7 +55,7 @@ export function buildRoomUpdate(
     if (!isSystemAdmin) {
       const before = passUrls(currentAppUrls);
       const added = [...passUrls(app_urls)].filter((u) => !before.has(u));
-      if (added.length > 0) return { ok: false, status: 403, error: '通行証を付けられるのはシステム管理者だけです' };
+      if (added.length > 0) return { ok: false, status: 403, error: '通行証つきのアプリを足す・URL を変えるのはシステム管理者だけです (システム管理者に頼んでください)' };
     }
     sets.push(['app_urls', JSON.stringify(app_urls)]);
   }

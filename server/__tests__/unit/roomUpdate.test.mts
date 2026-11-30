@@ -27,7 +27,7 @@ describe('buildRoomUpdate', () => {
     const cur = [{ url: 'https://a.example/x', pass: true }, { url: 'https://b.example/y' }];
     it('部屋の管理者が通行証を新しく付けると 403', () => {
       const r = buildRoomUpdate({ app_urls: [...cur, { url: 'https://c.example/z', pass: true }] }, { isSystemAdmin: false, currentAppUrls: cur });
-      expect(r).toEqual({ ok: false, status: 403, error: '通行証を付けられるのはシステム管理者だけです' });
+      expect(r).toEqual({ ok: false, status: 403, error: '通行証つきのアプリを足す・URL を変えるのはシステム管理者だけです (システム管理者に頼んでください)' });
     });
     it('付いていなかった URL に付けるのも 403', () => {
       const r = buildRoomUpdate({ app_urls: [cur[0], { url: 'https://b.example/y', pass: true }] }, { isSystemAdmin: false, currentAppUrls: cur });

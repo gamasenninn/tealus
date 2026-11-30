@@ -28,7 +28,8 @@ import { announceRoomJoined } from '../services/roomJoined.mts';
 import { recordHeartbeat, validateHeartbeatBody } from '../services/heartbeats.mts';
 import { emitAgentStatus } from '../services/agentStatus.mts';
 import { readRequester, requesterOf, scopeByRoom, scopeByMessage, requesterRoomCondition } from '../services/requesterScope.mts';
-import { advanceReadCursor } from '../services/readCounts.mts';
+import { advanceReadCursorAndListChanged, countReads } from '../services/readCounts.mts';
+import { announceUnreadChanged } from '../services/unreadChanged.mts';
 import { buildSnippet, escapeLike } from '../services/searchSnippet.mts';
 import { buildBotSearchQuery } from '../services/botSearchQuery.mts';
 import { buildBotMessagesQuery, latestTranscriptionsQuery, parseBotMessagesLimit, transcriptionColumns, buildBotUnreadQuery } from '../services/botMessagesQuery.mts';
@@ -1307,7 +1308,14 @@ router.post('/mark-read', async (req, res) => {
     for (const { id, room_id, created_at } of found.rows) {
       if (seen.has(room_id)) continue;
       seen.add(room_id);
-      await advanceReadCursor(pool, room_id, userId, id, created_at);   // ★ 改善ループ 69
+      // ★ 改善ループ 69 / 143: 人の既読 (routes/read.mts) と同じく、位置が動いた範囲の「既読 N」を部屋へ配る。
+      //   以前は進めるだけで配らず、142 で配り直しが範囲だけになってから、開いている画面に bot の既読が届かなかった
+      const changed = await advanceReadCursorAndListChanged(room_id, userId, id, created_at);
+      if (changed.length > 0) {
+        const counts = await countReads(room_id, changed);
+        getIo().to(room_id).emit('message:read', { room_id, read_counts: counts });
+      }
+      announceUnreadChanged(userId, room_id);
     }
 
     logger.info(`Bot mark-read: ${found.rows.length}/${message_ids.length} messages, ${seen.size} rooms`);

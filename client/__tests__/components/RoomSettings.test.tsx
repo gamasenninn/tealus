@@ -598,3 +598,25 @@ describe('RoomSettings — アプリ一覧の編集 (改善ループ 76)', () =>
     await waitFor(() => expect(api.updateRoom).toHaveBeenCalledWith('room-1', { app_urls: [{ title: '新2', url: 'https://n2.example/' }] }));
   });
 });
+
+describe('RoomSettings — 通行証のチェック (改善ループ 143、docs/11 §5.1)', () => {
+  const room = { id: 'room-1', type: 'group', app_urls: [
+    { title: 'なし', url: 'https://a.example/' },
+    { title: 'あり', url: 'https://b.example/', pass: true },
+  ] } as unknown as Room;
+  const boxes = () => screen.getAllByText('Tealus の通行証を添える').map((s) => s.parentElement!.querySelector('input')!);
+
+  it('★ システム管理者でない部屋の管理者には、付いていないチェックを押せなくする (押すと 403 だった)。付いているものは外せる', async () => {
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findAllByText('Tealus の通行証を添える');
+    const [off, on] = boxes();
+    expect(off).toBeDisabled();
+    expect(on).not.toBeDisabled();
+  });
+
+  it('システム管理者はどちらも押せる', async () => {
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={true} />);
+    await screen.findAllByText('Tealus の通行証を添える');
+    for (const b of boxes()) expect(b).not.toBeDisabled();
+  });
+});

@@ -263,7 +263,9 @@ function SearchPage() {
 
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr);
-    return d.toLocaleDateString('ja-JP', { month: 'short', day: 'numeric' }) +
+    // ★ 改善ループ 143: 検索は全期間が対象なので、今年でない投稿は年も出す (年をまたぐと「12月28日」がどの年か分からない)
+    const year = d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined;
+    return d.toLocaleDateString('ja-JP', { year, month: 'short', day: 'numeric' }) +
       ' ' + d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
   };
 
