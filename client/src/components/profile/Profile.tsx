@@ -102,7 +102,7 @@ function Profile() {
     <div className="profile-container">
       <header className="profile-header">
         <button className="profile-back-btn" onClick={() => navigate(-1)}><ArrowLeft size={22} /></button>
-        <h1>プロフィール</h1>
+        <h1>設定・プロフィール</h1>
       </header>
 
       {message && <div className="profile-message success">{message}</div>}

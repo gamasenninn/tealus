@@ -26,9 +26,11 @@ interface RoomSettingsProps {
   selectRoom: (roomId: string) => Promise<void>;
   /** ★ 2026-10-08 個人設定だけを出す (DM 用。DM にはメンバー管理も管理者向けの設定も出さない) */
   personalOnly?: boolean;
+  /** ★ 改善ループ 148: 個人設定を出さない (グループでは上に別に出すため) */
+  hidePersonal?: boolean;
 }
 
-function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: isSysAdminProp, selectRoom, personalOnly = false }: RoomSettingsProps) {
+function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: isSysAdminProp, selectRoom, personalOnly = false, hidePersonal = false }: RoomSettingsProps) {
   const isAdmin = isAdminProp && !personalOnly;
   const isSysAdmin = isSysAdminProp && !personalOnly;
   const [transcriptionEdit, setTranscriptionEdit] = useState<string>(currentRoom?.allow_member_transcription_edit ? 'member' : 'sender');
@@ -306,7 +308,7 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
     <>
       {error && <div className="member-error">{error}</div>}
 
-      <div className="room-settings-section">
+      {!hidePersonal && <div className="room-settings-section">
         <h3>個人設定</h3>
         <label className="room-setting-toggle">
           <input type="checkbox" checked={continuousPlay} onChange={handleToggleContinuousPlay} />
@@ -316,7 +318,7 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
           <input type="checkbox" checked={!pushMuted} onChange={handleTogglePushMuted} aria-label="このルームの通知" />
           <span>このルームの通知</span>
         </label>
-      </div>
+      </div>}
 
       {isAdmin && (
         <div className="room-settings-section">

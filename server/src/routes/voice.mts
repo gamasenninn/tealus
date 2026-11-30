@@ -114,6 +114,10 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
       reply_to_message: null,
     };
 
+    // ★ 改善ループ 148 (11-30 承認 4): 通知は文字起こしのあとに鳴らす。空 (無音) なら鳴らさない。失敗・長くかかったら鳴らす (postEffects の PushGate)
+    let settleTranscription: (v: string | null) => void = () => {};
+    const transcribed = new Promise<string | null>((r) => { settleTranscription = r; });
+
     // ★ ここから先 (保存のあと) の失敗で 500 を返さない (改善ループ 28 回目)。便は保存済みなので、500 だと画面・無線の送り込みが
     //   送り直して二重の便になり、最初の便は文字起こしが始まらず「処理中」のまま次の再起動まで残る。記録して 201 と文字起こしへ進む
     try {
@@ -132,8 +136,8 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
         // ★ 2026-09-28 (#463): 機械 (is_bot) の分は、ルームの管理者が「機械の投稿も鳴らす」を選んだルームだけ鳴らす
         //   —— トランシーバーは 1 日 57 件・12 人。既定で鳴らすと、止めたい人が各自でオフにするまで鳴り続ける
         push: req.user!.is_bot
-          ? { kind: 'machine', post: { roomId, senderId: userId, senderName: req.user!.display_name, messageId: message.id, body: '🎤 音声メッセージ' } }
-          : { kind: 'human', senderId: userId, payload: { title: req.user!.display_name, body: '🎤 音声メッセージ', data: { roomId, messageId: message.id } } },
+          ? { kind: 'machine', post: { roomId, senderId: userId, senderName: req.user!.display_name, messageId: message.id, body: '🎤 音声メッセージ' }, gate: transcribed }
+          : { kind: 'human', senderId: userId, payload: { title: req.user!.display_name, body: '🎤 音声メッセージ', data: { roomId, messageId: message.id } }, gate: transcribed },
         webhook: { kind: 'on', payload: {
           room: { id: roomId },
           message: webhookMessage({ message: { ...message, type: 'voice', content: null, reply_to: replyTo || null, reply_to_message: fullMessage.reply_to_message || null }, sender: req.user! }),   // ★ 改善ループ 66
@@ -150,7 +154,8 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
     });
 
     // Async transcription (don't await — run in background)
-    transcribeVoiceMessage(message.id, `voices/${req.file.filename}`, io, roomId).catch(err => {
+    transcribeVoiceMessage(message.id, `voices/${req.file.filename}`, io, roomId).then(settleTranscription, (err) => {
+      settleTranscription(null);
       logger.error('Background transcription error:', err);
     });
   } catch (err) {

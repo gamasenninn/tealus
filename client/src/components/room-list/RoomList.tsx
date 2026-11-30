@@ -39,6 +39,8 @@ interface RoomContextMenuState {
   roomId: string;
   roomName: string;
   isHidden: boolean;
+  /** ★ 改善ループ 148: 自分の通知を切っているか (長押しの「通知を切る / 戻す」) */
+  pushMuted: boolean;
 }
 
 function RoomList() {
@@ -261,12 +263,12 @@ function RoomList() {
             }}
             onContextMenu={(e) => {
               e.preventDefault();
-              setContextMenu({ x: e.clientX, y: e.clientY, roomId: room.id, roomName: getRoomDisplayName(room), isHidden: !!room.is_hidden });
+              setContextMenu({ x: e.clientX, y: e.clientY, roomId: room.id, roomName: getRoomDisplayName(room), isHidden: !!room.is_hidden, pushMuted: !!room.push_muted });
             }}
             onTouchStart={(e) => {
               longPressTimer.current = setTimeout(() => {
                 const touch = e.touches[0];
-                setContextMenu({ x: touch.clientX, y: touch.clientY, roomId: room.id, roomName: getRoomDisplayName(room), isHidden: !!room.is_hidden });
+                setContextMenu({ x: touch.clientX, y: touch.clientY, roomId: room.id, roomName: getRoomDisplayName(room), isHidden: !!room.is_hidden, pushMuted: !!room.push_muted });
               }, LONG_PRESS_TIMEOUT);
             }}
             onTouchEnd={() => { if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; } }}
@@ -371,6 +373,20 @@ function RoomList() {
               }
             }}>
               {contextMenu.isHidden ? '↩ 一覧に戻す' : '🙈 一覧から隠す'}
+            </button>
+            {/* ★ 改善ループ 148 (11-30 承認 5): 部屋ごとの通知オフを長押しからも (以前は部屋の「≡」の奥だけで、使っていたのは 2 人) */}
+            <button className="room-context-item" onClick={async () => {
+              const { roomId, pushMuted } = contextMenu;
+              setContextMenu(null);
+              try {
+                const r = await api.setRoomNotification(roomId, !pushMuted);
+                useRoomStore.getState().updateRoomInList(roomId, { push_muted: r.push_muted });
+              } catch (err) {
+                console.error('Room notification error:', err);
+                notifyFailure(pushMuted ? '通知を戻す' : '通知を切る', err);
+              }
+            }}>
+              {contextMenu.pushMuted ? '🔔 このルームの通知を戻す' : '🔕 このルームの通知を切る'}
             </button>
           </div>
         </div>

@@ -7,7 +7,7 @@ import './BottomNav.css';
 const NAV_ITEMS = [
   { path: '/', icon: Home, label: 'ホーム' },
   { path: '/talk', icon: MessageCircle, label: 'トーク' },
-  { path: '/profile', icon: User, label: 'プロフィール' },
+  { path: '/profile', icon: User, label: '設定' },   // ★ 改善ループ 148 (11-30 承認 5): 文字サイズ・通知音などの設定がここにあるのに「プロフィール」では見つからなかった
 ];
 
 function BottomNav() {

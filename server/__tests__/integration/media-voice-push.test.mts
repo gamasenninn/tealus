@@ -67,6 +67,8 @@ describe('アップロードと音声のプッシュ通知 (送り手が人の�
   it('★★ 人が音声を送ると鳴らす (本文は「🎤 音声メッセージ」)', async () => {
     const res = await request(app).post(`/api/rooms/${roomId}/voice`).set('Authorization', `Bearer ${human.token}`).attach('voice', voicePath);
     expect(res.status).toBe(201);
+    // ★ 改善ループ 148: 通知は文字起こしのあとに鳴る (試験では文字起こしが失敗 = null で、鳴らす側に倒れる)
+    for (let i = 0; i < 100 && mockPush.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush.mock.calls[0][2]).toMatchObject({ title: '田中太郎', body: '🎤 音声メッセージ' });
   });
@@ -74,6 +76,7 @@ describe('アップロードと音声のプッシュ通知 (送り手が人の�
   it('★ ボット (トランシーバー等) の音声では鳴らさない', async () => {
     const res = await request(app).post(`/api/rooms/${roomId}/voice`).set('Authorization', `Bearer ${bot.token}`).attach('voice', voicePath);
     expect(res.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 1500));   // ★ 148: 通知は文字起こしのあと。待ってからも鳴らないことを見る
     expect(mockPush).not.toHaveBeenCalled();
   });
 

@@ -27,6 +27,24 @@ export interface Off {
   reason: string;
 }
 
+/**
+ * 改善ループ 148 (11-30 承認 4): 通知を何かのあとに鳴らす (今は音声の文字起こし)。
+ * gate が '' (文字起こしが空 = 無音) で終われば鳴らさない。それ以外 (中身あり・null・失敗)・上限を過ぎたら鳴らす (落とさない)
+ * ★ 待つのは通知だけ。配信・AI 通知は待たない
+ */
+export interface PushGate { gate?: Promise<unknown>; gateTimeoutMs?: number }
+export const PUSH_GATE_TIMEOUT_MS = 30_000;
+
+async function passesGate(g: PushGate): Promise<boolean> {
+  if (!g.gate) return true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), g.gateTimeoutMs ?? PUSH_GATE_TIMEOUT_MS); });
+  try {
+    const v = await Promise.race([g.gate.catch(() => null), timeout]);
+    return v !== '';
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 export interface PostEffects {
   roomId: string;
   /**
@@ -42,7 +60,7 @@ export interface PostEffects {
    *   human   … その部屋のメンバーへ鳴らす。★ 待たずに投げる (移す前の #3 と同じ。失敗は記録して続ける)
    *   machine … 部屋の管理者の設定で鳴らすか決まる (#463)。★ 待ってから戻る (移す前と同じ)
    */
-  push: { kind: 'human'; senderId: string; payload: PushPayload } | { kind: 'machine'; post: MachinePost } | Off;
+  push: ({ kind: 'human'; senderId: string; payload: PushPayload } | { kind: 'machine'; post: MachinePost }) & PushGate | Off;
   /** ③ AI 通知 (`message.created`)。★ 待たずに投げる (移す前の #5 と同じ。fireWebhooks は中で失敗を握る) */
   webhook: { kind: 'on'; payload: WebhookPayload } | Off;
   /**
@@ -67,7 +85,15 @@ export async function announcePost(e: PostEffects): Promise<void> {
   // ★ push_kind: 画面の中の音をプッシュと同じ判定にそろえるため (docs/07 ②、2026-10-08)。
   //   機械の投稿かは経路ごとに決まる (LINE の文字は human、写真は machine) ので、送り手の is_bot では代わりにならない
   if (io) io.to(e.roomId).emit('message:new', { ...e.emit, push_kind: e.push.kind });
-  if (e.push.kind === 'human') {
+  if (e.push.kind !== 'off' && e.push.gate) {
+    // ★ 改善ループ 148: 先に待つものがあれば、待ってから鳴らす (announcePost 自体は待たずに戻る)
+    const p = e.push;
+    void passesGate(p).then(async (ok) => {
+      if (!ok) { logger.info(`push: 文字起こしが空なので鳴らしません room=${e.roomId}`); return; }
+      if (p.kind === 'human') await sendPushToRoomMembers(e.roomId, p.senderId, p.payload);
+      else await pushMachinePost(p.post);
+    }).catch((err: unknown) => logger.warn('Push notification failed: ' + errorText(err)));
+  } else if (e.push.kind === 'human') {
     // ★ 待たずに投げ、失敗 (reject) は記録して続ける。★★ 2026-10-02 まで try/catch で、reject は握れていなかった
     //   (sendPushToRoomMembers は async なので同期の例外は出ない)。LINE (#13) は移す前から .catch で捨てていた
     //   Promise.resolve で包むのは、Promise を返さない差し替え (テストの jest.fn()) でも .catch で落ちないため。呼ぶのは同期のまま
@@ -75,7 +101,7 @@ export async function announcePost(e: PostEffects): Promise<void> {
       logger.warn('Push notification failed: ' + (errorText(err)));
     });
   }
-  if (e.push.kind === 'machine') await pushMachinePost(e.push.post);
+  else if (e.push.kind === 'machine') await pushMachinePost(e.push.post);
   if (e.webhook.kind === 'on') {
     // ★ #650 ⑤ CC ブリッジの受け付けは ③ と同じ on/off (docs/14 §4)。CC_INTAKE=server のときだけ動く (それ以外は agent-server が webhook で受ける)。
     //   ★ fireWebhooks より先に写しを渡す (fireWebhooks は payload を後から書き換える)

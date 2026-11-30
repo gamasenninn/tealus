@@ -204,6 +204,10 @@ function MemberList({ roomId, onClose }: MemberListProps) {
           </div>
         </div>
 
+        {/* ★ 改善ループ 148 (11-30 承認 5): 個人設定 (このルームの通知・音声の連続再生) をメンバー一覧より上へ。
+            以前はメンバー一覧・追加/退会ボタンの下にあり、部屋ごとの通知オフを使っていた人は 254 の所属のうち 2 件だった */}
+        <RoomSettings roomId={roomId} currentRoom={currentRoom} isAdmin={false} isSysAdmin={false} selectRoom={selectRoom} personalOnly />
+
         <h3>メンバー一覧</h3>
 
         {error && <div className="member-error">{error}</div>}
@@ -257,6 +261,7 @@ function MemberList({ roomId, onClose }: MemberListProps) {
           isAdmin={isAdmin}
           isSysAdmin={isSysAdmin}
           selectRoom={selectRoom}
+          hidePersonal
         />
 
         <button className="member-close-btn" onClick={onClose}>閉じる</button>
