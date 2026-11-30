@@ -5,15 +5,16 @@ const mockMetadata = jest.fn();
 jest.mock('sharp', () => ({ __esModule: true, default: jest.fn(() => ({ metadata: mockMetadata })) }));
 const mockThumb = jest.fn();
 jest.mock('../../src/services/thumbnail.mts', () => ({ generateThumbnail: (...a: unknown[]) => mockThumb(...a) }));
-jest.mock('../../src/utils/logger.mts', () => ({ logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() } }));
 
 import { mediaExtras } from '../../src/services/mediaExtras.mts';
 import { logger } from '../../src/utils/logger.mts';
 
+let warn: jest.SpyInstance;
+// logger は全体の差し替え (テスト用) を使い、警告だけ見張る (ファイルごとに差し替えない。logIsolationGuard)
 beforeEach(() => {
+  warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
   mockMetadata.mockReset().mockResolvedValue({ width: 640, height: 480 });
   mockThumb.mockReset().mockResolvedValue('thumbnails/a_thumb.jpg');
-  (logger.warn as jest.Mock).mockClear();
 });
 
 describe('mediaExtras', () => {
@@ -32,7 +33,7 @@ describe('mediaExtras', () => {
   test('寸法を読めなくても止めない (警告を残して null)', async () => {
     mockMetadata.mockRejectedValue(new Error('broken'));
     expect(await mediaExtras('/m/a.png', 'image/png', { tag: '[t]' })).toEqual({ width: null, height: null, thumbnailPath: 'thumbnails/a_thumb.jpg' });
-    expect((logger.warn as jest.Mock).mock.calls[0][0]).toMatch(/^\[t\] 画像の寸法を読めません/);
+    expect(String(warn.mock.calls[0][0])).toMatch(/^\[t\] 画像の寸法を読めません/);
   });
 
   test('サムネイルが投げても止めない', async () => {
@@ -50,3 +51,5 @@ describe('mediaExtras', () => {
     expect(mockThumb).toHaveBeenCalledWith('/m/a.jpg', 'image/unknown');
   });
 });
+
+afterEach(() => { warn.mockRestore(); });
