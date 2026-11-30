@@ -240,7 +240,8 @@ async function requireMessageAccess(req: Request, res: Response, next: NextFunct
 
   try {
     const msg = await pool.query<{ room_id: string }>(
-      'SELECT m.room_id FROM messages m WHERE m.id = $1',
+      // ★ リファクタリングループ 27: 消した投稿は無いものとして扱う (bot の口・文字起こしの口と同じ。以前は付け外しでき、部屋に配っていた)
+      'SELECT m.room_id FROM messages m WHERE m.id = $1 AND NOT m.is_deleted',
       [messageId]
     );
     if (msg.rows.length === 0) {
@@ -374,14 +375,20 @@ messageRouter.patch('/:tagId', async (req, res) => {
   const messageId = (req.params as { id: string; tagId: string }).id;
   const tagId = (req.params as { tagId: string }).tagId;
   const { is_done, priority } = req.body;
+  // ★ リファクタリングループ 27: 済みの印は真偽値だけ (以前は 'abc' で DB の変換が落ちて 500、'yes' は真として通った。bot の口と同じ)
+  if (is_done !== undefined && is_done !== null && typeof is_done !== 'boolean') return res.status(400).json({ error: 'is_done は true か false で渡してください' });
+  // 優先度は整数 (以前は 'abc' で DB の変換が落ちて 500)。範囲は決めていない (画面は 0〜3 を送る)
+  if (priority !== undefined && priority !== null && !Number.isInteger(priority)) return res.status(400).json({ error: 'priority は整数で渡してください' });
 
   try {
-    await pool.query(
+    const updated = await pool.query(
       `UPDATE message_tags
        SET is_done = COALESCE($1, is_done), priority = COALESCE($2, priority)
        WHERE message_id = $3 AND tag_id = $4`,
       [is_done, priority, messageId, tagId]
     );
+    // 付いていないタグを直しても success を返していた (何も変わっていないのに部屋へ配っていた)
+    if (updated.rowCount === 0) return res.status(404).json({ error: 'この投稿にそのタグは付いていません' });
 
     res.json({ success: true });
     await announceMessageTags(messageId, req.messageRoomId);
@@ -400,10 +407,12 @@ messageRouter.delete('/:tagId', async (req, res) => {
   const tagId = (req.params as { tagId: string }).tagId;
 
   try {
-    await pool.query(
+    const removed = await pool.query(
       'DELETE FROM message_tags WHERE message_id = $1 AND tag_id = $2',
       [messageId, tagId]
     );
+    // ★ リファクタリングループ 27 の見直し: 付いていないタグを外しても success を返し、部屋に配っていた (PATCH と同じ形)
+    if (removed.rowCount === 0) return res.status(404).json({ error: 'この投稿にそのタグは付いていません' });
 
     res.json({ success: true });
     await announceMessageTags(messageId, req.messageRoomId);

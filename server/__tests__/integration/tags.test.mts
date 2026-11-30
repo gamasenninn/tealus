@@ -274,6 +274,31 @@ describe('Tags API', () => {
   // POST /api/messages/:id/tags — メッセージにタグ付け
   // ============================================
   describe('POST /api/messages/:id/tags', () => {
+    // ★ リファクタリングループ 27 (12-01): 消した投稿にもタグを付け外しでき、部屋に message:tags を配っていた。
+    //   bot の口 (タグの済み) は消した投稿を断っていた。人の口も揃える
+    it('★ 消した投稿にはタグを付け外しできない (404)', async () => {
+      const tag = (await request(app).post(`/api/messages/${messageId}/tags`).set('Authorization', `Bearer ${user1.token}`).send({ name: 'TODO' })).body.tag;
+      await getTestPool().query('UPDATE messages SET is_deleted = true WHERE id = $1', [messageId]);
+      const auth = { Authorization: `Bearer ${user1.token}` };
+      expect((await request(app).post(`/api/messages/${messageId}/tags`).set(auth).send({ name: '重要' })).status).toBe(404);
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${tag.id}`).set(auth).send({ is_done: true })).status).toBe(404);
+      expect((await request(app).delete(`/api/messages/${messageId}/tags/${tag.id}`).set(auth)).status).toBe(404);
+    });
+
+    it('★ 済みの印は真偽値だけ (400)・付いていないタグは 404 (以前はどちらも success)', async () => {
+      const tag = (await request(app).post(`/api/messages/${messageId}/tags`).set('Authorization', `Bearer ${user1.token}`).send({ name: 'TODO' })).body.tag;
+      const auth = { Authorization: `Bearer ${user1.token}` };
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${tag.id}`).set(auth).send({ is_done: 'abc' })).status).toBe(400);
+      const other = (await request(app).post(`/api/rooms/${roomId}/tags`).set(auth).send({ name: '付けていない' })).body.tag;
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${other.id}`).set(auth).send({ is_done: true })).status).toBe(404);
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${tag.id}`).set(auth).send({ is_done: true })).status).toBe(200);
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${tag.id}`).set(auth).send({ is_done: 'yes' })).status).toBe(400);   // 以前は真として通った
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${tag.id}`).set(auth).send({ priority: 'abc' })).status).toBe(400);
+      expect((await request(app).patch(`/api/messages/${messageId}/tags/${tag.id}`).set(auth).send({ is_done: null, priority: 2 })).status).toBe(200);   // 優先度だけの直し
+      expect((await request(app).delete(`/api/messages/${messageId}/tags/${other.id}`).set(auth)).status).toBe(404);   // 付いていないタグを外す
+      expect((await request(app).get(`/api/messages/${messageId}/tags`).set(auth)).status).toBe(200);
+    });
+
     it('should add a tag to a message', async () => {
       const tagRes = await request(app)
         .post(`/api/rooms/${roomId}/tags`)
