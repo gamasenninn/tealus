@@ -62,6 +62,10 @@ cd ../rtc-server && npm install      # postinstall で bundle を自動再ビル
 cd ../dashboard  && npm install      # postinstall で dashboard/dist を自動再ビルド（管理画面 /system）
 ```
 
+> ★ **Windows の PowerShell 5.1 は `&&` が使えません。** `&&` の所で行を分けて、1 つずつ打ってください (`cd server` → `npm install` → `cd ../client` → …)。
+>
+> ★ **client の `npm install` は、その場で画面を作り直して本番へ出します** (postinstall の `vite build`)。本体を先に再起動したい版 (CHANGELOG の ★ に「本体の再起動を、client のビルドより先に」とある版) では、ここは `npm install --ignore-scripts` にして、手順 5 で本体を再起動したあとで `npm run build` してください。
+
 > `agent-server` の `npm install` 忘れは、AI エージェント（Light/Deep）や cc-* ブリッジが動かない典型原因です。
 
 ### 3. ★ DB を更新（migration）
@@ -129,7 +133,7 @@ server（ポート 3000） → agent-server → rtc-server →（使っていれ
 ### MCP（tealus-mcp を使っている場合）
 
 - ツール（例: `send_form`）が増えたバージョンに上げたら、**Claude Code をフル再起動**してください。in-app reload や `/mcp` 再接続では stdio 子プロセスが生き残り、反映されません。
-- `.mcp.json` でバージョンをタグ固定している運用（例: `github:gamasenninn/tealus-mcp#v0.14.6`）は、**pin を新しいタグに上げてから**フル再起動が必要です。
+- `.mcp.json` か `~/.claude.json` でバージョンをタグ固定している運用（例: `github:gamasenninn/tealus-mcp#v0.21.0`）は、**pin を新しいタグに上げてから**フル再起動が必要です。★ このディレクトリのように `~/.claude.json` 側に置いていると `.mcp.json` は読まれないので、直すのは `~/.claude.json` の方です。
 
 ---
 
@@ -171,6 +175,9 @@ cd server && npm run migrate      # 046〜050 の 5 本が流れる
 ```bash
 npx -y github:gamasenninn/tealus-mcp#v0.20.0 < /dev/null     # ★ 最後まで流す (途中で止めない)
 ```
+
+> ★ PowerShell 5.1 は `<` を使えません。`cmd /c "npx -y github:gamasenninn/tealus-mcp#v0.20.0 < NUL"` と打ってください (2026-11-30 に v0.21.0 で最後まで流れることを確かめた)。
+> ★ Docker (`docker-compose.full.yml`) では、ホストで流してもコンテナには効きません。上げたあと `docker exec tealus_agent_server_prod npx -y github:gamasenninn/tealus-mcp#v0.20.0 < /dev/null` を 1 回 (コンテナを作り直すたびに要ります)。
 
 - agent-server が起動する tealus-mcp が **v0.17.0 → v0.20.0** に上がりました (アシスタントがタスク一覧を読む・足す・直す。期限つき)。版はコードの中 (`agent-server/src/lib/mcpPackages.mts`) なので設定は要りません
 - ★ 上げて最初の起動は npx のダウンロードで遅く、AI の道具が時間切れで 1 つも出ないことがあります。上の 1 行を先に流しておけば起きません。`TEALUS_USER_ID and TEALUS_PASSWORD are required` で止まれば取り置きは済んでいます。★ 途中で打ち切ると、欠けたキャッシュが残って道具が出ないままになります

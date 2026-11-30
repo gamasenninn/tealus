@@ -54,7 +54,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       if ((e as CustomEvent<{ messageId: string }>).detail.messageId === message.id) {
         const audio = audioRef.current;
         // ★ 改善ループ 140: 連続再生の 2 本目以降も「始めた」を知らせる (知らせないと読み上げ・添付音声と重なった)
-        if (audio) { window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } })); audio.play()?.catch(() => setIsPlaying(false)); setIsPlaying(true); }
+        if (audio) { window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } })); audio.play()?.catch(handlePlayFailed); setIsPlaying(true); }
       }
     };
     window.addEventListener('voice:edit', editHandler);
@@ -98,7 +98,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       window.dispatchEvent(new CustomEvent('voice:started', { detail: { messageId: message.id } }));
       audio.volume = (parseInt(localStorage.getItem('voiceVolume') || '80')) / 100;
       // ★ 断られたら (iPhone の自動再生の制限など) 再生中の見た目を戻す (2026-10-29 改善ループ 22 回目。以前は鳴らないまま「再生中」)
-      audio.play()?.catch(() => setIsPlaying(false));
+      audio.play()?.catch(handlePlayFailed);
     }
     setIsPlaying(!isPlaying);
   };
@@ -127,7 +127,16 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     setProgress(0);
     if (localStorage.getItem('voiceContinuousPlay') === 'true') {
       window.dispatchEvent(new CustomEvent('voice:ended', { detail: { messageId: message.id } }));
+    } else {
+      // ★ 改善ループ 145: 連続再生が OFF (既定) なら、聞き終わったら点灯を離す。以前は合図が出ず、
+      //   144 で点灯の持ち主を部屋にいる間 1 つにしてから、部屋を出るまで点いたままになった
+      window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
     }
+  };
+  // ★ 改善ループ 145: 鳴らせなかった (自動再生の制限・読み込みの失敗) ときも点灯を離す。「始めた」は先に知らせている
+  const handlePlayFailed = () => {
+    setIsPlaying(false);
+    window.dispatchEvent(new CustomEvent('voice:stop-continuous'));
   };
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -192,6 +201,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
         onLoadedMetadata={handleLoadedMetadata}
         onDurationChange={handleDurationChange}
         onEnded={handleEnded}
+        onError={() => { if (isPlaying) handlePlayFailed(); }}
         preload="metadata"
       />
       <button className="voice-play-btn" onClick={handlePlayPause}>

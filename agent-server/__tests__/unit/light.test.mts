@@ -137,3 +137,11 @@ describe('splitMessage — 改行の位置で切る (改善ループ 144)', () =
     expect(splitMessage('x'.repeat(8500), 4000).map((c) => c.length)).toEqual([4000, 4000, 500]);
   });
 });
+
+describe('splitMessage — 空白だけの塊は出さない (改善ループ 145)', () => {
+  test('★ 末尾の改行の列が 1 つの塊になっても投稿しない (本体が 400 で断る)', () => {
+    const chunks = splitMessage('a'.repeat(3990) + '\n'.repeat(30), 4000);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].startsWith('a')).toBe(true);
+  });
+});

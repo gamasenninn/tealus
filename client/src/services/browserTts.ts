@@ -66,6 +66,8 @@ function speakInternal(text: string): void {
     if (currentUtterance === u) {
       currentUtterance = null;
       useTtsStore.getState().setPlaying(false);
+      // ★ 改善ループ 145: 鳴らせなかったときも点灯を離す。cancel() (止めた・他の音が始まった) は currentUtterance を先に空にするので、ここは通らない
+      if (!isAudioHeld()) notifyAudioStopped();
     }
   };
   window.speechSynthesis.speak(u);

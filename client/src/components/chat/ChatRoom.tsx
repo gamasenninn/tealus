@@ -65,7 +65,7 @@ function ChatRoom() {
   const { showAppPanel, setShowAppPanel, activeAppIndex, setActiveAppIndex, appUrls } = useAppPanel(currentRoom, roomId);
   // #607 「通行証を添える」が付いたアプリは、通行証つきの入口 URL で開く (docs/11 §5.3)
   const appFrameSrc = useAppPassUrl(roomId, appUrls[activeAppIndex], activeAppIndex, showAppPanel);
-  useVoiceContinuousPlay(messages);
+  useVoiceContinuousPlay(messages, roomId);
 
   // Search params
   const targetMsgId = searchParams.get('msg');
@@ -202,7 +202,7 @@ function ChatRoom() {
             <span className="call-status-label">{callStatus.state === 'waiting' ? '待機中' : '通話中'}</span>
           </button>
         ) : (
-          <button className="chat-header-btn" onClick={() => setShowCallConfirm(true)} title="通話"><Phone size={18} /></button>
+          <button className="chat-header-btn" onClick={() => setShowCallConfirm(true)} title="通話" aria-label="通話"><Phone size={18} /></button>
         ))}
         {/* #405 Realtime 音声会話 (docs/08 §12)。★ 開けたルームにだけ出す — 既定 false なので
             開けていないルームではボタンは 1 つも増えない。トランシーバー接続中は音が重なるので出さない */}
@@ -211,19 +211,20 @@ function ChatRoom() {
             className="chat-header-btn"
             onClick={() => setShowVoiceChat(true)}
             title="AI と話す"
+            aria-label="AI と話す"
           >
             <Mic size={18} />
           </button>
         )}
-        <button className="chat-header-btn" onClick={() => navigate(`/rooms/${roomId}/gallery`)} title="ファイル"><Image size={18} /></button>
+        <button className="chat-header-btn" onClick={() => navigate(`/rooms/${roomId}/gallery`)} title="ファイル" aria-label="ファイル"><Image size={18} /></button>
         {/* #472 検索結果から来た部屋では、新しく積まずに前の検索画面へ戻る (← 2 回で元の部屋に戻れる) */}
         <button className="chat-header-btn" onClick={() => {
           const a = roomSearchAction(location.state, roomId);
           if (a.type === 'back') navigate(-1); else navigate(a.to);
-        }}><Search size={18} /></button>
+        }} title="検索" aria-label="検索"><Search size={18} /></button>
         {/* ★ 2026-10-08 DM にも出す (中身は個人設定だけ、MemberList)。それまで DM の通知を切る手段が無かった */}
         {currentRoom && (
-          <button className="chat-header-btn" onClick={() => setShowMembers(true)}>≡</button>
+          <button className="chat-header-btn" onClick={() => setShowMembers(true)} title="メンバー・設定 (このルームの通知もここ)" aria-label="メンバー・設定">≡</button>
         )}
       </header>
 

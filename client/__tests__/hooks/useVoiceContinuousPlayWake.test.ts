@@ -56,4 +56,13 @@ describe('useVoiceContinuousPlay の点灯 (改善ループ 144)', () => {
     await flush();
     expect(releases).toBe(1);
   });
+
+  it('★ 改善ループ 145: 部屋が変わったら前の部屋の点灯を離す (パソコンの 2 列の画面は作り直されない)', async () => {
+    const { rerender } = renderHook(({ r }) => useVoiceContinuousPlay([], r), { initialProps: { r: 'A' } });
+    window.dispatchEvent(new CustomEvent('voice:started'));
+    await flush();
+    rerender({ r: 'B' });
+    await flush();
+    expect(releases).toBe(1);
+  });
 });

@@ -14,7 +14,7 @@ import { scrollIntoContainer } from '../utils/scrollWithin';
  * ★ 取りに行っている間 (request は非同期) に「離す」が来たら、取れたあとで離す (以前は空振りして点いたまま残った)
  * ★ 画面を隠すとブラウザが点灯を外すので、戻ったとき、まだ要るなら取り直す
  */
-export function useVoiceContinuousPlay(messages: Message[]): void {
+export function useVoiceContinuousPlay(messages: Message[], roomId?: string): void {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
@@ -76,5 +76,6 @@ export function useVoiceContinuousPlay(messages: Message[]): void {
       document.removeEventListener('visibilitychange', handleVisibility);
       releaseWakeLock();
     };
-  }, []);
+    // ★ 改善ループ 145: 部屋が変わったら作り直す (パソコンの 2 列の画面では ChatRoom が作り直されず、前の部屋の点灯が持ち越された)
+  }, [roomId]);
 }
