@@ -13,6 +13,7 @@ import { roleLabel, isAdmin } from '../../utils/permissions';
 import ContextMenu, { type ContextMenuItem, type ContextMenuState } from '../chat/ContextMenu';
 import { ArrowLeft, Pencil, Ban, CheckCircle } from 'lucide-react';
 import type { User } from '../../types';
+import { useConfirm } from '../../stores/confirmStore';
 import './AdminDashboard.css';
 
 
@@ -28,6 +29,7 @@ function AdminDashboard() {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [error, setError] = useState('');
+  const confirm = useConfirm();
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   useEffect(() => {
@@ -50,28 +52,21 @@ function AdminDashboard() {
   };
 
   const handleCreate = async (formData: AdminUserPayload) => {
-    try {
-      await api.createAdminUser(formData);
-      setShowCreateForm(false);
-      await loadUsers();
-    } catch (err) {
-      throw err;
-    }
+    await api.createAdminUser(formData);   // 失敗は UserForm が受けて出す (以前の catch は投げ直すだけだった)
+    setShowCreateForm(false);
+    await loadUsers();
   };
 
   const handleUpdate = async (formData: AdminUserPayload) => {
-    try {
-      await api.updateAdminUser(editingUser!.id, formData);
-      setEditingUser(null);
-      await loadUsers();
-    } catch (err) {
-      throw err;
-    }
+    await api.updateAdminUser(editingUser!.id, formData);
+    setEditingUser(null);
+    await loadUsers();
   };
 
   const handleToggleActive = async (targetUser: User) => {
     // ★ 止めるときだけ確かめる (押すとすぐ止まり、本人の端末も切れる。2026-10-30 利用者判断 5)。戻すときは確かめない
-    if (targetUser.is_active && !window.confirm(`${targetUser.display_name} さんを無効化しますか? すぐにログインできなくなり、開いている端末も切れます`)) return;
+    // ★ リファクタリングループ 24: アプリの確認窓で (window.confirm は PWA で出方が違う・出ないことがある。管理画面ではここと削除された投稿の 2 か所だけだった)
+    if (targetUser.is_active && !(await confirm({ body: `${targetUser.display_name} さんを無効化しますか? すぐにログインできなくなり、開いている端末も切れます`, okLabel: '無効化', danger: true }))) return;
     try {
       await api.updateAdminUserStatus(targetUser.id, !targetUser.is_active);
       await loadUsers();

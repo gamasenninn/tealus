@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import type { DeletedMessageEntry } from '../../services/api';
+import { useConfirm } from '../../stores/confirmStore';
 
 function fmt(ts: string) {
   return new Date(ts).toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -15,6 +16,7 @@ function DeletedMessages() {
   const [items, setItems] = useState<DeletedMessageEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const confirm = useConfirm();
 
   const load = async () => {
     try {
@@ -28,7 +30,8 @@ function DeletedMessages() {
   useEffect(() => { load(); }, []);
 
   const restore = async (item: DeletedMessageEntry) => {
-    if (!window.confirm(`「${item.room_name ?? ''}」の ${item.sender_display_name} さんの投稿を戻しますか?`)) return;
+    // ★ リファクタリングループ 24: アプリの確認窓で (window.confirm は PWA で出方が違う・出ないことがある)
+    if (!(await confirm({ body: `「${item.room_name ?? ''}」の ${item.sender_display_name} さんの投稿を戻しますか?`, okLabel: '戻す' }))) return;
     try {
       await api.restoreAdminDeletedMessage(item.message_id);
       await load();
