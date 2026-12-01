@@ -208,16 +208,25 @@ router.post('/', async (req, res) => {
   if (req.user!.is_bot && req.get(REQUESTER_HEADER) !== undefined && otherIds.length > 0) {
     return res.status(403).json({ error: 'AI の道具からは、人を入れた部屋を作れません' });
   }
-  if (otherIds.length > 0) {
-    const ok = await pool.query<{ n: number }>('SELECT count(*)::int n FROM users WHERE id = ANY($1::uuid[]) AND is_active = true', [otherIds]);
-    if (ok.rows[0].n !== otherIds.length) return res.status(400).json({ error: 'メンバーに指定できないユーザーが含まれています' });
-  }
+  // ★ リファクタリングループ 40 (12-01): 確かめの 2 つの問い合わせも try の中。以前は外にあり、DB が失敗すると
+  //   Express 4 は拾わないので応答が返らず、画面は時間切れまで待った
+  let sameNameCount: number;
+  try {
+    if (otherIds.length > 0) {
+      const ok = await pool.query<{ n: number }>('SELECT count(*)::int n FROM users WHERE id = ANY($1::uuid[]) AND is_active = true', [otherIds]);
+      if (ok.rows[0].n !== otherIds.length) return res.status(400).json({ error: 'メンバーに指定できないユーザーが含まれています' });
+    }
 
-  // ★ 同じ名前のグループが既にいくつあるか (2026-11-05 小野さん判断 2)。作れるが知らせる。
-  //   11-02 に人とボットが同じ名前の部屋を 1 つずつ作った (ボットの list_rooms は自分が入っている部屋しか返さないので、
-  //   作る側は気づけなかった)。数だけ返す (どの部屋か・誰がいるかは、入っていない人には出さない)
-  const sameName = await pool.query<{ n: number }>(
-    "SELECT count(*)::int n FROM rooms WHERE type = 'group' AND lower(btrim(name)) = lower(btrim($1))", [name]);
+    // ★ 同じ名前のグループが既にいくつあるか (2026-11-05 小野さん判断 2)。作れるが知らせる。
+    //   11-02 に人とボットが同じ名前の部屋を 1 つずつ作った (ボットの list_rooms は自分が入っている部屋しか返さないので、
+    //   作る側は気づけなかった)。数だけ返す (どの部屋か・誰がいるかは、入っていない人には出さない)
+    const sameName = await pool.query<{ n: number }>(
+      "SELECT count(*)::int n FROM rooms WHERE type = 'group' AND lower(btrim(name)) = lower(btrim($1))", [name]);
+    sameNameCount = sameName.rows[0].n;
+  } catch (err) {
+    logger.error('Create room check error:', err);
+    return res.status(500).json({ error: E.SERVER_ERROR });
+  }
 
   // ★ リファクタリングループ 29 (12-01): 取引は withTransaction (ROLLBACK の失敗で元のエラーを隠さない)。
   //   保存のあとの処理 (メンバーの取り直し・知らせ) は取引の外。以前は同じ try にあり、そこで失敗すると COMMIT 済みなのに
@@ -272,7 +281,7 @@ router.post('/', async (req, res) => {
   } catch (err) {
     logger.error(`Create room: 部屋は作れたが、メンバーの取り直し・知らせに失敗 room=${room.id}`, err);
   }
-  res.status(201).json({ room, members: membersFor(req.user!, members), same_name_rooms: sameName.rows[0].n });
+  res.status(201).json({ room, members: membersFor(req.user!, members), same_name_rooms: sameNameCount });
 });
 
 /**
