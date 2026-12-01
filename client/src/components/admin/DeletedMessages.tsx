@@ -2,10 +2,8 @@ import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import type { DeletedMessageEntry } from '../../services/api';
 import { useConfirm } from '../../stores/confirmStore';
+import { formatAdminDateTime } from '../../utils/format';
 
-function fmt(ts: string) {
-  return new Date(ts).toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
 
 /**
  * 削除された投稿 (2026-10-30 利用者判断 3、docs/02 deleted_message_contents)。
@@ -53,7 +51,7 @@ function DeletedMessages() {
           <tbody>
             {items.map((item) => (
               <tr key={item.message_id}>
-                <td>{fmt(item.deleted_at)}</td>
+                <td>{formatAdminDateTime(item.deleted_at)}</td>
                 <td>{item.room_name ?? '(1 対 1)'}</td>
                 <td>{item.sender_display_name}</td>
                 <td>{item.deleted_by_display_name ?? '—'}</td>

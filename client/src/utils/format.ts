@@ -59,3 +59,17 @@ export function formatDateSmartYear(dateStr: string, opts: { month: 'long' | 'sh
   const date = d.toLocaleDateString('ja-JP', { year, month: opts.month, day: 'numeric' });
   return opts.withTime ? `${date} ${formatClockTime(dateStr)}` : date;
 }
+
+/**
+ * 管理画面の日時 'YYYY/MM/DD HH:MM' (year: false で 'MM/DD HH:MM')。見ている人の時刻。null・壊れた値は「—」。
+ * リファクタリングループ 43 (12-01): アクセスログ・削除した投稿が同じ整形を写しで持ち、
+ * 配達役の状態は 1 画面の中で「12/1」と「12/01」が混ざっていた
+ */
+export function formatAdminDateTime(ts: string | null | undefined, opts: { year?: boolean } = {}): string {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (!isFinite(d.getTime())) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  const md = `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return opts.year === false ? md : `${d.getFullYear()}/${md}`;
+}

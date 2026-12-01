@@ -3,7 +3,7 @@
  * 集約前 (VoiceBubble/VoiceEditModal の formatTime, MessageBubble の formatTime) の振る舞いを固定。
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { formatDuration, formatClockTime, formatRelativeDay, localDateKey, formatDateSmartYear } from '../src/utils/format';
+import { formatDuration, formatClockTime, formatRelativeDay, localDateKey, formatDateSmartYear, formatAdminDateTime } from '../src/utils/format';
 
 describe('formatDuration', () => {
   it('0 / NaN / Infinity は "0:00"', () => {
@@ -90,5 +90,23 @@ describe('formatDateSmartYear', () => {
   });
   it('withTime なら時刻を添える (HH:MM)', () => {
     expect(formatDateSmartYear(new Date(2026, 1, 3, 9, 5).toISOString(), { month: 'short', withTime: true, now })).toMatch(/ 09:05$/);
+  });
+});
+
+// リファクタリングループ 43 (12-01): 管理画面の日時。AccessLog・DeletedMessages が同じ整形を写しで持ち、
+// 配達役の状態は 1 画面の中で「12/1」と「12/01」が混ざっていた
+describe('formatAdminDateTime', () => {
+  const ts = new Date(2026, 11, 1, 9, 5).toISOString();   // 見ている人の時刻で 12/1 9:05
+  it('年つき: YYYY/MM/DD HH:MM', () => {
+    expect(formatAdminDateTime(ts)).toBe('2026/12/01 09:05');
+  });
+  it('年なし: MM/DD HH:MM', () => {
+    expect(formatAdminDateTime(ts, { year: false })).toBe('12/01 09:05');
+  });
+  it('null・空・壊れた値は「—」', () => {
+    expect(formatAdminDateTime(null)).toBe('—');
+    expect(formatAdminDateTime(undefined)).toBe('—');
+    expect(formatAdminDateTime('')).toBe('—');
+    expect(formatAdminDateTime('こわれた')).toBe('—');
   });
 });

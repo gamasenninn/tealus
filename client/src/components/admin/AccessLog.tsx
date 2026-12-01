@@ -1,20 +1,15 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { roleLabel } from '../../utils/permissions';
+import { formatAdminDateTime } from '../../utils/format';
 
 // server 応答 (集計 API): users は last_view_at、matrix はルーム別内訳。型は api.ts の getAdminAccessLog が持つ
 type AccessLogData = Awaited<ReturnType<typeof api.getAdminAccessLog>>;
 type AccessLogUser = AccessLogData['users'][number];
 type AccessLogMatrixRow = AccessLogData['matrix'][number];
 
-// 日時整形 (null は「—」)
-function fmt(ts: string | null | undefined) {
-  if (!ts) return '—';
-  return new Date(ts).toLocaleString('ja-JP', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
+// 日時整形 (null は「—」)。管理画面で共通 (リファクタリングループ 43)
+const fmt = (ts: string | null | undefined) => formatAdminDateTime(ts);
 
 // 最終アクティブ = 最終投稿 と 最終閲覧 の新しい方
 function latest(a: string | null | undefined, b: string | null | undefined) {

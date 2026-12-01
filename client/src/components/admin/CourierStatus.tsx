@@ -1,6 +1,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { api } from '../../services/api';
 import type { CourierEntry, CourierBridgeBeat } from '../../services/api';
+import { formatAdminDateTime } from '../../utils/format';
 
 /** 配達役 (courier/) の状態の名前を日本語に (courier/src/tick.mts の BridgeState) */
 const STATE_LABEL: Record<string, string> = {
@@ -26,7 +27,7 @@ const SAME_AS_START_MS = 5_000;
 function ago(iso: string | undefined, now: number, startedAt?: string): string {
   if (!iso) return '—';
   if (startedAt && Math.abs(new Date(iso).getTime() - new Date(startedAt).getTime()) <= SAME_AS_START_MS) {
-    return `${new Date(startedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} より前から`;
+    return `${formatAdminDateTime(startedAt, { year: false })} より前から`;
   }
   const m = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
   if (m < 1) return '1 分以内';
@@ -76,7 +77,7 @@ function CourierStatus() {
         return (
           <div key={c.user_id} style={{ marginBottom: 24 }}>
             <p>
-              {c.display_name} の最後の鼓動: {new Date(c.last_seen).toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+              {c.display_name} の最後の鼓動: {formatAdminDateTime(c.last_seen, { year: false })}
             </p>
             {stale && <div className="admin-error">★ 鼓動が 5 分以上来ていません。配達役が止まっているかもしれません (下の一覧は止まる前の様子です)</div>}
             {c.info?.problem && <div className="admin-error">★ {c.info.problem}</div>}
