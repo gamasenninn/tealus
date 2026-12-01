@@ -162,8 +162,11 @@ function readEvents(project: string): CcEvent[] {
  * - `since` が見つからない (trim で消えた / 別 project の id) → **残っている全件**。
  *   取りこぼすより多く送る方に倒す。件数はログに出す (黙って落とさない)
  */
-function backlogSince(events: CcEvent[], since: string | undefined, project: string): CcEvent[] {
+export function backlogSince(events: CcEvent[], since: string | undefined, project: string): CcEvent[] {
   if (!since) return [];
+  // ★ 最初の一致から数える (2026-12-01 ループ 39 で確かめた)。同じ id は編集で積み直されることがあり (ccIntakeUpdated)、
+  //   id だけでは「1 回目まで受け取った人」と「2 回目まで」を区別できない。最後の一致にすると前者は間の便を黙って落とす。
+  //   最初の一致なら後者に間の便と 2 回目を送り直すだけ (取りこぼすより多く送る方に倒す、上の方針と同じ)
   const idx = events.findIndex((e) => e.id === since);
   if (idx >= 0) return events.slice(idx + 1);
   logger.warn(`[cc-stream] since=${since} が queue に見つかりません (trim 済みの可能性)。残り ${events.length} 件を全て送ります (project=${project})`);

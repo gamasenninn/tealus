@@ -32,4 +32,11 @@ describe('cc-queue の口の写しが一致する', () => {
     expect(bodies[0][0]).toBe(bodies[1][0]);
     expect(bodies[0][0]).toContain('id?: string;');
   });
+
+  it('★ backlogSince の since の探し方 (どちらも最初の一致から。最後の一致は取りこぼす、ループ 39)', () => {
+    const finds = srcs.map((s) => pick(s, /const idx = (events\.find\w*\([^;]+\));/g));
+    expect(finds.map((f) => f.length)).toEqual([1, 1]);
+    expect(finds[0][0]).toBe(finds[1][0]);
+    expect(finds[0][0]).toBe('events.findIndex((e) => e.id === since)');
+  });
 });
