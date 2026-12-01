@@ -63,3 +63,26 @@ export async function scopeByMessage(req: Request, res: Response, next: NextFunc
 export function requesterRoomCondition(roomCol: string, paramIdx: number): string {
   return `EXISTS (SELECT 1 FROM room_members rq WHERE rq.room_id = ${roomCol} AND rq.user_id = $${paramIdx})`;
 }
+
+/**
+ * 印 (X-Tealus-Requester) が付いた呼び出しが使ってよい口 (リファクタリングループ 45、2026-12-01 小野さん判断 B)。
+ * ★ 一覧の外は 403。口ごとに絞りを足す方式は新しい口で足し忘れる (セキュリティチェックループの E でも 1 回起きた) ので、既定で閉じる。
+ *   一覧は tealus-mcp の道具が呼ぶ口 (12-01 に全部数えた)。道具に新しい口を足すときは、ここに足し、その口で印による絞りも入れる
+ * ★ 部屋の削除は今のまま許す (bot 1 人の部屋だけ消せる。続けるかは小野さんの返事待ち)
+ * ★ 道は /api を外したもの。Express の道は大文字小文字を分けないので、小文字にして比べる
+ */
+const REQUESTER_ALLOWED: Array<{ method?: string; re: RegExp }> = [
+  { method: 'POST', re: /^\/auth\/login\/?$/ },
+  { re: /^\/bot(\/|$)/ },                                  // AI の口 (部屋の中身を読み書きする口は印で絞る。status・heartbeat・既読など bot 自身のことは絞らない)
+  { re: /^\/rooms\/[^/]+\/messages(\/|$)/ },               // 投稿の口 (messages.mts で依頼した人のメンバーを見る)
+  { method: 'POST', re: /^\/rooms\/?$/ },                  // 部屋の作成 (人を入れた部屋は断る、rooms.mts)
+  { method: 'DELETE', re: /^\/rooms\/[^/]+\/?$/ },         // 部屋の削除 (bot 1 人の部屋だけ)
+];
+
+/** app の /api の口より前に置く。印が無ければ何もしない (人の画面・cc ブリッジ・LINE) */
+export function requesterAllowlist(req: Request, res: Response, next: NextFunction): Response | void {
+  if (req.get(REQUESTER_HEADER) === undefined) return next();
+  const p = req.path.toLowerCase();
+  if (REQUESTER_ALLOWED.some((r) => (!r.method || r.method === req.method) && r.re.test(p))) return next();
+  return res.status(403).json({ error: 'AI の道具からはこの口を使えません' });
+}

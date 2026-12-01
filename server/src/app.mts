@@ -67,6 +67,7 @@ import { router as ssoRoutes } from './routes/sso.mts';
 import { agentUrl, rtcUrl, mcpHttpUrl } from './lib/upstream.mts';
 import { errorText } from './utils/logFormat.mts';
 import { installAsyncErrorCatch } from './middleware/asyncErrors.mts';
+import { requesterAllowlist } from './services/requesterScope.mts';
 
 // ★ リファクタリングループ 41: async の口の失敗も受け止める (Express 4 は拾わず、応答が返らなかった)。返すのは最後の errorHandler (#603)
 installAsyncErrorCatch();
@@ -229,6 +230,9 @@ app.use('/mcp', createProxyMiddleware({
   changeOrigin: true,
   pathRewrite: (path) => '/mcp' + path,
 }));
+
+// ★ リファクタリングループ 45 (12-01 小野さん判断 B): 頼んだ人の印つきの呼び出し (AI の道具) は、許した口だけ。/api のどの口より前
+app.use('/api', requesterAllowlist);
 
 // LINE Bridge (#288 Phase 1): signature verify 用に raw body 必須、express.json() より前に register
 // (= json parser が global で先に走ると req.body が parsed object 化、raw bytes 失われて HMAC 計算 fail)

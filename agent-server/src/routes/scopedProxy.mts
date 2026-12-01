@@ -16,6 +16,14 @@ import { errorText } from '../lib/logFormat.mts';
 
 const HOP = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'x-tealus-requester', 'keep-alive', 'upgrade']);
 
+/** 道 (query を除く) が /api/ で始まり、. や .. の段・符号化した / . \・逆斜線・空の段を含まないか */
+export function isPlainApiPath(url: string): boolean {
+  const p = url.split('?')[0];
+  if (!p.startsWith('/api/')) return false;
+  if (/%2f|%2e|%5c|\\/i.test(p)) return false;
+  return p.slice(1).split('/').every((seg, i, all) => seg !== '.' && seg !== '..' && (seg !== '' || i === all.length - 1));
+}
+
 export function createScopedProxy({ upstream }: { upstream: () => string }): express.Router {
   const router = express.Router();
   router.use('/:token', async (req: Request, res: Response) => {
@@ -30,6 +38,12 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
     const requesterId = requesterForToken(String(req.params.token));
     if (!requesterId) {
       res.status(403).json({ error: '中継の鍵が無効です (期限切れ)' });
+      return;
+    }
+    // ★ リファクタリングループ 45 (12-01): 流すのは本体の /api/ の道だけ。本体の印の一覧 (requesterAllowlist) は /api にしか無く、
+    //   ほかの道 (/mcp・/agent-api・/media・/rtc) へ流すと印による絞りの外に出られた。崩れた道 (..・符号化した / や .・逆斜線・//) も断る
+    if (!isPlainApiPath(req.url)) {
+      res.status(403).json({ error: '中継は本体の /api/ の道だけ流します' });
       return;
     }
     const headers = new Headers();

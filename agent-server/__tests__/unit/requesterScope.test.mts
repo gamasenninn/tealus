@@ -91,6 +91,23 @@ describe('中継 /tealus-scoped/<鍵>/', () => {
     expect(seen[0].requester).toBe(U);
   });
 
+  it.each([
+    '/mcp',
+    '/agent-api/cc-queue/pending',
+    '/media/x.png',
+    '/api',
+    '/api/../mcp',
+    '/api/%2e%2e/mcp',
+    '/api/bot%2f..%2f..%2fmcp',
+    '/api//bot/rooms',
+    '/api/bot%5c..%5cmcp',   // 符号化した逆斜線 (生の逆斜線は送る側が / に直して .. を畳むので、ここまで届かない)
+  ])('★ /api/ の外・崩れた道は 403 で、本体へ流さない: %s (リファクタリングループ 45)', async (p) => {
+    const t = issueScopedToken(U);
+    const res = await request(appWith()).get(`/tealus-scoped/${t}${p}`);
+    expect(res.status).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
   it('知らない鍵・期限切れの鍵は 403 で、本体へ流さない', async () => {
     const res = await request(appWith()).get('/tealus-scoped/0000/api/bot/rooms');
     expect(res.status).toBe(403);
