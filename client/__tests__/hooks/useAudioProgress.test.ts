@@ -72,3 +72,16 @@ describe('useAudioProgress', () => {
     expect(result.current.progress).toBe(0);
   });
 });
+
+// リファクタリングループ 48 (12-01): 長さがまだ分からない (webm は最初 Infinity) うちにバーを押すと、
+// 有限でない位置を入れていた (ブラウザは TypeError を投げる)。押しても何もしない
+describe('useAudioProgress — 長さが分からないうちのバー', () => {
+  it.each([Infinity, NaN, 0])('★ 長さ %s ではバーを押しても位置を変えない', (d) => {
+    let set: unknown = 'まだ';
+    const audio = { duration: d, get currentTime() { return 0; }, set currentTime(v: unknown) { set = v; } } as unknown as HTMLAudioElement;
+    const { result } = renderHook(() => useAudioProgress({ current: audio }));
+    const bar = { getBoundingClientRect: () => ({ left: 0, width: 100 }) };
+    act(() => { result.current.seekToClick({ clientX: 50, currentTarget: bar } as never); });
+    expect(set).toBe('まだ');
+  });
+});

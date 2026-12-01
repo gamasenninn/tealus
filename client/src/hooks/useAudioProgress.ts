@@ -28,7 +28,8 @@ export function useAudioProgress(audioRef: React.RefObject<HTMLAudioElement | nu
   /** 再生バーを押した所へ飛ぶ */
   const seekToClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
     const audio = audioRef.current;
-    if (!audio || !audio.duration) return;
+    // ★ ループ 48: 長さがまだ分からない (Infinity) うちは飛ばない。以前は有限でない位置を入れて TypeError になった
+    if (!audio || !isFinite(audio.duration) || audio.duration <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     audio.currentTime = ((e.clientX - rect.left) / rect.width) * audio.duration;
   }, [audioRef]);
