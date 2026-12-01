@@ -13,6 +13,7 @@ import { quoteText } from '../../utils/replyQuote';
 import './VoiceBubble.css';
 import { withReason } from '../../utils/errorText';
 import { readVoiceVolume } from '../../utils/voiceVolume';
+import { useAudioProgress } from '../../hooks/useAudioProgress';
 
 // types.ts の Transcription.status には中間状態 'transcribing' / 'formatting' が
 // 無いため local に widen する (socket 'voice:status' が届ける値)。
@@ -36,13 +37,13 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
   // ★ 送った文字の便と同じ文が 2 回並ばないよう畳む。再生ボタンは残し、押せば広がる
   const [foldOpen, setFoldOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<VoiceHistoryEntry[]>([]);
   const [isRetranscribing, setIsRetranscribing] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // ★ リファクタリングループ 47: 進み具合は手直しの窓と共通 (hooks/useAudioProgress)
+  const { progress, duration, audioHandlers, seekToClick, reset: resetProgress } = useAudioProgress(audioRef);
   const confirm = useConfirm();
 
   // Listen for edit/history/play trigger
@@ -74,9 +75,9 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     return subscribeAudioStarted(message.id, () => {
       audioRef.current?.pause();
       setIsPlaying(false);
-      setProgress(0);
+      resetProgress();
     });
-  }, [message.id, isPlaying]);
+  }, [message.id, isPlaying, resetProgress]);
 
   // ★ 改善ループ 146: 点灯を離すのは、通話・会話モード・録音が音を掴んでいないときだけ (読み上げの道と同じ守り)
   const releaseScreen = () => { releaseScreenIfFree(); };
@@ -97,28 +98,9 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     setIsPlaying(!isPlaying);
   };
 
-  const handleTimeUpdate = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (isFinite(audio.duration) && audio.duration > 0) {
-      setDuration(audio.duration);
-      setProgress((audio.currentTime / audio.duration) * 100);
-    }
-  };
-
-  const handleLoadedMetadata = () => {
-    const audio = audioRef.current;
-    if (audio && isFinite(audio.duration)) setDuration(audio.duration);
-  };
-
-  const handleDurationChange = () => {
-    const audio = audioRef.current;
-    if (audio && isFinite(audio.duration)) setDuration(audio.duration);
-  };
-
   const handleEnded = () => {
     setIsPlaying(false);
-    setProgress(0);
+    resetProgress();
     if (localStorage.getItem('voiceContinuousPlay') === 'true') {
       notifyVoiceMessage(VOICE_ENDED, message.id);
     } else {
@@ -134,15 +116,6 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     if ((err as { name?: string } | undefined)?.name === 'AbortError') return;
     releaseScreen();
   };
-
-  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    const audio = audioRef.current;
-    if (!audio || !audio.duration) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    audio.currentTime = (x / rect.width) * audio.duration;
-  };
-
 
   const handleStartEdit = () => {
     setIsEditing(true);
@@ -193,9 +166,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       <audio
         ref={audioRef}
         src={`/media/${filePath}`}
-        onTimeUpdate={handleTimeUpdate}
-        onLoadedMetadata={handleLoadedMetadata}
-        onDurationChange={handleDurationChange}
+        {...audioHandlers}
         onEnded={handleEnded}
         onError={() => { if (isPlaying) handlePlayFailed(); }}
         preload="metadata"
@@ -203,7 +174,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       <button className="voice-play-btn" onClick={handlePlayPause}>
         {isPlaying ? '⏸' : '▶'}
       </button>
-      <div className="voice-progress-area" onClick={handleSeek}>
+      <div className="voice-progress-area" onClick={seekToClick}>
         <div className="voice-progress-track">
           <div className="voice-progress-fill" style={{ width: `${progress}%` }} />
         </div>

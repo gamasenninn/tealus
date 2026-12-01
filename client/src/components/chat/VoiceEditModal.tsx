@@ -14,6 +14,7 @@ import { voiceEditKeyAction } from '../../utils/voiceEditKeys';
 import { applyAddress } from '../../utils/voiceAddress';
 import { isGuest as isGuestRole } from '../../utils/permissions';
 import { readVoiceVolume } from '../../utils/voiceVolume';
+import { useAudioProgress } from '../../hooks/useAudioProgress';
 
 interface VoiceEditModalProps {
   messageId: string;
@@ -93,9 +94,8 @@ function VoiceEditModal({
   // 音声再生 state (#248)
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
+  // ★ リファクタリングループ 47: 進み具合は吹き出しと共通 (hooks/useAudioProgress)
+  const { progress, duration, currentTime, audioHandlers, seekToClick, seekBy, reset: resetProgress } = useAudioProgress(audioRef);
 
   const nav = selectItems
     ? navFor(selectItems(messages, userId as string, currentRoom ?? null), currentId)
@@ -126,9 +126,7 @@ function VoiceEditModal({
     setEditText(originalText);
     setSaveError(null);
     setIsPlaying(false);
-    setProgress(0);
-    setCurrentTime(0);
-    setDuration(0);
+    resetProgress({ duration: true });
     if (audioRef.current) {
       audioRef.current.volume = readVoiceVolume();
     }
@@ -166,47 +164,9 @@ function VoiceEditModal({
     setIsPlaying(!isPlaying);
   };
 
-  const handleTimeUpdate = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (isFinite(audio.duration) && audio.duration > 0) {
-      setDuration(audio.duration);
-      setCurrentTime(audio.currentTime);
-      setProgress((audio.currentTime / audio.duration) * 100);
-    }
-  };
-
-  const handleLoadedMetadata = () => {
-    const audio = audioRef.current;
-    if (audio && isFinite(audio.duration)) setDuration(audio.duration);
-  };
-
-  const handleDurationChange = () => {
-    const audio = audioRef.current;
-    if (audio && isFinite(audio.duration)) setDuration(audio.duration);
-  };
-
-  /** 自分の再生バー (トランシーバーの経路) を相対でシークする */
-  const seekBy = (by: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const dur = Number.isFinite(audio.duration) ? audio.duration : Infinity;
-    audio.currentTime = Math.min(Math.max(audio.currentTime + by, 0), dur);
-    handleTimeUpdate();
-  };
-
   const handleEnded = () => {
     setIsPlaying(false);
-    setProgress(0);
-    setCurrentTime(0);
-  };
-
-  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    const audio = audioRef.current;
-    if (!audio || !audio.duration) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    audio.currentTime = (x / rect.width) * audio.duration;
+    resetProgress();
   };
 
 
@@ -342,9 +302,7 @@ function VoiceEditModal({
               key={currentId}
               ref={audioRef}
               src={audioUrl}
-              onTimeUpdate={handleTimeUpdate}
-              onLoadedMetadata={handleLoadedMetadata}
-              onDurationChange={handleDurationChange}
+              {...audioHandlers}
               onEnded={handleEnded}
               preload="metadata"
             />
@@ -357,7 +315,7 @@ function VoiceEditModal({
             >
               {isPlaying ? '⏸' : '▶'}
             </button>
-            <div className="voice-edit-progress" onClick={handleSeek}>
+            <div className="voice-edit-progress" onClick={seekToClick}>
               <div className="voice-edit-progress-track">
                 <div className="voice-edit-progress-fill" style={{ width: `${progress}%` }} />
               </div>
