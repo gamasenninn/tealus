@@ -71,7 +71,8 @@ describe('POST /api/sso/app-login', () => {
     expect(b64urlDecode(sig).equals(expected)).toBe(true);
 
     const claims = JSON.parse(b64urlDecode(body).toString('utf8'));
-    expect(claims).toMatchObject({ v: 1, typ: 'login', aud: AUD, sub: user.user.id, name: '田中太郎', state: STATE });
+    // ★ #672 (12-01 小野さん判断 A): login_id は本人が変えられない欄。相手側は表示名でなくこれで人を決める
+    expect(claims).toMatchObject({ v: 1, typ: 'login', aud: AUD, sub: user.user.id, name: '田中太郎', login_id: 'EMP001', state: STATE });
     expect(claims.exp - claims.iat).toBe(60);
     expect(claims.iat).toBeGreaterThanOrEqual(before);
     // ★ ログインは部屋にも行き先にも結びつかない
@@ -111,6 +112,11 @@ describe('POST /api/sso/app-login', () => {
     await getTestPool().query("UPDATE users SET role = 'guest' WHERE id = $1", [user.user.id]);
     expectNoLogin(await post(user, { aud: AUD, state: STATE }));
     await getTestPool().query("UPDATE users SET role = 'user', is_bot = true WHERE id = $1", [user.user.id]);
+    expectNoLogin(await post(user, { aud: AUD, state: STATE }));
+  });
+
+  it('★ 社外の窓口の口座には出さない (#672、12-01 小野さん判断)', async () => {
+    await getTestPool().query('UPDATE users SET is_external_contact = true WHERE id = $1', [user.user.id]);
     expectNoLogin(await post(user, { aud: AUD, state: STATE }));
   });
 

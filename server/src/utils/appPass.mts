@@ -26,6 +26,8 @@ export interface AppPassClaims {
   sub: string;
   /** 表示名 (相手側の記入者の欄に使う。docs/11 §6.2) */
   name: string;
+  /** ★ #672 (12-01): 本人が変えられない欄 (ログイン ID)。相手側は表示名でなくこれで人を決める (表示名は本人が変えられる) */
+  login_id: string;
   /** 行き先のページ (パス + 問い合わせ)。署名の中に入れて、書き換えられないようにする */
   to: string;
 }

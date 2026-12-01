@@ -85,6 +85,8 @@ describe('POST /api/rooms/:id/app-pass', () => {
     const claims = JSON.parse(b64urlDecode(body).toString('utf8'));
     expect(claims).toMatchObject({
       v: 1, aud: 'https://apps.example.com', room: roomId, sub: member.user.id, name: '田中太郎', to: '/close/qrpos/?pmode=tana',
+      // ★ #672 (12-01 小野さん判断 A): 本人が変えられない欄。相手側は表示名でなくこれで人を決める
+      login_id: 'EMP001',
     });
     expect(claims.iat).toBeGreaterThanOrEqual(before);
     expect(claims.exp - claims.iat).toBe(120);
@@ -120,6 +122,11 @@ describe('POST /api/rooms/:id/app-pass', () => {
 
   it('★ 機械のアカウント (is_bot) には、メンバーでも出さない', async () => {
     await getTestPool().query('UPDATE users SET is_bot = true WHERE id = $1', [member.user.id]);
+    expectNoPass(await post(member, { index: 0, url: APP }));
+  });
+
+  it('★ 社外の窓口の口座には、メンバーでも出さない (#672、12-01 小野さん判断)', async () => {
+    await getTestPool().query('UPDATE users SET is_external_contact = true WHERE id = $1', [member.user.id]);
     expectNoPass(await post(member, { index: 0, url: APP }));
   });
 
@@ -190,12 +197,21 @@ describe('POST /api/rooms/portal-links/:id/app-pass', () => {
     expect(b64urlDecode(sig).equals(expected)).toBe(true);
     expect(JSON.parse(b64urlDecode(body).toString('utf8'))).toMatchObject({
       aud: 'https://apps.example.com', room: 'home', sub: user.user.id, name: '佐藤次郎', to: '/close/',
+      login_id: user.user.login_id,
     });
   });
 
   it('★ ゲストには出さない (タブ自体がゲストには見えない #282)', async () => {
     const id = await addLink('https://apps.example.com/close/', true);
     await getTestPool().query("UPDATE users SET role = 'guest' WHERE id = $1", [user.user.id]);
+    const res = await post(user, id);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe(NO_PASS);
+  });
+
+  it('★ 社外の窓口の口座には出さない (#672)', async () => {
+    const id = await addLink('https://apps.example.com/close/', true);
+    await getTestPool().query('UPDATE users SET is_external_contact = true WHERE id = $1', [user.user.id]);
     const res = await post(user, id);
     expect(res.status).toBe(404);
     expect(res.body.error).toBe(NO_PASS);

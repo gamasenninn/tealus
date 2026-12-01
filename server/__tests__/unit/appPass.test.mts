@@ -16,7 +16,7 @@ function b64urlDecode(s: string): Buffer {
 
 describe('signAppPass', () => {
   const claims = {
-    aud: 'https://example.com', room: 'r-1', sub: 'u-1', name: '田中太郎', to: '/close/a/?x=1',
+    aud: 'https://example.com', room: 'r-1', sub: 'u-1', name: '田中太郎', login_id: 'EMP001', to: '/close/a/?x=1',
   };
 
   it('v1.中身.署名 の 3 つに分かれ、base64url の文字だけを使う', () => {

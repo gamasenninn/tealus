@@ -19,12 +19,14 @@ export interface AppLoginClaims {
   aud: string;
   sub: string;
   name: string;
+  /** ★ #672 (12-01): 本人が変えられない欄 (ログイン ID)。相手側は表示名でなくこれで人を決める (表示名は本人が変えられる) */
+  login_id: string;
   state: string;
 }
 
 export function signAppLogin(key: Buffer, claims: AppLoginClaims, nowSec: number): string {
   const payload = {
-    v: 1, typ: 'login', aud: claims.aud, sub: claims.sub, name: claims.name, state: claims.state,
+    v: 1, typ: 'login', aud: claims.aud, sub: claims.sub, name: claims.name, login_id: claims.login_id, state: claims.state,
     iat: nowSec, exp: nowSec + APP_LOGIN_TTL_SEC,
   };
   const body = b64url(Buffer.from(JSON.stringify(payload), 'utf8'));

@@ -13,6 +13,7 @@ import { attachMedia, attachTranscriptions, type AttachableMessage } from '../se
 import { announceRoomJoined, announceRoomUpdated } from '../services/roomJoined.mts';
 import { rememberRoomMedia } from '../services/deletedMedia.mts';
 import { signAppPass, passTarget, buildGateUrl, loadAppPassKey } from '../utils/appPass.mts';
+import { appPassRefusal } from '../services/appPassEligibility.mts';
 import { buildRoomUpdate, isValidRoomName, ROOM_NAME_ERROR } from '../services/roomUpdate.mts';
 import { imageExt, imageOnlyFilter, imageUploadError, singleImage } from '../utils/imageUpload.mts';
 import { REQUESTER_HEADER } from '../services/requesterScope.mts';
@@ -499,7 +500,7 @@ router.get('/:id', requireMember, async (req, res) => {
  * 出せないときは refuse を呼んで null を返す (refuse が応答を返す)
  */
 function issueAppPass(
-  url: string, room: string, user: { id: string; display_name: string }, refuse: (why: string) => unknown,
+  url: string, room: string, user: { id: string; display_name: string; login_id: string }, refuse: (why: string) => unknown,
 ): string | null {
   const target = passTarget(url);
   // ★ passTarget は http: のほか、パスが // や /\ で始まる https も断る (よそへ飛ばされないため)
@@ -507,7 +508,7 @@ function issueAppPass(
   const key = loadAppPassKey(target.host);
   if (!key) { refuse(`鍵が無い (${target.host})`); return null; }
   const token = signAppPass(key, {
-    aud: target.origin, room, sub: user.id, name: user.display_name, to: target.to,
+    aud: target.origin, room, sub: user.id, name: user.display_name, login_id: user.login_id, to: target.to,
   }, Math.floor(Date.now() / 1000));
   return buildGateUrl(target, token);
 }
@@ -524,9 +525,9 @@ router.post('/portal-links/:id/app-pass', async (req, res) => {
     logger.info(`[app-pass] 出さない: portal=${linkId} user=${req.user!.id} — ${why}`);
     return res.status(404).json({ error: APP_PASS_UNAVAILABLE });
   };
-  if (isGuest(req.user)) return refuse('ゲスト');
-  if (req.user!.is_bot) return refuse('機械のアカウント');
   try {
+    const notFor = await appPassRefusal(req.user!);   // ★ ゲスト・機械・社外の窓口 (#672)
+    if (notFor) return refuse(notFor);
     const r = await pool.query<{ url: string; pass: boolean }>(
       'SELECT url, pass FROM portal_links WHERE id = $1 AND is_active = true', [linkId],
     );
@@ -557,11 +558,10 @@ router.post('/:id/app-pass', requireMember, async (req, res) => {
     logger.info(`[app-pass] 出さない: room=${roomId} user=${req.user!.id} index=${index} — ${why}`);
     return res.status(404).json({ error: APP_PASS_UNAVAILABLE });
   };
-  // ★ 改善ループ 9 回目の G: ホームの口はゲストを断っていたのに、部屋の口は断っていなかった (docs/11 §1 の「通さない人」)
-  if (isGuest(req.user)) return refuse('ゲスト');
-  // ★ 機械のアカウントは多くの部屋のメンバーなので、メンバーであることを人の印にしない
-  if (req.user!.is_bot) return refuse('機械のアカウント');
   try {
+    // ★ ゲスト・機械・社外の窓口 (#672) は、メンバーでも出さない (services/appPassEligibility。3 つの口で同じ)
+    const notFor = await appPassRefusal(req.user!);
+    if (notFor) return refuse(notFor);
     const r = await pool.query<{ app_urls: Array<{ url?: unknown; pass?: unknown }> | null }>(
       'SELECT app_urls FROM rooms WHERE id = $1', [roomId],
     );
