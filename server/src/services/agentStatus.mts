@@ -27,8 +27,3 @@ export function emitAgentStatus(roomId: string, p: AgentStatusPayload): void {
   seqByRoom.set(roomId, statusSeqOf(roomId) + 1);
   getIo().to(roomId).emit('agent:status', { agent_id: p.agent_id, room_id: roomId, status: p.status, message: p.message, display_name: p.display_name });
 }
-
-/** テスト用 */
-export function _resetStatusSeq(): void {
-  seqByRoom.clear();
-}

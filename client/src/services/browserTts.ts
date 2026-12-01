@@ -99,7 +99,3 @@ export function cancel(): void {
     useTtsStore.getState().setPlaying(false);
   }
 }
-
-export function isSupported(): boolean {
-  return typeof window !== 'undefined' && !!window.speechSynthesis;
-}

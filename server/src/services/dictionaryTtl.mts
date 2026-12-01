@@ -16,7 +16,6 @@
  *
  * 手書き出力の Turtle 準拠性は round-trip (n3 Parser) テストで担保している。
  */
-import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { VocabularyEntry } from './transcriptionConfig.mts';
@@ -91,12 +90,3 @@ export async function writeLocalTtl(filePath: string, entries: VocabularyEntry[]
 /** local.ttl の既定 path (env override 可)。agent-server 側の読み取り path と対にする。 */
 export const DEFAULT_LOCAL_TTL_PATH = process.env.LOCAL_TTL_PATH
   || path.join(import.meta.dirname, '../../config/dictionary.local.ttl');
-
-/** DEFAULT_LOCAL_TTL_PATH の親ディレクトリが存在するか (書き出し先の健全性 check 用) */
-export function localTtlDirExists(): boolean {
-  try {
-    return fs.existsSync(path.dirname(DEFAULT_LOCAL_TTL_PATH));
-  } catch {
-    return false;
-  }
-}
