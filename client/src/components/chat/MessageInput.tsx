@@ -538,12 +538,15 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
   };
 
   const sendStamp = async (stamp: Stamp) => {
+    const replyToId = replyTo?.id ?? null;
     try {
       await api.request('POST', `/rooms/${roomId}/messages`, {
         content: stamp.id,
         type: 'stamp',
+        reply_to: replyToId,   // ★ ループ 36 返信中なら返信先を付ける (以前は帯を消すだけで送っていなかった)
       });
-      clearReplyTo();
+      // 送っている間に別の投稿へ返信を付け替えていたら、その帯は残す (音声の送り直しと同じ)
+      if (useMessageStore.getState().replyTo?.id === replyToId) clearReplyTo();
       collapse();   // #513 送ったら畳む
       await useMessageStore.getState().fetchMessages(roomId);
       window.dispatchEvent(new CustomEvent('scroll:bottom'));

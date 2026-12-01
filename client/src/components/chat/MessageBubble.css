@@ -462,3 +462,9 @@
   cursor: pointer;
   text-align: left;
 }
+
+/* ★ リファクタリングループ 36 返信のスタンプは引用の箱で吹き出しが広がる。自分の投稿ではスタンプを右へ寄せる */
+.bubble.own.stamp-only .bubble-stamp {
+  display: block;
+  margin-left: auto;
+}

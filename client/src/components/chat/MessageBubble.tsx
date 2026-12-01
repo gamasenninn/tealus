@@ -286,7 +286,8 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
           onTouchMove={handleTouchMove}
         >
           {renderForwardHeader()}
-          {message.type !== 'voice' && !isStamp && renderReply()}
+          {/* ★ ループ 36 返信のスタンプにも引用元を出す (以前はスタンプだけ外していた) */}
+          {message.type !== 'voice' && renderReply()}
           {isStampDeleted ? (
             <p className="bubble-text stamp-deleted">このスタンプは削除されました</p>
           ) : isStamp ? (

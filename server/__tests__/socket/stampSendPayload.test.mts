@@ -85,6 +85,18 @@ describe("#9' スタンプを送る: 送る中身", () => {
     expect(recorded.preview).toEqual([]);
   });
 
+  it('★ 返信のスタンプは、配信にも引用元 (reply_to_message) を載せる (リファクタリングループ 36)', async () => {
+    const target = (await getTestPool().query<{ id: string }>(
+      `INSERT INTO messages (room_id, sender_id, content, type) VALUES ($1, $2, '元の投稿', 'text') RETURNING id`, [roomId, sender.id])).rows[0].id;
+    const res = await send({ content: stampId, type: 'stamp', reply_to: target });
+    expect(res.status).toBe(201);
+    expect(res.body.message.reply_to).toBe(target);
+    await settle();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].reply_to).toBe(target);
+    expect(emitted[0].reply_to_message).toEqual(expect.objectContaining({ id: target, content: '元の投稿', sender_display_name: 'スタンプの人' }));
+  });
+
   it('★ REST のテキスト (stamp 以外) は今までどおり何も付けない (#9 は触らない)', async () => {
     const res = await send({ content: 'REST のテキスト https://example.com' });
     expect(res.status).toBe(201);

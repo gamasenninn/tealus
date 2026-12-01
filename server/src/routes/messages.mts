@@ -91,6 +91,7 @@ router.post('/', async (req: Request, res: Response) => {
     if (type === 'stamp') {
       const emitted: AttachableMessage = { ...message, sender_display_name: req.user!.display_name, sender_avatar_url: req.user!.avatar_url };
       await attachStamps([emitted]);
+      await attachReplies([emitted]);   // ★ 返信のスタンプは引用元も配る (ループ 36。履歴の一覧と同じ形)
       await announcePost({
         roomId,
         emit: emitted,
