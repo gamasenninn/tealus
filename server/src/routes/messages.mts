@@ -453,15 +453,18 @@ router.delete('/:msgId', async (req: Request, res: Response) => {
     // ★ 消す直前の本文と「誰が・いつ」を退避してから消す (2026-10-30 利用者判断 3、docs/02 deleted_message_contents)。
     //   messages.content は今までどおり null (本文を読む口は変えない)。見る・戻すのは全体の管理者だけ
     //   ★ 1 つの文で行う (退避だけ残って消えない・消えて退避が無い、を作らない)
-    await pool.query(
+    // ★ ループ 37 まだ消えていないときだけ消す。もう消えていれば 200 だけ返し、知らせ直さない
+    //   (以前は 2 回目の DELETE でも更新時刻を進め、message:deleted と webhook を送り直していた)
+    const updated = await pool.query(
       `WITH saved AS (
          INSERT INTO deleted_message_contents (message_id, content, deleted_by)
          SELECT id, content, $2 FROM messages WHERE id = $1 AND is_deleted = false
          ON CONFLICT (message_id) DO NOTHING
        )
-       UPDATE messages SET is_deleted = true, content = null, updated_at = now() WHERE id = $1`,
+       UPDATE messages SET is_deleted = true, content = null, updated_at = now() WHERE id = $1 AND is_deleted = false`,
       [msgId, userId]
     );
+    if ((updated.rowCount ?? 0) === 0) return res.json({ message: '削除しました' });
 
     const io = getIo();
     const roomId = (req.params as { id: string }).id;
