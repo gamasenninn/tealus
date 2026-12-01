@@ -11,7 +11,7 @@ import { getIo } from '../io-registry.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { parseLimit } from '../utils/queryLimit.mts';
 import { escapeLike } from '../services/searchSnippet.mts';
-import { findOrCreateTag, attachTagToMessage, tagsOfMessage } from '../services/tagRepo.mts';
+import { findOrCreateTag, attachTagToMessage, tagsOfMessage, LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
 
 /**
  * ★ #496 投稿のタグの変化を部屋に知らせる (その投稿の今のタグ一覧を丸ごと)。
@@ -88,7 +88,7 @@ roomRouter.get('/', async (req, res) => {
     const result = await pool.query<TagWithUsageRow>(
       `SELECT t.*, COUNT(mt.message_id)::int AS usage_count
        FROM tags t
-       LEFT JOIN message_tags mt ON mt.tag_id = t.id
+       ${LIVE_TAG_USES_JOIN}
        WHERE t.room_id = $1
        GROUP BY t.id
        ORDER BY usage_count DESC, t.created_at DESC`,
@@ -164,7 +164,7 @@ roomRouter.get('/suggest', async (req, res) => {
     const result = await pool.query<TagWithUsageRow>(
       `SELECT t.*, COUNT(mt.message_id)::int AS usage_count
        FROM tags t
-       LEFT JOIN message_tags mt ON mt.tag_id = t.id
+       ${LIVE_TAG_USES_JOIN}
        WHERE t.room_id = $1 AND t.name LIKE $2
        GROUP BY t.id
        ORDER BY usage_count DESC
@@ -190,7 +190,7 @@ roomRouter.get('/todo', async (req, res) => {
     const result = await pool.query<TagWithUsageRow>(
       `SELECT t.*, COUNT(mt.message_id)::int AS usage_count
        FROM tags t
-       LEFT JOIN message_tags mt ON mt.tag_id = t.id
+       ${LIVE_TAG_USES_JOIN}
        WHERE t.room_id = $1 AND t.is_todo = true
        GROUP BY t.id
        ORDER BY t.name`,
@@ -385,7 +385,7 @@ globalRouter.get('/all', async (req, res) => {
       `SELECT t.name, t.is_todo, COUNT(mt.message_id)::int AS total_usage
        FROM tags t
        JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = $1
-       LEFT JOIN message_tags mt ON mt.tag_id = t.id
+       ${LIVE_TAG_USES_JOIN}
        GROUP BY t.name, t.is_todo
        ORDER BY total_usage DESC
        LIMIT $2`,

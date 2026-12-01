@@ -34,6 +34,7 @@ import { announceUnreadChanged } from '../services/unreadChanged.mts';
 import { buildSnippet, escapeLike } from '../services/searchSnippet.mts';
 import { buildBotSearchQuery } from '../services/botSearchQuery.mts';
 import { buildBotMessagesQuery, latestTranscriptionsQuery, parseBotMessagesLimit, transcriptionColumns, buildBotUnreadQuery } from '../services/botMessagesQuery.mts';
+import { LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
 import type { MediaRow, MessageRow } from '../types.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
 
@@ -1086,7 +1087,7 @@ router.get('/tags', async (req, res) => {
       `SELECT t.name, t.is_todo, COUNT(mt.message_id)::int AS total_usage
        FROM tags t
        JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = $1
-       LEFT JOIN message_tags mt ON mt.tag_id = t.id
+       ${LIVE_TAG_USES_JOIN}
        WHERE ($3::uuid IS NULL OR ${requesterRoomCondition('t.room_id', 3)})   -- ★ #564
        GROUP BY t.name, t.is_todo
        ORDER BY total_usage DESC

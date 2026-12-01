@@ -57,3 +57,11 @@ export async function tagsOfMessage(messageId: string): Promise<Array<TagRecord 
   );
   return result.rows;
 }
+
+/**
+ * 使用回数を数えるときの結合 (リファクタリングループ 38、12-01)。tags を t として、mt.message_id を数える。
+ * ★ 消した投稿のタグは数えない。投稿はソフト削除なので message_tags は残り、5 つの口が消えた投稿も数えていた
+ *   (部屋のタグ一覧・候補・TODO タグ・全部屋の集計・bot の集計)
+ */
+export const LIVE_TAG_USES_JOIN =
+  'LEFT JOIN (message_tags mt JOIN messages tagged ON tagged.id = mt.message_id AND NOT tagged.is_deleted) ON mt.tag_id = t.id';
