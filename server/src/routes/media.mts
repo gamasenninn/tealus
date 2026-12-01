@@ -5,7 +5,7 @@ import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { requireMember } from '../middleware/roomAccess.mts';
 import fs from 'node:fs';
-import { upload, getMessageType, getSubdir, decodeFileName, findOversizedFile, sizeLimitMessage } from '../middleware/upload.mts';
+import { upload, getMessageType, getSubdir, decodeFileName, findOversizedFile, sizeLimitMessage, discardUploadOnFailure } from '../middleware/upload.mts';
 import { mediaExtras } from '../services/mediaExtras.mts';
 import { MAX_UPLOAD_FILES } from '../constants/config.mts';
 import { attachMedia, attachForwards } from '../services/messageAttachments.mts';
@@ -43,7 +43,7 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
     }
     next();
   });
-}, async (req, res) => {
+}, discardUploadOnFailure, async (req, res) => {   // ★ リファクタリングループ 41: 断った・失敗したとき (応答が 400 以上) は受け取ったファイルを消す。try の外の失敗 (返信先の確かめ・pool.connect) でも残さない
   const roomId = req.params.id;
   const userId = req.user!.id;
 
@@ -88,6 +88,7 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
     }
 
     await client.query('COMMIT');
+    res.locals.uploadSaved = true;   // ★ ループ 41: ここから先で失敗しても、保存済みのファイルを消させない (discardUploadOnFailure)
 
     // Broadcast via Socket.IO
     const fullMessage = {

@@ -11,7 +11,7 @@ import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { requireMember } from '../middleware/roomAccess.mts';
 import { transcribeVoiceMessage } from '../services/transcription.mts';
-import { decodeFileName } from '../middleware/upload.mts';
+import { decodeFileName, discardUploadOnFailure } from '../middleware/upload.mts';
 import { fetchReplyMessage } from '../services/messageAttachments.mts';
 import { announcePost } from '../services/postEffects.mts';
 import { checkMessageRefs } from '../services/messageRefs.mts';
@@ -54,7 +54,7 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
     }
     next();
   });
-}, async (req: Request, res: Response) => {
+}, discardUploadOnFailure, async (req: Request, res: Response) => {   // ★ リファクタリングループ 41: 断った・失敗したとき (応答が 400 以上) は受け取ったファイルを消す。try の外の失敗 (返信先の確かめ・pool.connect) でも残さない
   // 親ルーターの :id (mergeParams)。express 5 の型は string | string[] だが単一パラメータなので常に string
   const roomId = req.params.id as string;
   const userId = req.user!.id;
@@ -104,6 +104,7 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
 
     await client.query('COMMIT');
     committed = true;
+    res.locals.uploadSaved = true;   // ★ ループ 41: ここから先で失敗しても、保存済みのファイルを消させない (discardUploadOnFailure)
 
     // Broadcast via Socket.IO
     const io = getIo();

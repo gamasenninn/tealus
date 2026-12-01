@@ -174,6 +174,8 @@ export function uploadSizeError(err: unknown, _req: Request, res: Response, next
 export function discardUploadOnFailure(req: Request, res: Response, next: NextFunction): void {
   res.on('finish', () => {
     if (res.statusCode < 400) return;
+    // ★ ループ 41: 投稿に紐づけて保存し終えた (COMMIT した) ファイルは、そのあと失敗しても消さない (口が res.locals.uploadSaved を立てる)
+    if (res.locals.uploadSaved) return;
     const files = [req.file, ...(Array.isArray(req.files) ? req.files : [])].filter((f): f is Express.Multer.File => !!f?.path);
     for (const f of files) void fs.promises.unlink(f.path).catch(() => {});
   });

@@ -66,6 +66,10 @@ import { router as clientErrorRoutes } from './routes/clientErrors.mts';
 import { router as ssoRoutes } from './routes/sso.mts';
 import { agentUrl, rtcUrl, mcpHttpUrl } from './lib/upstream.mts';
 import { errorText } from './utils/logFormat.mts';
+import { installAsyncErrorCatch } from './middleware/asyncErrors.mts';
+
+// ★ リファクタリングループ 41: async の口の失敗も受け止める (Express 4 は拾わず、応答が返らなかった)。返すのは最後の errorHandler (#603)
+installAsyncErrorCatch();
 
 // 6/9 DoS crash fix: defense in depth global safety net
 // (= 個別 async handler の try/catch 漏れに対する Node.js default exit 抑止、
