@@ -15,7 +15,9 @@ export const FILESYSTEM_MCP_PACKAGE = '@modelcontextprotocol/server-filesystem@2
  * ★ 上げるときは tealus-mcp の CHANGELOG を読み、先に手で 1 回 `npx -y <これ> ` を流してキャッシュに入れる (上と同じ理由)
  * ★ 2026-11-27 に v0.17.0 → v0.20.0 (小野さん判断)。アシスタントにタスクの道具 (list_tasks / add_task / update_task、期限つき) を持たせる。
  * ★ 2026-11-29 に v0.20.0 → v0.21.0 (小野さん判断、改善ループ 139 の承認)。道具の説明を本体の振る舞いに合わせた (保留・番号・部屋を外す・音声の文字起こし など)。道具の数は 22 のまま
+ * ★ 2026-12-01 に v0.21.0 → v0.22.0 (小野さん判断、リファクタリングループ 46)。道に入れる ID は ID の形のものだけ (形が崩れた値で別の口へ向かないように)。
+ *   あわせて list_tasks の shared・search_messages の until の説明。道具の数は 22 のまま
  *   誰の一覧かは中継 (scopedProxy) が X-Tealus-Requester を依頼した人に置き換えるので、アシスタントは for_user_id を渡さなくてよい
  *   (v0.18.0 の send_file は TEALUS_FILE_ROOT を設定した班だけに出る。agent-server には設定しないので出ない)
  */
-export const TEALUS_MCP_PACKAGE = 'github:gamasenninn/tealus-mcp#v0.21.0';
+export const TEALUS_MCP_PACKAGE = 'github:gamasenninn/tealus-mcp#v0.22.0';

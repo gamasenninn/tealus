@@ -133,7 +133,7 @@ server（ポート 3000） → agent-server → rtc-server →（使っていれ
 ### MCP（tealus-mcp を使っている場合）
 
 - ツール（例: `send_form`）が増えたバージョンに上げたら、**Claude Code をフル再起動**してください。in-app reload や `/mcp` 再接続では stdio 子プロセスが生き残り、反映されません。
-- `.mcp.json` か `~/.claude.json` でバージョンをタグ固定している運用（例: `github:gamasenninn/tealus-mcp#v0.21.0`）は、**pin を新しいタグに上げてから**フル再起動が必要です。★ このディレクトリのように `~/.claude.json` 側に置いていると `.mcp.json` は読まれないので、直すのは `~/.claude.json` の方です。
+- `.mcp.json` か `~/.claude.json` でバージョンをタグ固定している運用（例: `github:gamasenninn/tealus-mcp#v0.22.0`）は、**pin を新しいタグに上げてから**フル再起動が必要です。★ このディレクトリのように `~/.claude.json` 側に置いていると `.mcp.json` は読まれないので、直すのは `~/.claude.json` の方です。
 
 ---
 

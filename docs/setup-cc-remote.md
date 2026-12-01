@@ -61,7 +61,7 @@ Claude Code の MCP 設定 (`~/.claude.json`) に追加します。**stdio trans
   "mcpServers": {
     "tealus": {
       "command": "npx",
-      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.21.0"],
+      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.22.0"],
       "env": {
         "TEALUS_API_URL": "https://tealus.example.com",
         "TEALUS_USER_ID": "AI_AGENT",

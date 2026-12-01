@@ -84,7 +84,7 @@ Claude Code の MCP 設定ファイル (`~/.claude.json` または同等の場�
   "mcpServers": {
     "tealus": {
       "command": "npx",
-      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.21.0"],
+      "args": ["-y", "github:gamasenninn/tealus-mcp#v0.22.0"],
       "env": {
         "TEALUS_API_URL": "http://localhost:3000",
         "TEALUS_USER_ID": "AI_AGENT",
@@ -220,7 +220,7 @@ node -e "require('dotenv').config(); console.log(require('jsonwebtoken').sign({u
         "tealus": {
           "type": "stdio",
           "command": "npx",
-          "args": ["-y", "github:gamasenninn/tealus-mcp#v0.21.0"],
+          "args": ["-y", "github:gamasenninn/tealus-mcp#v0.22.0"],
           "env": { "TEALUS_API_URL": "...", "TEALUS_USER_ID": "...", "TEALUS_PASSWORD": "..." }
         },
         "tealus-http": {
