@@ -10,6 +10,7 @@ import * as config from '../config.mts';
 import * as botApi from '../lib/botApi.mts';
 import { writeMemory, readMemory } from '../memory/fileMemory.mts';
 import { getSetting } from '../context/settingsManager.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 /** OpenAI Images API (gpt-image-1) の生成結果 1 件 */
 interface GeneratedImage {
@@ -108,7 +109,7 @@ export function createTools(workspacePath: string, roomId: string | null): Tool[
           // #245: hallucination 防止のため、return text で「link 書くな」を明示
           return `file をチャットに添付しました。応答テキストには download link を書かないでください (実 URL を持っていません)。user は file message を click で DL します。短く「${filename} を添付しました」と acknowledge するだけで十分。`;
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = errorText(err);
           logger.error(`[ShareFile] failed: ${message}`);
           return `file 送信に失敗しました: ${message}`;
         }
@@ -178,7 +179,7 @@ export function createTools(workspacePath: string, roomId: string | null): Tool[
           logger.info(`[Image] Generated and sent (${buffer.length} bytes)`);
           return '画像を生成してチャットに送信しました。';
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = errorText(err);
           logger.error(`[Image] Generation failed: ${message}`);
           return `画像生成に失敗しました: ${message}`;
         }

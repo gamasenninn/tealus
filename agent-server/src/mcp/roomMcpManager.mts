@@ -16,6 +16,7 @@ import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import { FILESYSTEM_MCP_PACKAGE, TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.mts';
 import { readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
 import { loadGlobalMcpServers } from '../lib/globalMcpConfig.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 interface McpServerDef {
   command?: string;
@@ -220,7 +221,7 @@ async function connectTealusMcp(): Promise<MCPServerStdio[]> {
       servers.push(tealusServer);
       logger.info('[RoomMCP] tealus MCP connected (shared global)');
     } catch (err) {
-      logger.error(`[RoomMCP] tealus MCP connect failed: ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`[RoomMCP] tealus MCP connect failed: ${errorText(err)}`);
     }
   } else {
     logger.debug('[RoomMCP] Tealus MCP skipped (TEALUS_BOT_ID/PASS not set)');
@@ -236,7 +237,7 @@ async function connectGlobalConfig(): Promise<MCPServerStdio[]> {
     const filtered = loadGlobalMcpServers<McpServerDef>();
     if (Object.keys(filtered).length > 0) servers.push(...(await connectFromConfig(filtered, 'global')));
   } catch (err) {
-    logger.error(`[RoomMCP] Global config error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[RoomMCP] Global config error: ${errorText(err)}`);
   }
 
   return servers;
@@ -296,7 +297,7 @@ async function createRoomMcp(key: string, roomId: string, workspacePath: string)
       // ★ #419 設定には ${VAR} の参照だけを書き、実体は agent-server の .env に置く
       roomConfig = expandEnvRefs(rawRoomConfig);
     } catch (err) {
-      logger.error(`[RoomMCP] Room config parse error: ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`[RoomMCP] Room config parse error: ${errorText(err)}`);
     }
   }
 
@@ -318,7 +319,7 @@ async function createRoomMcp(key: string, roomId: string, workspacePath: string)
       servers.push(fsServer);
       logger.info(`[RoomMCP] filesystem connected: ${normalizedPath}`);
     } catch (err) {
-      logger.error(`[RoomMCP] filesystem connect failed: ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`[RoomMCP] filesystem connect failed: ${errorText(err)}`);
     }
   }
 
@@ -371,7 +372,7 @@ async function connectFromConfig(serverDefs: Record<string, McpServerDef>, prefi
       servers.push(server);
       logger.debug(`[RoomMCP] ${prefix}-${name} connected`);
     } catch (err) {
-      logger.error(`[RoomMCP] ${prefix}-${name} failed: ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`[RoomMCP] ${prefix}-${name} failed: ${errorText(err)}`);
     }
   }
   return servers;

@@ -34,6 +34,7 @@ import { loadVocabEntriesFromTtl } from './vocabContext.mts';
 // ★ トリガーの「印」と設定の読み方は本体が正。★★ roomTriggers は node:fs/path しか引かないので
 //   上と同じ理由で安全 (★★★ 印を書き写すと、文面を変えたとき この口だけ黙って外れる)
 import { loadTriggers, markFor } from '../../../server/src/services/roomTriggers.mts';
+import { errorText } from './logFormat.mts';
 
 const SERVER_DB_DIR = path.resolve(import.meta.dirname, '../../../server/src/db');
 
@@ -231,7 +232,7 @@ export async function runProbeChecks(env: DoctorEnv): Promise<Finding[]> {
       const list = await client.models.list();
       available = new Set(list.data.map((m) => m.id));
     } catch (err) {
-      listErr = err instanceof Error ? err.message : String(err);
+      listErr = errorText(err);
     }
   }
 

@@ -17,6 +17,7 @@
  */
 import { logger } from '../lib/logger.mts';
 import { startChain } from './delegationChain.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 interface RoomRef {
   id: string;
@@ -93,7 +94,7 @@ async function handleDelegation(
   try {
     text = await runAgent(targetRoom.id, task);
   } catch (err) {
-    logger.error(`[delegator] target agent error in ${targetRoom.id}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[delegator] target agent error in ${targetRoom.id}: ${errorText(err)}`);
     await postToRoom(originRoomId, `⚠️ 委譲先「${targetRoom.name}」でエラーが発生しました。`);
     return { ok: false, reason: 'agent_error' };
   }
@@ -135,7 +136,7 @@ async function handleMultiDelegation(
       const ok = !!(text && text.trim());
       return { name: t.name, text: ok ? (text as string) : '(応答なし)', ok };
     } catch (err) {
-      logger.warn(`[delegator] multi: target ${t.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[delegator] multi: target ${t.id} failed: ${errorText(err)}`);
       return { name: t.name, text: '(応答なし)', ok: false };
     }
   }));
@@ -151,7 +152,7 @@ async function handleMultiDelegation(
   try {
     synthesized = await synthesize(task, sections);
   } catch (err) {
-    logger.error(`[delegator] multi: synthesize failed: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[delegator] multi: synthesize failed: ${errorText(err)}`);
     await postToRoom(originRoomId, '⚠️ 統合中にエラーが発生しました。');
     return { ok: false, reason: 'synthesize_error' };
   }

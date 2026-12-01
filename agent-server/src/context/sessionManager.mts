@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import { roomConfigExists, writeRoomConfig } from '../lib/roomConfigPaths.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export interface AgentContextRow {
   agent_id: string;
@@ -171,6 +172,6 @@ export function initWorkspace(workspacePath: string): void {
 
     logger.debug(`Workspace initialized: ${workspacePath}`);
   } catch (err) {
-    logger.error(`Workspace init error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`Workspace init error: ${errorText(err)}`);
   }
 }

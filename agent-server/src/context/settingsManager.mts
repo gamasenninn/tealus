@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '../lib/logger.mts';
 import { keepPrevious } from '../lib/keepPrevious.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 // AGENT_CONFIG_DIR env で override 可能 (test isolation 用、production では unset で default)
 const CONFIG_DIR = process.env.AGENT_CONFIG_DIR || path.join(import.meta.dirname, '..', '..', 'config');
@@ -31,7 +32,7 @@ export function loadSettings(): void {
       logger.info('No settings.json found, using defaults');
     }
   } catch (err) {
-    logger.error(`Failed to load settings: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`Failed to load settings: ${errorText(err)}`);
     settings = {};
   }
 }

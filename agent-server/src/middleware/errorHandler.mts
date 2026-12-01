@@ -8,12 +8,13 @@
  */
 import type { ErrorRequestHandler } from 'express';
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   if (res.headersSent) { next(err); return; }   // 返し始めていたら Express に任せて接続を閉じてもらう
   const raw = (err as { status?: unknown; statusCode?: unknown } | null)?.status ?? (err as { statusCode?: unknown } | null)?.statusCode;
   const status = typeof raw === 'number' && raw >= 400 && raw <= 599 ? raw : 500;
   if (status >= 500) logger.error(`[error] ${req.method} ${req.path} ${status}`, err);
-  else logger.warn(`[http] ${req.method} ${req.path} ${status}: ${err instanceof Error ? err.message : String(err)}`);
+  else logger.warn(`[http] ${req.method} ${req.path} ${status}: ${errorText(err)}`);
   res.status(status).json({ error: status >= 500 ? 'サーバーで問題が起きました' : 'リクエストを受け付けられませんでした' });
 };

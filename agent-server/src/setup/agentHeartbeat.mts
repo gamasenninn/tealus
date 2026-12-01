@@ -10,6 +10,7 @@
 import { sharedTealusProblem } from '../mcp/roomMcpManager.mts';
 import { logger } from '../lib/logger.mts';
 import { isSpikeTripped, SPIKE_TRIP_THRESHOLD } from '../lib/botSendThrottle.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export const AGENT_HEARTBEAT_NAME = 'agent-server';
 const DEFAULT_INTERVAL_MS = 60_000;
@@ -40,7 +41,7 @@ function beat(send: Send): void {
     })
     .catch((err: unknown) => {
       // ★ 失敗が続く間は 1 回だけ出す (本体の再起動中に 1 分ごとに警告で埋めない)
-      if (!failing) logger.warn(`[heartbeat] 本体へ鼓動を送れません: ${err instanceof Error ? err.message : String(err)}`);
+      if (!failing) logger.warn(`[heartbeat] 本体へ鼓動を送れません: ${errorText(err)}`);
       failing = true;
     });
 }

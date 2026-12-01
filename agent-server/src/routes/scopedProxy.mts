@@ -12,6 +12,7 @@ import type { Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { requesterForToken } from '../lib/requesterContext.mts';
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 const HOP = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'x-tealus-requester', 'keep-alive', 'upgrade']);
 
@@ -48,7 +49,7 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
       r.headers.forEach((v, k) => { if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)) res.setHeader(k, v); });
       res.send(Buffer.from(await r.arrayBuffer()));
     } catch (err) {
-      logger.warn(`[scoped-proxy] 本体へ流せませんでした: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[scoped-proxy] 本体へ流せませんでした: ${errorText(err)}`);
       if (!res.headersSent) res.status(502).json({ error: '本体へ届きませんでした' });
     }
   });

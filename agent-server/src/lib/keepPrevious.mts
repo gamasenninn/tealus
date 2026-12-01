@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { logger } from './logger.mts';
+import { errorText } from './logFormat.mts';
 
 /**
  * 設定ファイルを書き換える (または消す) 前に、今の中身を `<file>.prev` に 1 つだけ残す (2026-10-30 小野さん判断 1)。
@@ -16,6 +17,6 @@ export function keepPrevious(filePath: string, nextContent: string | null): void
     if (nextContent !== null && current === nextContent) return;
     fs.writeFileSync(`${filePath}.prev`, current);
   } catch (err) {
-    logger.warn(`[keep-previous] 前の版を残せませんでした: ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[keep-previous] 前の版を残せませんでした: ${filePath}: ${errorText(err)}`);
   }
 }

@@ -18,6 +18,7 @@
  */
 import { pool } from '../db/pool.mts';
 import { logger } from '../utils/logger.mts';
+import { errorText } from '../utils/logFormat.mts';
 
 /** 1 便: 版 1 の raw と AI の整形、人の最新版 (人が直していなければ null) */
 export interface ExampleSourceRow {
@@ -240,7 +241,7 @@ export async function loadRoomExamples(roomId: string, terms: string[], now: num
     logger.info(`[roomExamples] room ${roomId}: ${ex ? `${ex.corrections.length} corrections + ${ex.kept.length} kept, ${block.length} chars` : 'not enough human edits, none'}`);
     return block;
   } catch (err) {
-    logger.warn(`[roomExamples] could not build examples for room ${roomId}, continuing without: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[roomExamples] could not build examples for room ${roomId}, continuing without: ${errorText(err)}`);
     return '';
   }
 }

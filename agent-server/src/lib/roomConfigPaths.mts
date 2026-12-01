@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from './logger.mts';
 import { keepPrevious } from './keepPrevious.mts';
+import { errorText } from './logFormat.mts';
 
 export const ROOM_CONFIG_DIR_NAME = '_room-configs';
 
@@ -76,7 +77,7 @@ export function migrateAllRoomConfigs(workspaceRoot: string): number {
           fs.unlinkSync(old);
           moved++;
         } catch (err) {
-          logger.error(`[room-config] workspace 内の ${file} を外へ移せませんでした (この設定は効きません): ${old}: ${err instanceof Error ? err.message : String(err)}`);
+          logger.error(`[room-config] workspace 内の ${file} を外へ移せませんでした (この設定は効きません): ${old}: ${errorText(err)}`);
         }
       }
     }
@@ -97,7 +98,7 @@ export function readRoomConfig(workspacePath: string, file: RoomConfigFile): str
   try {
     return fs.readFileSync(p, 'utf8');
   } catch (err) {
-    logger.warn(`[room-config] ${file} を読めませんでした: ${p}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[room-config] ${file} を読めませんでした: ${p}: ${errorText(err)}`);
     return null;
   }
 }
@@ -109,7 +110,7 @@ export function readRoomConfigJson<T = unknown>(workspacePath: string, file: Roo
   try {
     return JSON.parse(text) as T;
   } catch (err) {
-    logger.warn(`[room-config] ${file} が JSON として壊れています: ${roomConfigPath(workspacePath, file)}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[room-config] ${file} が JSON として壊れています: ${roomConfigPath(workspacePath, file)}: ${errorText(err)}`);
     return null;
   }
 }

@@ -10,6 +10,7 @@ import * as botSendThrottle from './botSendThrottle.mts';
 import { speakMessage } from './ttsSpeak.mts';
 import { applyConfirmMarkSplit } from './confirmMarks.mts';
 import { bumpStatusSeq } from './statusSeq.mts';
+import { errorText } from './logFormat.mts';
 
 /**
  * #292 SPIKE safety: bot 送信 throttle check 共通化。
@@ -143,7 +144,7 @@ export async function pushMessage(roomId: string, content: string): Promise<unkn
     speakMessage(roomId, body);   // ★ 部屋に出した本文と同じものを読む
   } catch (err) {
     // TTS エラーはメッセージ送信に影響させない
-    logger.debug(`[TTS] skip: ${err instanceof Error ? err.message : String(err)}`);
+    logger.debug(`[TTS] skip: ${errorText(err)}`);
   }
 
   return result;

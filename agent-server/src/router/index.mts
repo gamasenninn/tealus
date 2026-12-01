@@ -6,6 +6,7 @@
 import OpenAI from 'openai';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 interface RouteResult {
   tier: string;
@@ -139,7 +140,7 @@ deep: 複雑なコード生成・リファクタリング・デバッグ、長�
     }
     return { tier: 'light', prompt: content };
   } catch (err) {
-    logger.error(`Router LLM error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`Router LLM error: ${errorText(err)}`);
     // フォールバック: Lightに振る
     return { tier: 'light', prompt: content };
   }

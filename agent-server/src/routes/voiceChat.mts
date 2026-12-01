@@ -39,6 +39,7 @@ import { requesterRoomIds, scopeToolArgs, filterListRooms, describeToolForVoice 
 import { pool } from '../context/sessionManager.mts';
 import { readRoomConfig } from '../lib/roomConfigPaths.mts';
 import { todayLine } from '../lib/todayLine.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export const router = express.Router();
 
@@ -295,7 +296,7 @@ export function buildInstructions(
     }
   } catch (err) {
     // 読めなくても会話は始める (指示が薄くなるだけ)
-    logger.warn(`[voice-chat] light_prompt.md を読めませんでした: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[voice-chat] light_prompt.md を読めませんでした: ${errorText(err)}`);
   }
 
   // ★★ #439 最後のズレ (2026-09-27 利用者判断「今入れる」)。9/14 に「単に忘れていた。入れたほうがよい」。
@@ -307,7 +308,7 @@ export function buildInstructions(
       const block = deps.memory(workspacePath).trim();
       if (block) parts.push(block);
     } catch (err) {
-      logger.warn(`[voice-chat] メモリを読めませんでした: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[voice-chat] メモリを読めませんでした: ${errorText(err)}`);
     }
   }
 
@@ -333,7 +334,7 @@ export function buildInstructions(
       const block = load().trim();
       if (block) parts.push(block);
     } catch (err) {
-      logger.warn(`[voice-chat] ${name} を読めませんでした: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[voice-chat] ${name} を読めませんでした: ${errorText(err)}`);
     }
   }
 
@@ -397,7 +398,7 @@ router.post('/session', async (req, res) => {
       try {
         tools = await s.listTools();
       } catch (err) {
-        logger.warn(`[voice-chat] listTools 失敗 (この MCP は道具なしで続行): ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`[voice-chat] listTools 失敗 (この MCP は道具なしで続行): ${errorText(err)}`);
         continue;
       }
       for (const t of tools) {
@@ -460,7 +461,7 @@ router.post('/session', async (req, res) => {
       + (dropped.length ? ` (外した: ${dropped.join(', ')})` : ''));
     res.json({ session_id: sessionId, client_secret: secret.value, model: config.REALTIME_MODEL });
   } catch (err) {
-    logger.error(`[voice-chat] session error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[voice-chat] session error: ${errorText(err)}`);
     res.status(500).json({ error: '音声セッションの開始に失敗しました' });
   }
 });
@@ -506,7 +507,7 @@ router.get('/tools', async (req, res) => {
         list = await s.listTools();
       } catch (err) {
         // ★ 1 つ落ちても画面は出す (全部揃わないと設定できない、にしない)
-        logger.warn(`[voice-chat] listTools 失敗 (この MCP は一覧から外す): ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`[voice-chat] listTools 失敗 (この MCP は一覧から外す): ${errorText(err)}`);
         continue;
       }
       for (const t of list) {
@@ -522,7 +523,7 @@ router.get('/tools', async (req, res) => {
       protected: [...PROTECTED_TOOLS],
     });
   } catch (err) {
-    logger.error(`[voice-chat] tools error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[voice-chat] tools error: ${errorText(err)}`);
     res.status(500).json({ error: '道具の一覧を取得できませんでした' });
   }
 });
@@ -589,7 +590,7 @@ router.post('/tool-call', async (req, res) => {
     res.json({ output: capped.output, elapsed_ms: Date.now() - started, truncated: capped.truncated, original_bytes: capped.originalBytes });
   } catch (err) {
     // ★ 500 にしない。道具が失敗したことをモデルに伝えて、会話は続けさせる
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     logger.warn(`[voice-chat] tool ${name} 失敗: ${message}`);
     res.json({ output: `道具の実行に失敗しました: ${message}`, elapsed_ms: Date.now() - started });
   }
@@ -666,7 +667,7 @@ router.post('/promote', async (req, res) => {
     logger.info(`[voice-chat] 昇格 room=${entry.roomId} ${body.length}字 by ${userId}`);
     res.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     logger.warn(`[voice-chat] 昇格に失敗: ${message}`);
     res.status(502).json({ error: `残せませんでした: ${message}` });
   }
@@ -700,11 +701,11 @@ export function pruneVoiceChatLogs(dir: string, maxAgeMs: number, now: number = 
         fs.unlinkSync(full);
         removed += 1;
       } catch (err) {
-        logger.warn(`[voice-chat] 古いログを消せませんでした ${name}: ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`[voice-chat] 古いログを消せませんでした ${name}: ${errorText(err)}`);
       }
     }
   } catch (err) {
-    logger.warn(`[voice-chat] ログの掃除に失敗: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[voice-chat] ログの掃除に失敗: ${errorText(err)}`);
   }
   return removed;
 }
@@ -774,7 +775,7 @@ router.post('/log', (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     // 計測が落ちても会話は止めない
-    logger.warn(`[voice-chat] log 書き込み失敗: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[voice-chat] log 書き込み失敗: ${errorText(err)}`);
     res.json({ ok: false });
   }
 });

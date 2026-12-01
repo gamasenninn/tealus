@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { logger } from '../lib/logger.mts';
 import { processLight as processLightV1 } from './light.mts';
 import { processLight as processLightV2 } from './lightV2.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 // 自作 backend (絶対 path 指定) は実行時まで path が決まらない CJS module のことがあるため、
 // 従来通り require() で同期解決する。ESM (.mts) 環境では グローバル require が無いので
@@ -99,7 +100,7 @@ export function loadLightBackend(backendSpec: string | undefined): LightBackend 
       logger.info(`[LightBackend] resolved custom path '${spec}'`);
       return cached;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       logger.error(`[LightBackend] require failed for '${spec}': ${message}, fallback to 'v1'`);
       return loadLightBackend('v1');
     }

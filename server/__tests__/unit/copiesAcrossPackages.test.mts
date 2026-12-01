@@ -22,8 +22,10 @@ describe('写しの突き合わせ', () => {
     expect(role(agent)).toBe(role(server));
   });
 
-  it('★ ccSubscribers (受け手の登録): 違ってよいのは logger の import の道だけ', () => {
-    const norm = (s: string) => code(s).replace(/^import \{ logger \} from '[^']+';$/m, "import { logger } from '<logger>';");
+  it('★ ccSubscribers (受け手の登録): 違ってよいのは logger と errorText の import の道だけ', () => {
+    const norm = (s: string) => code(s)
+      .replace(/^import \{ logger \} from '[^']+';$/m, "import { logger } from '<logger>';")
+      .replace(/^import \{ errorText \} from '[^']+';$/m, "import { errorText } from '<logFormat>';");   // リファクタリングループ 44
     expect(norm(read('agent-server/src/webhook/ccSubscribers.mts'))).toBe(norm(read('server/src/services/cc/ccSubscribers.mts')));
   });
 

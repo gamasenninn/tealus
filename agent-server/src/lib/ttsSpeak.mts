@@ -35,6 +35,7 @@ const GEMINI_TTS_VOICE = process.env.GEMINI_TTS_VOICE || undefined;
 const GEMINI_TTS_STYLE = process.env.GEMINI_TTS_STYLE;
 
 import type { TtsEngine } from './ttsRoom.mts';
+import { errorText } from './logFormat.mts';
 export type { TtsEngine };
 
 /**
@@ -220,7 +221,7 @@ async function processQueue(): Promise<void> {
       logger.info(`[TTS] 合成OK (${(wavBuf.length / 1024).toFixed(0)}KB, ${elapsed}s, ${engine}) → room ${roomId}`);
     } catch (err) {
       // 合成失敗 → browser TTS に fallback (★ engine によらず同じ形)
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = errorText(err);
       logger.error(`[TTS] 合成エラー (${engine}): ${msg}, falling back to browser TTS`);
       try {
         await pushTtsSpeak(roomId, text);
@@ -236,7 +237,7 @@ async function processQueue(): Promise<void> {
       logger.info(`[TTS] Socket.IO 配信完了 → room ${roomId}`);
     } catch (err) {
       // Socket.IO 配信失敗 → browser TTS に fallback
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = errorText(err);
       logger.error(`[TTS] Socket.IO 配信失敗: ${msg}, falling back to browser TTS`);
       try {
         await pushTtsSpeak(roomId, text);
@@ -257,7 +258,7 @@ async function processQueue(): Promise<void> {
         logger.info(`[TTS] mediasoup 配信完了 → room ${roomId}`);
       } catch (err) {
         // mediasoup 失敗は warning のみ — 主経路 (Socket.IO) は成功している
-        logger.warn(`[TTS] mediasoup 配信失敗 (Socket.IO は成功): ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`[TTS] mediasoup 配信失敗 (Socket.IO は成功): ${errorText(err)}`);
       } finally {
         try { fs.unlinkSync(tmpFile); } catch {}
       }
@@ -297,7 +298,7 @@ export function speakMessage(roomId: string, content: string): void {
   if (r.mode === 'browser') {
     // Server に通知 → server が Socket.IO で room に emit → 各 client が Web Speech で発声
     pushTtsSpeak(roomId, text).catch((err) => {
-      logger.warn(`[TTS] browser provider notify failed: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[TTS] browser provider notify failed: ${errorText(err)}`);
     });
     return;
   }

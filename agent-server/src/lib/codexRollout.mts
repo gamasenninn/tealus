@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { logger } from './logger.mts';
+import { errorText } from './logFormat.mts';
 
 /**
  * ★ #419 部屋ごとの codex の置き場 (Deep の CODEX_HOME、Light v2 の会話の記録)。**workspace の外**に置く。
@@ -59,7 +60,7 @@ export function moveCodexRollout(
       return to;
     }
   } catch (err) {
-    logger.warn(`[codexRollout] 会話の記録を移せませんでした (${threadId}): ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[codexRollout] 会話の記録を移せませんでした (${threadId}): ${errorText(err)}`);
   }
   return null;
 }

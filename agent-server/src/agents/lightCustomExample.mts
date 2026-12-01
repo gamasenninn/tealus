@@ -19,6 +19,7 @@
  */
 import * as botApi from '../lib/botApi.mts';
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export interface ProcessLightArgs {
   /** Tealus room UUID (必須) */
@@ -47,7 +48,7 @@ export async function processLight({ roomId, prompt, workspacePath, agentId, ses
     await botApi.pushMessage(roomId, echoText);
     await botApi.pushStatus(roomId, 'idle').catch(() => {});
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     logger.error(`[LightCustomExample] error: ${message}`);
     // error 時も pushMessage で user に伝える (= throw しない)
     await botApi.pushMessage(roomId, `エラー: ${message}`).catch(() => {});

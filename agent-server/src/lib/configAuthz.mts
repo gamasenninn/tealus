@@ -29,6 +29,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { logger } from './logger.mts';
+import { errorText } from './logFormat.mts';
 
 export type ConfigPathKind =
   | { kind: 'open' }
@@ -192,7 +193,7 @@ export function createConfigAuthz({
       got = await lookup(token, kind.kind === 'room' || kind.kind === 'member' ? kind.roomId : undefined);
     } catch (err) {
       // ★ 聞けないときは断る (安全側)
-      logger.warn(`[config-authz] 本体に権限を確かめられないため断ります: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[config-authz] 本体に権限を確かめられないため断ります: ${errorText(err)}`);
       res.status(503).json({ error: '権限を確かめられません。しばらくしてからやり直してください' });
       return;
     }

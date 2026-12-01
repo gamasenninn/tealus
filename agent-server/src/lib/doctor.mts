@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkCodexModels } from '../utils/codexModelGuard.mts';
 import { scanWorkspaceSecrets } from '../../scripts/scan-workspace-secrets.mts';
+import { errorText } from './logFormat.mts';
 
 export interface Finding {
   id: string;
@@ -225,7 +226,7 @@ export function runDeepChecks(env: DoctorEnv): Finding[] {
     out.push({
       id: 'workspace-secrets',
       level: 'warn',
-      detail: `workspace を走査できませんでした: ${err instanceof Error ? err.message : String(err)}`,
+      detail: `workspace を走査できませんでした: ${errorText(err)}`,
       fix: '★ AGENT_WORKSPACE_ROOT を確かめてください (★★ 「0 件」ではありません)',
     });
   }

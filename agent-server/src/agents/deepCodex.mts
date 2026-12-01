@@ -30,6 +30,7 @@ import { agentChildEnv } from '../lib/childEnv.mts';
 import { readRoomConfig } from '../lib/roomConfigPaths.mts';
 import { codexHomePath } from '../lib/codexRollout.mts';
 import { postLeftoverImages, isImagePostToolCall } from '../lib/leftoverImages.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 /** MCP server 定義 (deep.mts の createDeepMcpConfig 同 form) */
 export interface McpServerDef {
@@ -183,7 +184,7 @@ export function prepareCodexHome(
       logger.info(`[deepCodex] workspace 内の古い CODEX_HOME を削除しました (#419): ${stale}`);
     }
   } catch (err) {
-    logger.warn(`[deepCodex] 古い CODEX_HOME を削除できませんでした: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[deepCodex] 古い CODEX_HOME を削除できませんでした: ${errorText(err)}`);
   }
 
   return homePath;
@@ -223,7 +224,7 @@ export function writeBackCodexAuth(codexHomePath: string, codexHomeSrcDir: strin
     logger.info(`[deepCodex] auth.json rotated → wrote back to ${srcAuth}`);
     return true;
   } catch (err) {
-    logger.warn(`[deepCodex] auth.json writeback failed: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[deepCodex] auth.json writeback failed: ${errorText(err)}`);
     return false;
   }
 }
@@ -624,12 +625,12 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
         const authResult = detectCodexAuthError(stderr);
         if (authResult.isAuth || authResult.kind) {
           logger.error(`[DeepCodex] 起動に失敗 (${authResult.kind}): ${stderr.slice(0, 500)}`);
-          await postTarget(buildCodexErrorUserMessage(authResult)).catch((err) => logger.error(`[DeepCodex] auth error notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`));
+          await postTarget(buildCodexErrorUserMessage(authResult)).catch((err) => logger.error(`[DeepCodex] auth error notice NOT delivered to room ${roomId}: ${errorText(err)}`));
           resolve(null);
           return;
         }
         logger.error(`Deep Codex Agent failed (code ${code}): ${stderr.slice(0, 200)}`);
-        await postTarget(`❌ エラーが発生しました: ${stderr.slice(0, 200) || 'Unknown error'}`).catch((err) => logger.error(`[DeepCodex] error notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`));
+        await postTarget(`❌ エラーが発生しました: ${stderr.slice(0, 200) || 'Unknown error'}`).catch((err) => logger.error(`[DeepCodex] error notice NOT delivered to room ${roomId}: ${errorText(err)}`));
         resolve(null);
         return;
       }
@@ -660,12 +661,12 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
             }
             logger.info(`Deep Codex Agent response sent (${content.length} chars)`);
           } catch (err) {
-            logger.error(`[DeepCodex] response NOT delivered to room ${roomId} (${content.length} chars): ${err instanceof Error ? err.message : String(err)}`);
+            logger.error(`[DeepCodex] response NOT delivered to room ${roomId} (${content.length} chars): ${errorText(err)}`);
           }
         }
       } else {
         logger.warn(`Deep Codex Agent close without agent_message (code ${code}), stderr: ${stderr.slice(0, 200)}`);
-        await postTarget('応答が取得できませんでした。').catch((err) => logger.error(`[DeepCodex] empty-response notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`));
+        await postTarget('応答が取得できませんでした。').catch((err) => logger.error(`[DeepCodex] empty-response notice NOT delivered to room ${roomId}: ${errorText(err)}`));
       }
       resolve(lastAgentMessage || null);
     });
@@ -678,7 +679,7 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
       const authResult = detectCodexAuthError(err.message);
       if (authResult.isAuth || authResult.kind) {
         logger.error(`[DeepCodex] spawn 失敗 (${authResult.kind}): ${err.message}`);
-        await postTarget(buildCodexErrorUserMessage(authResult)).catch((err) => logger.error(`[DeepCodex] auth error notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`));
+        await postTarget(buildCodexErrorUserMessage(authResult)).catch((err) => logger.error(`[DeepCodex] auth error notice NOT delivered to room ${roomId}: ${errorText(err)}`));
         resolve(null);
         return;
       }

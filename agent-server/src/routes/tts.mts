@@ -8,6 +8,7 @@ import { synthesizeByEngine, preprocessText, engineForProvider } from '../lib/tt
 import { resolveRoomTts, readRoomTtsSettings } from '../lib/ttsRoom.mts';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export const router = express.Router();
 
@@ -54,7 +55,7 @@ router.post('/synthesize', async (req, res) => {
     // ★ audio/wav 固定をやめる。★★ 合成結果の Content-Type をそのまま返す
     res.type(contentType).send(buffer);
   } catch (err) {
-    logger.error(`[TTS] synthesize error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[TTS] synthesize error: ${errorText(err)}`);
     // ★ 合成エンジンの失敗文は記録にだけ残す (セキュリティチェックループ 3 回目)
     res.status(500).json({ error: 'TTS synthesis failed' });
   }

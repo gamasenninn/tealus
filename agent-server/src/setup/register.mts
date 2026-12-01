@@ -12,6 +12,7 @@ import { startSweeper, warmSharedGlobal } from '../mcp/roomMcpManager.mts';
 import { startAgentHeartbeat } from './agentHeartbeat.mts';
 import { loadSettings } from '../context/settingsManager.mts';
 import { markAgentReady, sleepUnlessKicked, setInitInProgress } from '../lib/initGate.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export interface InitializeAgentResult {
   ok: boolean;                                   // #581 試し直すかどうかの判定に使う
@@ -56,7 +57,7 @@ export async function initializeAgent(
     //   起こさないと、会話モードの 1 回目が tealus MCP の起動 (npx で GitHub から解決、実測 16.5 秒) を待つ。
     //   待たない (起動を遅らせない)。つながらなかった MCP は中で記録され、道具なしで続く (以前と同じ)
     void warmSharedGlobal().catch((err: unknown) => {
-      logger.warn(`[RoomMCP] 共有グローバルを先に起こせませんでした: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[RoomMCP] 共有グローバルを先に起こせませんでした: ${errorText(err)}`);
     });
 
     // ★ 1 分ごとの鼓動 (docs/09 §3.2、2026-11-01)。止まる・道具が欠ける を本体の見張りが拾う
@@ -64,13 +65,13 @@ export async function initializeAgent(
 
     return { ok: true, rooms };
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
+    const error = errorText(err);
     const status = (err as { status?: number } | null)?.status;
     if (!verbose) return { ok: false, error, status, rooms: [], mcpServers: [] };
     logger.error('=================================================');
     logger.error('AGENT INITIALIZATION FAILED');
     logger.error('=================================================');
-    logger.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`Error: ${errorText(err)}`);
     logger.error('');
     logger.error('agent-server は起動を継続しますが、以下が失敗します:');
     logger.error('  - メッセージへの応答 (botAgentId が未設定のため、webhook 受信時に dispatch でガード skip)');

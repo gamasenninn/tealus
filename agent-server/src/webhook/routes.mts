@@ -8,6 +8,7 @@ import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import { handleWebhook } from './handler.mts';
 import type { WebhookPayload } from '../types.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 interface WebhookRouterOptions {
   secret: string;
@@ -45,7 +46,7 @@ export function createWebhookRouter({ secret, handle }: WebhookRouterOptions) {
 
     // バックグラウンドで処理
     handle(req.body as WebhookPayload).catch(err => {
-      logger.error(`Webhook handler error: ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`Webhook handler error: ${errorText(err)}`);
     });
   });
 

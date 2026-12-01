@@ -16,6 +16,7 @@ import { publish } from './ccSubscribers.mts';
 import { statusSeqOf } from '../lib/statusSeq.mts';
 import { parseJsonText } from '../lib/jsonText.mts';
 import { CC_MENTION_RE, CC_FANOUT_MAX, addressRunCcNames, findDroppedCcMentions, detectUnroutedAddressHint, type UnroutedAddressHint } from './ccAddress.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 interface CcAlias {
   mention: string;
@@ -83,7 +84,7 @@ function loadAliases(): CcAlias[] {
         regex: new RegExp(`^@${escapeRegex(a.mention)}\\b`, 'im'),
       }));
   } catch (err) {
-    logger.error(`[cc-aliases] failed to load ${configPath}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[cc-aliases] failed to load ${configPath}: ${errorText(err)}`);
     return [];
   }
 }
@@ -213,7 +214,7 @@ function trimIfNeeded(filePath: string): void {
     logger.info(`[cc-queue] 上限 ${max} 行を超えたため切り詰めました: ${path.basename(filePath)} (${dropped} 行破棄 → ${keep} 行)`);
   } catch (err) {
     try { fs.rmSync(tmpPath, { force: true }); } catch { /* noop */ }
-    logger.warn(`[cc-queue] 切り詰めに失敗しました (append 自体は成功): ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[cc-queue] 切り詰めに失敗しました (append 自体は成功): ${errorText(err)}`);
   }
 }
 

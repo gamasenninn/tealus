@@ -15,6 +15,7 @@ import { isMentioned } from './mention.mts';
 import { isDroppedWorkNotice } from './droppedWorkNotice.mts';
 import { kickInitRetry, whenAgentReady, isInitInProgress } from '../lib/initGate.mts';
 import type { WebhookPayload, WebhookRoom } from '../types.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 // #213 Phase A polish: 自己ループ防止用 sender skip set (env CC_SKIP_SENDER_IDS、CSV)
 const ccSkipSenderIds = loadSkipSenderIds();
@@ -148,7 +149,7 @@ function routeCcEvent(
       delivered.push(project);
       logger.info(`${tag}[cc-queue] Routed @cc-${project} → ${filePath}`);
     } catch (err) {
-      logger.error(`${tag}[cc-queue] Append failed (@cc-${project}): ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`${tag}[cc-queue] Append failed (@cc-${project}): ${errorText(err)}`);
     }
   }
   // #335 受付エコー: 「cc-<project> に届きました」を出し TTL 後に消す (一か八か待ち解消)。

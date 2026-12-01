@@ -18,6 +18,7 @@ import { getSetting } from '../context/settingsManager.mts';
 import * as lightRegistry from './lightRegistry.mts';
 import { briefError } from '../lib/briefError.mts';
 import { readRoomConfig } from '../lib/roomConfigPaths.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 // ★ 2 分・やり直し 1 回 (改善ループ 14 回目。本体の文字起こし・整形と同じ。SDK の既定は 10 分 × やり直し 2 回)
 const openai = new OpenAI({ apiKey: config.OPENAI_API_KEY, timeout: 120_000, maxRetries: 1 });
@@ -162,7 +163,7 @@ async function sendGeneratedImages(result: { newItems?: unknown[] }, roomId: str
           await botApi.pushImage(roomId, buffer, filename);
           logger.info(`[Image] Sent to room ${roomId} (${buffer.length} bytes)`);
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = errorText(err);
           logger.error(`[Image] Download/send failed: ${message}`);
         }
       }
@@ -293,7 +294,7 @@ export async function processLight({ roomId, prompt, workspacePath, mcpServers =
     }
     await botApi.pushStatus(roomId, 'idle').catch(() => {});
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     if (lightRegistry.isCancelled(roomId)) {
       // 全文を出さない (lightV2 と同じ理由。意図的に捨てるエラーなので頭だけ残す)
       logger.info(`[Light] cancelled room=${roomId}: 中断由来の error を無視 (${briefError(message)})`);

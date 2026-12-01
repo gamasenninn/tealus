@@ -6,6 +6,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 /**
  * Deep / Deep Codex の spawn() 戻り値に、cancel/timeout 連携用の ad-hoc field を
@@ -86,7 +87,7 @@ export function sweepByWorkspacePath(workspacePath: string | undefined, roomId: 
     sweep.unref();
     logger.info(`[DeepRegistry] sweep launched: room=${roomId} workspace=${workspacePath}`);
   } catch (err) {
-    logger.warn(`[DeepRegistry] sweep error room=${roomId}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[DeepRegistry] sweep error room=${roomId}: ${errorText(err)}`);
   }
 }
 
@@ -114,7 +115,7 @@ export function cancel(roomId: string): CancelResult {
     }
     logger.info(`[DeepRegistry] cancelled room=${roomId} pid=${pid} workspace=${workspacePath || '?'}`);
   } catch (err) {
-    logger.warn(`[DeepRegistry] cancel error room=${roomId}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[DeepRegistry] cancel error room=${roomId}: ${errorText(err)}`);
   }
   runningProcesses.delete(roomId);
   return { success: true, was_running: true, pid };

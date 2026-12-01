@@ -30,6 +30,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from './logger.mts';
+import { errorText } from './logFormat.mts';
 
 export const DEFAULT_ORGANON_PATH = process.env.ORGANON_REPO_PATH
   || path.resolve(import.meta.dirname, '../../../../tealus-organon');
@@ -113,7 +114,7 @@ export function loadSqlMappingEntries(organonPath: string = DEFAULT_ORGANON_PATH
         }
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       logger.warn(`[organonContext] read failed: ${fullPath}: ${message}`);
     }
   }

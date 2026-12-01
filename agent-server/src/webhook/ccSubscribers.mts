@@ -14,6 +14,7 @@
  *     **消費者が実際に行動できる範囲に揃える**。
  */
 import { logger } from '../lib/logger.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 /** 購読者が書き出せる最小のインターフェース (express の Response を想定) */
 export interface CcSubscriberSink {
@@ -123,7 +124,7 @@ function writeTo(set: Set<CcSubscriber>, line: string, filter?: (s: CcSubscriber
     try {
       sub.sink.write(line);
     } catch (err) {
-      logger.debug(`[cc-stream] write 失敗のため購読解除: project=${sub.project} ${err instanceof Error ? err.message : String(err)}`);
+      logger.debug(`[cc-stream] write 失敗のため購読解除: project=${sub.project} ${errorText(err)}`);
       removeSubscriber(sub);
     }
   }

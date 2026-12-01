@@ -44,6 +44,7 @@ import { readRoomConfig, readRoomConfigJson, roomConfigPath } from '../lib/roomC
 import { todayLine } from '../lib/todayLine.mts';
 import { moveCodexRollout, codexHomePath } from '../lib/codexRollout.mts';
 import { loadGlobalMcpServers } from '../lib/globalMcpConfig.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 /** CodexOptions.config (mcp_servers 等) の TOML 互換値型。SDK は型を export していないため
  *  CodexOptions から indexed access で抽出する。 */
@@ -213,7 +214,7 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
         }
         Object.assign(mcp_servers, roomServers);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorText(err);
         logger.warn(`[LightV2] Failed to load room MCP config: ${message}`);
       }
     }
@@ -226,7 +227,7 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
       if (!mcp_servers[name]) mcp_servers[name] = def;
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     logger.warn(`[LightV2] Failed to load global MCP config: ${message}`);
   }
 
@@ -510,7 +511,7 @@ ${todayLine()}`;
     await botApi.pushStatus(roomId, 'idle').catch(() => {});
     return lastAgentMessage || null;
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     // 中断由来の例外 (sweep kill で stream が途中で壊れる) はエラーとして扱わない。
     // ★ auth 判定より先に置く — kill 由来の壊れ方を auth 切れと誤読しないため。
     if (lightRegistry.isCancelled(roomId)) {

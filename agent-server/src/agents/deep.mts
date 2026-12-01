@@ -19,6 +19,7 @@ import * as deepRegistry from './deepRegistry.mts';
 import type { DeepProcess } from './deepRegistry.mts';
 import { tealusApiUrlForCurrentRequester } from '../lib/requesterContext.mts';
 import { readRoomConfigJson, roomConfigExists, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 interface McpServerDef {
   command: string;
@@ -83,7 +84,7 @@ export function createDeepMcpConfig(workspacePath: string, roomId: string): stri
       }
       Object.assign(mcpConfig.mcpServers, roomServers);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       logger.warn(`Failed to load room MCP config: ${message}`);
     }
   }
@@ -102,7 +103,7 @@ export function createDeepMcpConfig(workspacePath: string, roomId: string): stri
       logger.info(`[deep] workspace 内の古い MCP 設定を削除しました (#419): ${stale}`);
     }
   } catch (err) {
-    logger.warn(`[deep] 古い MCP 設定を削除できませんでした: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[deep] 古い MCP 設定を削除できませんでした: ${errorText(err)}`);
   }
 
   logger.debug(`Deep MCP config created: ${configPath} (${Object.keys(mcpConfig.mcpServers).length} servers)`);
@@ -268,7 +269,7 @@ export async function processDeep({ roomId, prompt, workspacePath, agentId, sess
       if (timedOut) {
         // #303: pushMessage は失敗時 throw。close ハンドラ内なので resolve 到達前の throw を防ぐ
         await botApi.pushMessage(roomId, `⚠ タイムアウトしました（${Math.round(config.DEEP_TIMEOUT / 1000)}秒超過）。タスクが複雑すぎる可能性があります。`)
-          .catch((err) => logger.error(`[Deep] timeout notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`));
+          .catch((err) => logger.error(`[Deep] timeout notice NOT delivered to room ${roomId}: ${errorText(err)}`));
         resolve();
         return;
       }
@@ -276,7 +277,7 @@ export async function processDeep({ roomId, prompt, workspacePath, agentId, sess
       if (code !== 0 && !stdout) {
         logger.error(`Deep Agent failed (code ${code}): ${stderr.slice(0, 200)}`);
         await botApi.pushMessage(roomId, `❌ エラーが発生しました: ${stderr.slice(0, 200) || 'Unknown error'}`)
-          .catch((err) => logger.error(`[Deep] error notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`));
+          .catch((err) => logger.error(`[Deep] error notice NOT delivered to room ${roomId}: ${errorText(err)}`));
         resolve();
         return;
       }
@@ -296,7 +297,7 @@ export async function processDeep({ roomId, prompt, workspacePath, agentId, sess
           }
           logger.info(`Deep Agent response sent (${response.length} chars)`);
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = errorText(err);
           logger.error(`[Deep] response NOT delivered to room ${roomId} (${response.length} chars): ${message}`);
         }
       }

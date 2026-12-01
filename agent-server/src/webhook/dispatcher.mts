@@ -25,6 +25,7 @@ import type { WebhookMessage, DispatchParams } from '../types.mts';
 import { beginWait, endWait } from './delegationWait.mts';
 import { runAsRequester, withCurrentRequester } from '../lib/requesterContext.mts';
 import { readRoomConfigJson } from '../lib/roomConfigPaths.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 // ルームごとの処理キュー（並行実行防止）
 const roomQueues = new Map<string, Promise<void>>();
@@ -63,7 +64,7 @@ function runQueuedTask(roomId: string, fn: () => unknown, timeoutMs: number): Pr
       resolve();
     };
     Promise.resolve().then(fn).then(done).catch((err) => {
-      logger.error(`Queue task error in room ${roomId}: ${err instanceof Error ? err.message : String(err)}`);
+      logger.error(`Queue task error in room ${roomId}: ${errorText(err)}`);
       done();
     });
   });
@@ -379,7 +380,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
       const roomData = await botApi.getRooms();
       rooms = roomData.rooms || [];
     } catch (err) {
-      logger.warn(`[delegator] getRooms failed, skip delegation: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[delegator] getRooms failed, skip delegation: ${errorText(err)}`);
     }
     const parsed = parseMultiDelegation(prompt, rooms);
     if (parsed) {
@@ -401,7 +402,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
         try {
           allowed = senderId ? await botApi.isRoomMember(t.id, senderId) : false;
         } catch (err) {
-          logger.warn(`[delegator] membership check failed (fail-closed) for ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
+          logger.warn(`[delegator] membership check failed (fail-closed) for ${t.id}: ${errorText(err)}`);
           allowed = false;
         }
         if (allowed) permitted.push(t);
@@ -493,7 +494,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
         await botApi.pushMessage(roomId, result.response!);
         logger.info(`Router direct: "${result.response!.slice(0, 30)}..." → room ${roomId}`);
       } catch (err) {
-        logger.error(`[dispatcher] router direct NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`);
+        logger.error(`[dispatcher] router direct NOT delivered to room ${roomId}: ${errorText(err)}`);
       }
       break;
 
@@ -510,7 +511,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
         await botApi.pushMessage(roomId, unavailMsg);
         logger.info(`Router: unavailable response → room ${roomId} (${result.provider || 'claude'} CLI not found)`);
       } catch (err) {
-        logger.error(`[dispatcher] unavailable notice NOT delivered to room ${roomId}: ${err instanceof Error ? err.message : String(err)}`);
+        logger.error(`[dispatcher] unavailable notice NOT delivered to room ${roomId}: ${errorText(err)}`);
       }
       break;
     }

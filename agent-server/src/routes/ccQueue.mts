@@ -30,6 +30,7 @@ import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import { getCcQueueDir, ccIntakeByServer } from '../webhook/ccQueue.mts';
 import { addSubscriber, removeSubscriber, broadcastBye, type CcSubscriber } from '../webhook/ccSubscribers.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export const router = express.Router();
 
@@ -207,7 +208,7 @@ async function prepare(req: Request, res: Response): Promise<{ project: string; 
   try {
     allowedRooms = await resolveAllowedRooms(req);
   } catch (err) {
-    logger.error(`[cc-stream] 参加ルームの取得に失敗: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[cc-stream] 参加ルームの取得に失敗: ${errorText(err)}`);
     res.status(502).json({ error: '本体サーバに接続できません' });
     return null;
   }
@@ -348,7 +349,7 @@ router.get('/stream', async (req, res) => {
         if (err) logger.warn(`[cc-stream] __bye の flush に失敗しました: project=${project} ${err.message}`);
       });
     } catch (err) {
-      logger.warn(`[cc-stream] __bye の write が例外を投げました: project=${project} ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[cc-stream] __bye の write が例外を投げました: project=${project} ${errorText(err)}`);
     }
     logger.info(`[cc-stream] __bye 送出: project=${project} id=${sub.id} reason=max_age accepted=${accepted} pending_before=${pendingBefore}B destroyed=${res.destroyed}`);
     cleanup();

@@ -10,6 +10,7 @@ import * as lightRegistry from '../agents/lightRegistry.mts';
 import * as botApi from '../lib/botApi.mts';
 import { DEFAULT_QUEUE_DIR } from '../webhook/ccQueue.mts';
 import { getBotIdentity } from '../webhook/handler.mts';
+import { errorText } from '../lib/logFormat.mts';
 
 export const router = express.Router();
 
@@ -49,7 +50,7 @@ router.get('/cc-projects', (req, res) => {
     projects.sort((a, b) => a.name.localeCompare(b.name));
     res.json({ projects });
   } catch (err) {
-    logger.error(`[cc-projects] list error: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error(`[cc-projects] list error: ${errorText(err)}`);
     res.status(500).json({ error: 'failed to list cc-projects' });
   }
 });

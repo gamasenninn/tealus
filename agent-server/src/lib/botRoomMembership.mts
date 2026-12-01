@@ -7,6 +7,7 @@
  * - 取り直しが失敗したら 'unknown' (★「メンバーでない」と分ける。呼び手は warn で残して、その便は扱わない)
  * - ★ 手元の一覧が空 (起動直後で一覧をまだ持っていない) なら確かめない ('member')。前からの振る舞い
  */
+import { errorText } from './logFormat.mts';
 export type BotRoomCheck = 'member' | 'refreshed-member' | 'not-member' | 'unknown';
 
 export async function ensureBotInRoom(
@@ -19,6 +20,6 @@ export async function ensureBotInRoom(
     for (const r of data.rooms || []) ids.add(r.id);
     return { result: ids.has(roomId) ? 'refreshed-member' : 'not-member' };
   } catch (err) {
-    return { result: 'unknown', error: err instanceof Error ? err.message : String(err) };
+    return { result: 'unknown', error: errorText(err) };
   }
 }
