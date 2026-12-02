@@ -916,6 +916,13 @@ docker exec -i tealus_postgres psql -U tealus tealus < backup.sql
 
 そのあと `cd server && npm run migrate`。ダンプには適用済みの台帳 (`schema_migrations`) も入っているので、ダンプより新しい migration だけが流れます。
 
+★ **RLS を効かせている (`RLS_CONTEXT=1`) なら、戻したあと 2 つ足す** (2026-12-03、docs/17 §3.1):
+1. **口座はダンプに入らない。** 新しい DB の入れ物に戻したときは、口座を作り直す (前と同じパスワードを `server/.env`・`agent-server/.env` から写して渡す):
+   `psql -v app_password='…' -v system_password='…' -v agent_password='…' -f server/scripts/rls-roles.sql` (表の持ち主で)
+2. **表の権限は `--no-privileges` で落ちる。** `server/.env` に `DB_OWNER_USER` がある状態で `npm run migrate` を流すと、流す migration が無くても権限を渡し直す (`migrate.mts` の grantTo・grantAgentRole)。
+   これを忘れると、本体は起動しても「何も見えない・書けない」(エラーではなく 0 行) になる
+- RLS を効かせていない (口座 1 つ) なら、どちらも要らない
+
 ### 4. メディアを戻す
 
 バックアップのメディアを、`server/.env` の `MEDIA_ROOT` へ**中の並びのまま**写します (`images/`・`voices/`・`thumbnails/` …)。DB の投稿はこの相対パスでファイルを指しています。
