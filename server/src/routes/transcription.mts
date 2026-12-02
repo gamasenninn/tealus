@@ -13,6 +13,7 @@ import { MAX_CONTENT_LENGTH, contentTooLongMessage } from '../services/messageTy
 import { errorText } from '../utils/logFormat.mts';
 import { emitVoiceTranscription } from '../services/voiceTranscriptionEvent.mts';
 import { insertTranscriptionVersion } from '../services/transcriptionVersions.mts';
+import { isRoomMember } from '../services/roomMembership.mts';
 
 export const router = express.Router({ mergeParams: true });
 
@@ -48,8 +49,7 @@ async function loadEditableVoice(messageId: string, user: NonNullable<Request['u
 
   // ★ 送り手本人も、今その部屋のメンバーのときだけ (2026-10-02、利用者判断)。
   //   以前は送り手なら部屋を抜けた後も直せた (履歴は読めないのに)。文字の投稿の編集 (requireMember) と揃える
-  const memberCheck = await pool.query('SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2', [room_id, user.id]);
-  if (memberCheck.rows.length === 0) return { status: 403, error: `ルームメンバーのみ${verb}できます` };
+  if (!(await isRoomMember(room_id, user.id))) return { status: 403, error: `ルームメンバーのみ${verb}できます` };
 
   // 送り手以外は、ルームの設定でメンバーの編集が許されているときだけ
   // ★ ただし機械 (is_bot) が送った音声はメンバーなら直せる (2026-10-24 小野さん判断、docs/02。送り手が機械だと誰も直せなかった)
@@ -181,11 +181,7 @@ router.get('/history', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'メッセージが見つかりません' });
     }
 
-    const memberCheck = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [msgResult.rows[0].room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
+    if (!(await isRoomMember(msgResult.rows[0].room_id, userId))) {
       return res.status(403).json({ error: 'このルームにアクセスする権限がありません' });
     }
 

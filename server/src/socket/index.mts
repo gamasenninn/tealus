@@ -15,6 +15,7 @@ import { errorText } from '../utils/logFormat.mts';
 import { socketAuthRejectLine } from './authReject.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { runAsUser } from '../db/userContext.mts';
+import { isRoomMember } from '../services/roomMembership.mts';
 
 const GUEST_ROOM = 'role:guest';
 
@@ -111,11 +112,7 @@ export function setupSocketHandlers(io: Server): void {
         return;
       }
       try {
-        const result = await pool.query(
-          'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-          [roomId, socket.user.id]
-        );
-        if (result.rows.length > 0) {
+        if (await isRoomMember(roomId, socket.user.id)) {
           socket.join(roomId);
           logger.debug(`room:join user=${socket.user.display_name} room=${roomId}`);
         }

@@ -12,6 +12,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { runAsSystem } from '../db/userContext.mts';
 import { pool } from '../db/pool.mts';
 import { isUuid } from '../utils/uuid.mts';
+import { isRoomMember } from './roomMembership.mts';
 
 export const REQUESTER_HEADER = 'x-tealus-requester';
 const DENIED = '依頼した人がこのルームのメンバーではありません';
@@ -30,8 +31,7 @@ export function requesterOf(res: Response): string | null {
 }
 
 async function requesterIn__inner(roomId: string, requesterId: string): Promise<boolean> {
-  const { rows } = await pool.query('SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2', [roomId, requesterId]);
-  return rows.length > 0;
+  return isRoomMember(roomId, requesterId);
 }
 
 /**

@@ -24,6 +24,7 @@ import { announcePost } from './postEffects.mts';
 import { logger } from '../utils/logger.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { webhookMessage } from './webhookMessage.mts';
+import { isRoomMember } from './roomMembership.mts';
 
 /** 4 経路で共通の sender context (docs/05 §4) */
 export interface SenderContext {
@@ -66,11 +67,7 @@ export async function postAsUser(input: PostAsUserInput): Promise<PostAsUserResu
   }
 
   try {
-    const member = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [roomId, sender.id],
-    );
-    if (member.rows.length === 0) {
+    if (!(await isRoomMember(roomId, sender.id))) {
       // #451 弾いたことを残す。★ 成功した投稿だけが名前と部屋を残していたので、
       //   403 が出ても **誰が・どの部屋に**出そうとしたのか分からなかった
       //   (アクセスログは `POST /api/bot/push 403 2ms` のみ。room_id は body にあり path に出ない)。

@@ -1390,20 +1390,12 @@ router.get('/rooms/:id/membership', requireUuidId, scopeByRoom('param'), async (
 
   try {
     // bot 自身が当該ルームのメンバーか (least privilege)
-    const botMember = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [roomId, botUserId]
-    );
-    if (botMember.rows.length === 0) {
+    if (!(await isRoomMember(roomId, botUserId))) {
       return res.status(403).json({ error: E.ROOM_ACCESS_DENIED });
     }
 
     // 対象 user の在籍確認
-    const target = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [roomId, targetUserId]
-    );
-    res.json({ is_member: target.rows.length > 0 });
+    res.json({ is_member: await isRoomMember(roomId, targetUserId) });
   } catch (err) {
     logger.error('Bot membership check error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });

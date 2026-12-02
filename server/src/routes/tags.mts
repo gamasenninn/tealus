@@ -12,6 +12,7 @@ import { errorText } from '../utils/logFormat.mts';
 import { parseLimit } from '../utils/queryLimit.mts';
 import { escapeLike } from '../services/searchSnippet.mts';
 import { findOrCreateTag, attachTagToMessage, tagsOfMessage, LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
+import { isRoomMember } from '../services/roomMembership.mts';
 
 /**
  * ★ #496 投稿のタグの変化を部屋に知らせる (その投稿の今のタグ一覧を丸ごと)。
@@ -231,11 +232,7 @@ async function requireMessageAccess(req: Request, res: Response, next: NextFunct
     }
 
     const roomId = msg.rows[0].room_id;
-    const member = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [roomId, userId]
-    );
-    if (member.rows.length === 0) {
+    if (!(await isRoomMember(roomId, userId))) {
       return res.status(403).json({ error: E.ROOM_ACCESS_DENIED });
     }
 

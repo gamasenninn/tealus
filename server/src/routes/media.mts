@@ -15,6 +15,7 @@ import { isUuid, badIdMessage } from '../utils/uuid.mts';
 import { webhookMessage } from '../services/webhookMessage.mts';
 import type { MediaRow, MessageRow } from '../types.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
+import { isRoomMember } from '../services/roomMembership.mts';
 
 export const router = express.Router({ mergeParams: true });
 
@@ -241,11 +242,7 @@ router.post('/forward', authenticate, requireMember, async (req, res) => {
       return res.status(400).json({ error: 'このメッセージ種別は転送できません' });
     }
 
-    const memberCheck = await client.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [src.room_id, userId]
-    );
-    if (memberCheck.rows.length === 0) {
+    if (!(await isRoomMember(src.room_id, userId, client))) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'メッセージへのアクセス権限がありません' });
     }

@@ -13,6 +13,7 @@ import { insertSystemMessage } from '../services/systemMessage.mts';
 import { announceRoomJoined, announceRoomUpdated, announceRoomLeft } from '../services/roomJoined.mts';
 import { isUuid, badIdMessage, rejectBadUuidParam } from '../utils/uuid.mts';
 import { REQUESTER_HEADER } from '../services/requesterScope.mts';
+import { isRoomMember } from '../services/roomMembership.mts';
 
 /**
  * ★ 窓口の口座が、自分の作った部屋に社員を後から足す (2026-11-15 小野さん承認、EC の Q0(15) の 1、docs/02 is_external_contact)。
@@ -86,11 +87,7 @@ router.post('/', authenticate, requireMemberOrSystemAdmin, requireGroup, async (
 
   try {
     // Check if already a member
-    const existing = await pool.query(
-      'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-      [roomId, user_id]
-    );
-    if (existing.rows.length > 0) {
+    if (await isRoomMember(roomId, user_id)) {
       return res.status(409).json({ error: '既にメンバーです' });
     }
 

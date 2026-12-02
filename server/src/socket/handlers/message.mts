@@ -9,6 +9,7 @@ import { SOCKET_POST_TYPES, MAX_CONTENT_LENGTH, contentTooLongMessage } from '..
 import { fetchReplyMessage, fetchForwardMessage } from '../../services/messageAttachments.mts';
 import { errorText } from '../../utils/logFormat.mts';
 import { webhookMessage } from '../../services/webhookMessage.mts';
+import { isRoomMember } from '../../services/roomMembership.mts';
 
 interface SendPayload {
   room_id?: string;
@@ -53,11 +54,7 @@ export function registerMessageHandler(socket: Socket, io: Server): void {
     let refs: Awaited<ReturnType<typeof checkMessageRefs>>;
     try {
       // Verify membership
-      const memberCheck = await pool.query(
-        'SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2',
-        [room_id, socket.user.id]
-      );
-      if (memberCheck.rows.length === 0) return reject('このルームのメンバーではないため送れませんでした');
+      if (!(await isRoomMember(room_id, socket.user.id))) return reject('このルームのメンバーではないため送れませんでした');
 
       // ★ #482 返信先・転送元は指してよい投稿だけ。満たさなければ投稿ごと断る
       refs = await checkMessageRefs({ roomId: room_id, userId: socket.user.id, replyTo: reply_to, forwardedFrom: forwarded_from });

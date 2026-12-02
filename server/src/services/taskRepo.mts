@@ -8,6 +8,7 @@ import pg from 'pg';
 import { pool } from '../db/pool.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { deriveTaskUpdate } from './taskUpdateRules.mts';
+import { isRoomMember } from './roomMembership.mts';
 
 export const TASK_SECTIONS = ['decide', 'do', 'waiting', 'later', 'held'] as const;
 export const TASK_STATUSES = ['open', 'done'] as const;
@@ -151,8 +152,7 @@ export async function getTask(id: string, ownerId: string): Promise<TaskRow | nu
 async function checkScope(ownerId: string, roomId: string | null | undefined, messageIds: string[] | undefined): Promise<void> {
   if (roomId) {
     if (!isUuid(roomId)) throw new TaskInputError('room_id が ID の形ではありません', 400);
-    const r = await pool.query('SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2', [roomId, ownerId]);
-    if (r.rows.length === 0) throw new TaskInputError('入っていない部屋は括りにできません', 403);
+    if (!(await isRoomMember(roomId, ownerId))) throw new TaskInputError('入っていない部屋は括りにできません', 403);
   }
   if (messageIds && messageIds.length > 0) {
     if (!messageIds.every(isUuid)) throw new TaskInputError('source_message_ids に ID の形でないものがあります', 400);
