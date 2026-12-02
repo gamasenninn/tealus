@@ -208,6 +208,11 @@ jobs:
         working-directory: courier
         run: npm ci
 
+      # 構造的なレビュー 2-5 (2026-12-02): ほかの包みと同じく GPL を入れない確かめ (配達役だけ抜けていた)
+      - name: License check (fail on GPL/AGPL)
+        working-directory: courier
+        run: npm run license-fail-on-gpl
+
       - name: Typecheck courier (tsc --noEmit)
         working-directory: courier
         run: npm run typecheck

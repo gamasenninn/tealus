@@ -11,7 +11,9 @@
   "scripts": {
     "start": "node src/index.mts",
     "test": "jest --runInBand --forceExit",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "license-check": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary",
+    "license-fail-on-gpl": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --failOn 'GPL;AGPL-1.0;AGPL-3.0'"
   },
   "devDependencies": {
     "@swc/core": "^1.15.43",
