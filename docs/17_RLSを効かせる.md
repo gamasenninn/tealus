@@ -280,7 +280,7 @@ RLS は**書き忘れたときの最後の柵**で、口の確かめを置き換
 
 1. ~~portal班に `/authz` の影響を聞く~~ → 影響なし (12-02 11:43 portal班。portal は呼んでいない・C:app の他のアプリにも無い)
 2. ~~決めごと 8~~ → A に決まった (12-02 12:23)
-3. ~~agent-server の口座~~ → **専用の口座 `tealus_agent`** (12-02 15:36 小野さん A)。書くのは agent_contexts だけ・読むのは 8 表 (messages・message_media・room_members・users・辞書 2 表・organon_sync_runs・schema_migrations)。写しで agent-server の問い合わせを全部この口座で流して確かめた。★ 理由: agent-server の .env に全権のパスワードを置かない (AI の班は同じ PC のファイルを読める)。★ 同じ理由で、本体の .env の全権のパスワード (migrate 用) も普段は置かない形にしたい (§8、未決)
+3. ~~agent-server の口座~~ → **専用の口座 `tealus_agent`** (12-02 15:36 小野さん A)。書くのは agent_contexts だけ・読むのは 8 表 (messages・message_media・room_members・users・辞書 2 表・organon_sync_runs・schema_migrations)。写しで agent-server の問い合わせを全部この口座で流して確かめた。★ 理由: agent-server の .env に全権のパスワードを置かない (AI の班は同じ PC のファイルを読める)。★ 本体の .env の全権のパスワード (migrate 用) は**当面そのまま置く** (12-02 16:10 小野さん C「全部が落ち着いたら検討」)。外すなら案は 2 つ: migrate 専用の別ファイル (リポジトリの外) / migrate のたびに人が入れる
 4. ~~report の道具の口座~~ → 直した (12-02)。`report/tools` の 44 本を「人のいない仕事用の口座 (`DB_SYSTEM_USER`) があればそれで読む」にした。切り替える前は今と同じ口座で読む
 5. ~~二重化 (docs/10) の写し~~ → 待機は `pg_basebackup` の物理の写し (docs/10 §5) なので、**口座も決まりも一緒に写る**。作り直しが要るのは pg_dump から戻したときだけ (`scripts/rls-roles.sql`)。★ 待機側の本体の `.env` は別に持っているので、切り替えの日に同じ設定 (§8-4) を入れる
 6. 本番の大きさでの速さ・検索・接続の束 (§8-5)
