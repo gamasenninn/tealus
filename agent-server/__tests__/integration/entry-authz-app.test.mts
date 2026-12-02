@@ -5,7 +5,6 @@
  * ★ 一般の利用者の鍵で:
  *   /logs                  403 (ログには全ルームの本文が入る)
  *   /agent/cancel          入っていないルームは 403
- *   /cc-queue/gateway-bye  403 (呼べるのは本体サーバの鍵だけ。一般の鍵で全購読者の警報を黙らせない)
  *   /voice-chat/log        session_id がファイル名になる → 形の違うものは 400 (★ ../ で任意の .jsonl に追記できた)
  */
 import request from 'supertest';
@@ -95,23 +94,7 @@ describe('#459 /agent', () => {
   });
 });
 
-describe('#459 /cc-queue/gateway-bye は本体サーバの鍵だけ', () => {
-  test('★★ 一般の利用者の鍵は 403', async () => {
-    const res = await request(app).post('/cc-queue/gateway-bye').set(auth('u-user')).send({ expect_back_ms: 300000 });
-    expect(res.status).toBe(403);
-  });
-  test('★ 本体サーバの鍵 (id=tealus-server) は通る', async () => {
-    const res = await request(app).post('/cc-queue/gateway-bye').set(auth('tealus-server')).send({ expect_back_ms: 30000 });
-    expect(res.status).toBe(200);
-  });
-});
-
-describe('#459 /cc-queue/pending の project はファイル名の形だけ', () => {
-  test('★★ ../ を含む project は 400 (本体に聞く前に断る)', async () => {
-    const res = await request(app).get('/cc-queue/pending?project=../../ws/_voice-chat-logs/x').set(auth('u-user'));
-    expect(res.status).toBe(400);
-  });
-});
+// ★ /cc-queue/* (gateway-bye・pending の守り) は 2026-12-02 に agent-server から消した。本体の口の守りは server の ccQueueStream.test
 
 describe('#459 /voice-chat/log の session_id', () => {
   test('★★ ../ を含む session_id は 400、置き場の外にファイルができない', async () => {

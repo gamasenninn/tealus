@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+### Removed
+- **agent-server の古い CC ブリッジの受け付けを消した** ([#650](https://github.com/gamasenninn/tealus/issues/650)、docs/14 §12 の 5) — `@cc-{班}` の受け付け・`/agent-api/cc-queue/*`・`/agent-api/agent/cc-projects` は**設定によらず本体が答える**。本体の `CC_INTAKE` の切り替えもなくなった (書いてあっても害はない)。★ **本体と agent-server を同じ版で上げること** (古い agent-server は `CC_INTAKE=server` が無いと受け箱に書く。本体は札で書き合いを止め、起動時に warn を出す)
+
+### Changed
+- docs/03 に「層の決まり」を書いた。向きは `server/__tests__/unit/layerDirection.test.mts` が守る
+- テストの守り: agent-server のテストは本番の `agent-server/.env` を読まない。試験 DB の道具は名前に test の無い DB を消さない
+- CI: 配達役にもライセンスの確かめ。必須チェックの名簿 (`.github/branch-protection.json`) を今の名前に
+
 ## [0.14.0] - 2026-12-01
 
 ★ **タスクの保留と共有・音声の通知を文字起こしのあとに・リファクタリング 48 回** — v0.13.0 から 4 日・約 90 コミット。タスク一覧に**保留** (区分の 5 つ目) と**部屋の人への共有**を足し、音声メッセージの通知は文字起こしを待ってから鳴らす (無音なら鳴らさない)。後半はリファクタリングループ 1〜48 で、写しを 1 つにまとめる過程で見つけた「黙って困ったことが起きる」所も直した (応答が返らない口・AI の道具が頼んだ人のいない部屋に触れる道・同時の操作で 500・数え間違い・確認窓の Enter など)。

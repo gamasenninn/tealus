@@ -1,12 +1,8 @@
 /**
  * `@cc-` の宛名の読み取り (純関数だけ。import を持たない)。
  *
- * ★ 改善ループ 108 (2026-11-25): 本体 (server/src/services/cc/ccAddress.mts) と
- *   agent-server (agent-server/src/webhook/ccAddress.mts) に**同じ中身**で置く。
- *   どちらが受け付けるかは `CC_INTAKE` で決まるので、片方だけ直すと設定 1 つで配り先が変わる。
- *   包みをまたぐ import はしない約束なので写しにして、
- *   server/__tests__/unit/ccAddressSameInBothPackages.test.mts が 1 文字単位で突き合わせる。
- *   ★ 直すときは両方を同じに直すこと。
+ * ★ 2026-11-25〜12-02 は agent-server にも同じ中身の写しがあり、テストが突き合わせていた。
+ *   12-02 に agent-server の古い受け付けを消したので、今はここ 1 か所だけ
  *
  * 別名 (cc-aliases.json) を使う解決 (extractCcProject / extractCcProjects) は各包みの ccQueue.mts に残す
  * (設定の置き場所が包みごとに違うため)。

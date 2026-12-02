@@ -18,7 +18,7 @@ const prod = fs.existsSync(prodEnvPath) ? dotenv.parse(fs.readFileSync(prodEnvPa
 describe('テストは本番の agent-server/.env を読まない', () => {
   it('★ 本番の .env の値は、テストから見えない', () => {
     // jest.setup.js が自分で決める項目は、本番と同じ値になりうるので外す
-    const SET_BY_SETUP = new Set(['DATABASE_URL', 'CC_QUEUE_DIR', 'CC_INTAKE', 'AGENT_DEEP_AVAILABLE_OVERRIDE']);
+    const SET_BY_SETUP = new Set(['DATABASE_URL', 'AGENT_DEEP_AVAILABLE_OVERRIDE', 'JWT_SECRET', 'OPENAI_API_KEY']);
     const leaked = Object.keys(prod)
       .filter((k) => !SET_BY_SETUP.has(k))
       .filter((k) => prod[k] !== '' && process.env[k] === prod[k]);

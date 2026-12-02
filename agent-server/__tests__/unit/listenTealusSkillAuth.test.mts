@@ -20,8 +20,8 @@ import { execFileSync } from 'node:child_process';
  *   **効くのは動機②** (平文の資格情報を 1 日 83 回 送る) の方で、これを 約 1/180 にする。
  *
  * ★★ 認可の取り直し (#360 の目的) は**トークンを使い回しても果たされる**:
- *   `agent-server/src/routes/ccQueue.mts` の `resolveAllowedRooms` が**接続ごとに**
- *   `/api/rooms` を引き、本体の `authenticate` が**リクエストごとに** `is_active` を見る。
+ *   本体の `server/src/routes/ccQueue.mts` が**接続ごとに**部屋を DB で引き (2026-12-02 まで agent-server の
+ *   `resolveAllowedRooms` が `/api/rooms` を引いていた)、`authenticate` が**リクエストごとに** `is_active` を見る。
  *   → 認可は JWT に入っていないので、login し直す必要が無い。
  */
 

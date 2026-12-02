@@ -27,14 +27,15 @@ const { app } = require('../../src/app.mts') as { app: import('express').Express
 const { logger } = require('../../src/lib/logger.mts') as { logger: { warn: jest.Mock } };
 const settle = () => new Promise((r) => setImmediate(r));
 
-test('鍵の無い /cc-queue の要求は [http-denied] 401 として本物の app に残る', async () => {
+// ★ 2026-12-02 /cc-queue は agent-server から消した (本体が答える)。同じく鍵の要る /agent/cc-projects ではなく /agent/identity で見る
+test('鍵の無い /agent の要求は [http-denied] 401 として本物の app に残る', async () => {
   logger.warn.mockClear();
-  const res = await request(app).get('/cc-queue/pending?project=x').set('User-Agent', 'cc-stream-test');
+  const res = await request(app).get('/agent/identity?project=x').set('User-Agent', 'cc-stream-test');
   expect(res.status).toBe(401);
   await settle();
   const lines = logger.warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[http-denied]'));
   expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain('401 GET /cc-queue/pending');
+  expect(lines[0]).toContain('401 GET /agent/identity');
   expect(lines[0]).toContain('ua=cc-stream-test');
   expect(lines[0]).not.toContain('project=x');   // 問い合わせは残さない
 });

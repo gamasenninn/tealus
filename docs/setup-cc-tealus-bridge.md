@@ -12,11 +12,11 @@
 両方をセットアップすると、Claude Code session が **Tealus 上の能動的なメンバー**として振る舞えるようになります。「session が Tealus でメッセージを書く」「Tealus でユーザーが session を呼ぶ」が両方 1 つの操作 fabric として機能します。
 
 > ★ **`@cc-` を受け付ける (見つけて受け箱に書く) のは、既定では agent-server です。** `server/.env` と `agent-server/.env` の両方に
-> `CC_INTAKE=server` を書くと **本体が受け付け**、agent-server が無くても CC ブリッジが使えます ([#650](https://github.com/gamasenninn/tealus/issues/650)、docs/14)。
-> そのときはこの文書の「agent-server」を本体と読み替えてください:
+> ★ **2026-12-02 から受け付けは設定によらず本体だけ**です (agent-server の古い受け付けを消した。`CC_INTAKE` は要りません)。agent-server が無くても CC ブリッジが使えます ([#650](https://github.com/gamasenninn/tealus/issues/650)、docs/14)。
+> この文書の「agent-server」は本体と読み替えてください:
 > - `CC_SKIP_SENDER_IDS` などの `CC_*` は `server/.env` に、別名は `server/config/cc-aliases.json` に置く (agent-server 側に残っていると本体の起動ログに warn が出ます)
 > - `[cc-queue] Routed @cc-...` は本体のログに出る。受け箱のファイル・1 行の形・URL (`/agent-api/cc-queue/...`) は同じ
-> - ★ 本体と agent-server を**同じ版**にしてから書く (古い agent-server は `CC_INTAKE` を知らず、両方が受け箱に書きます)。切り替えの手順は docs/14 §6.1
+> - ★ 本体と agent-server を**同じ版**で上げる (古い agent-server は `CC_INTAKE=server` が無いと受け箱に書きます。本体は札で書き合いを止め、起動ログに warn を出します)
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -848,9 +848,8 @@ https://raw.githubusercontent.com/gamasenninn/tealus/main/docs/setup-cc-remote.m
 
 ## 内部実装
 
-- agent-server cc-queue: `agent-server/src/webhook/ccQueue.mts` + `handler.mts`
-- 本体の cc-queue (`CC_INTAKE=server`): `server/src/services/cc/` (ccQueue・ccAddress・ccSubscribers・ccWriter・ccIntake) + `server/src/routes/ccQueue.mts`
-  - 宛名の読み取り (`ccAddress.mts`) は agent-server の `webhook/ccAddress.mts` と同じ中身 (食い違いはテストが落とす)
+- 本体の cc-queue: `server/src/services/cc/` (ccQueue・ccAddress・ccSubscribers・ccWriter・ccIntake) + `server/src/routes/ccQueue.mts`
+  - ★ agent-server の cc-queue (`webhook/ccQueue.mts` など) は 2026-12-02 に消した (docs/14 §12 の 5)
 - listen-tealus skill: `.claude/skills/listen-tealus/SKILL.md` (http の接続コマンドは同じディレクトリの `cc-stream.sh` にも。食い違いはテストが落とす)
 - handle-tealus skill (PaneDeck のペイン用、受け取り方 C): `.claude/skills/handle-tealus/SKILL.md`
 - 返し方の決まり: [tealus-mcp `src/instructions.js`](https://github.com/gamasenninn/tealus-mcp/blob/main/src/instructions.js) (v0.16.0+)

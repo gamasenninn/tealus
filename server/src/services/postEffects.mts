@@ -103,7 +103,7 @@ export async function announcePost(e: PostEffects): Promise<void> {
   }
   else if (e.push.kind === 'machine') await pushMachinePost(e.push.post);
   if (e.webhook.kind === 'on') {
-    // ★ #650 ⑤ CC ブリッジの受け付けは ③ と同じ on/off (docs/14 §4)。CC_INTAKE=server のときだけ動く (それ以外は agent-server が webhook で受ける)。
+    // ★ #650 ⑤ CC ブリッジの受け付けは ③ と同じ on/off (docs/14 §4)。受け付けは本体だけ (2026-12-02 に agent-server の古い側を消した)。
     //   ★ fireWebhooks より先に写しを渡す (fireWebhooks は payload を後から書き換える)
     const m = e.webhook.payload.message as CcSourceMessage | undefined;
     if (m?.id && m.sender?.id) void ccIntakeCreated(e.roomId, { ...m, sender: { ...m.sender } });

@@ -25,15 +25,13 @@ import {
 import { loginThrottle } from './middleware/loginThrottle.mts';
 import { requestLog } from './middleware/requestLog.mts';
 import { router as ccQueueRoutes } from './routes/ccQueue.mts';
-import { ccIntakeEnabled, describeCcIntake, learnAssistantSender, checkAgentIntake, warnIfAliasesNotCarried } from './services/cc/ccIntake.mts';
+import { describeCcIntake, learnAssistantSender, checkAgentIntake, warnIfAliasesNotCarried } from './services/cc/ccIntake.mts';
 import { broadcastBye } from './services/cc/ccSubscribers.mts';
 import { claimWriter, releaseWriter } from './services/cc/ccWriter.mts';
 import { getCcQueueDir } from './services/cc/ccQueue.mts';
 import { setupSocketHandlers } from './socket/index.mts';
 import { setIo } from './io-registry.mts';
 import { createSignalHandler, realSleep, realDeadline } from './utils/shutdown.mts';
-import { notifyGatewayBye } from './utils/gatewayBye.mts';
-import { describeProxyClose, endDownstream, isCcStreamPath } from './utils/ccStreamProxyLog.mts';
 import { JWT_SECRET } from './middleware/auth.mts';
 import jwt from 'jsonwebtoken';
 
@@ -132,16 +130,14 @@ app.use((_req, _res, next) => runInRequest(() => next()));
 app.use((_req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
 app.use(cors());
 
-// ★ #650 CC ブリッジの取りに来る口 (docs/14 §5.3)。CC_INTAKE=server のときだけ本体が答え、それ以外は下の中継へ素通りする。
+// ★ #650 CC ブリッジの取りに来る口 (docs/14 §5.3)。受け付けは本体だけがする (2026-12-02 に agent-server の古い側を消し、CC_INTAKE の切り替えも外した)。
 //   URL は今までと同じ (/agent-api/cc-queue/*・/agent-api/agent/cc-projects)。中継より前に置く
 app.use('/agent-api', ccQueueRoutes);
 
 // Agent Server proxy（express.json() より前に配置 — body をパースせずに転送するため）
 //
-// ★ cc-stream (長時間接続) だけ切断ログを出す (#359 B-1)。この 3000 番は 8 月の
-//   切断調査の間ずっと無言で、「何も起きていない」と「記録していない」が区別できなかった。
-//   ここで書くのは **どちら側が先に閉じたか** だけ。原因は分からないので書かない。
-//   ★★ 全 API に付けない —— 短命リクエストの行に埋もれた計器は無いのと同じ。
+// ★ cc-stream の中継の切断ログ (#359 B-1) は 2026-12-02 に外した。cc-stream は本体が直に答え、もう中継を通らない
+//   (接続の行は routes/ccQueue.mts が出す)
 //
 // ★ plugins に errorResponsePlugin を明示する (2026-08-30)。
 //   http-proxy-middleware は **`on.error` を渡すと既定の errorResponsePlugin を読み込まない**
@@ -172,53 +168,8 @@ app.use('/agent-api', createProxyMiddleware({
   changeOrigin: true,
   plugins: [errorResponsePlugin],
   on: {
-    proxyReq: (_proxyReq, req, res) => {
-      if (!isCcStreamPath(req.url ?? '')) return;
-      // ★ ua は接続時に確保する。res の close 時に req.headers を読むと、
-      //   経路によっては既に片付いていることがある (2026-09-02)
-      const facts = {
-        url: req.url ?? '',
-        startedAt: Date.now(),
-        bytes: 0,
-        ua: req.headers['user-agent'],
-        // ★ Cloudflare の edge (colo) を残す (2026-09-11)。切断区間は 9/02 に
-        //   「Cloudflare か NAS nginx」まで絞れたが、決定打の NAS のログは判断待ちで触れない。
-        //   ★★ NAS を触らずに測れる残りがこれ —— Mac 側が edge の移動 (SYD / WAW / PDX) を
-        //   観測しているので、**切断が colo と相関するか**を既存経路だけで測れる。
-        //   ★★★ ua と同じく**クライアントが送ってきた値**で、偽装できる (詳細は ccStreamProxyLog)。
-        cfRay: req.headers['cf-ray'] as string | undefined,
-      } as {
-        url: string; startedAt: number; bytes: number;
-        upstreamClosedAt?: number; error?: string; ua?: string; cfRay?: string;
-      };
-      // ★ 1 リクエストに 1 つだけ持たせる。proxyRes / error / close の 3 か所から書き込む
-      (req as unknown as { _ccProxyFacts?: typeof facts })._ccProxyFacts = facts;
-      // ★ 下流が閉じた時刻は取らない。req.on('close') は「リクエストを読み終えた時刻」で、
-      //   GET は即完了するため常に 0 秒になる (2026-08-23 に実測 3 本とも +0.000s)。
-      //   向きは res が閉じた時点の gap で決める (ccStreamProxyLog.mts 参照)。
-      // ★★ 書き出しは res の close 1 か所に集約する (2 か所から出すと件数が倍になる)
-      res.on('close', () => {
-        logger.info(describeProxyClose({ ...facts, now: Date.now(), resFinished: res.writableFinished }));
-      });
-    },
-    proxyRes: (proxyRes, req, res) => {
-      const facts = (req as unknown as {
-        _ccProxyFacts?: { bytes: number; upstreamClosedAt?: number };
-      })._ccProxyFacts;
-      if (!facts) return;
-      // pipe で既に flowing なので、listener を足しても取りこぼさない (観測だけ)
-      proxyRes.on('data', (chunk: Buffer) => { facts.bytes += chunk.length; });
-      proxyRes.on('close', () => {
-        facts.upstreamClosedAt ??= Date.now();
-        // ★ 上流が消えたら下流も閉じる。放っておくと nginx の proxy_read_timeout 60s が
-        //   切るまで、クライアントは死んだ上流に繋がったままになる (2026-08-23 実測 59.78s)。
-        endDownstream(res);
-      });
-    },
-    error: (err, req) => {
-      const facts = (req as unknown as { _ccProxyFacts?: { error?: string } })._ccProxyFacts;
-      if (facts) facts.error ??= err.message;
-    },
+    // ★ on.error を渡すと既定の errorResponsePlugin が読まれないので、上の plugins に明示している (このコメントの上の説明)
+    error: (err, req) => { logger.debug(`[agent-api proxy] ${req.url ?? ''}: ${err.message}`); },
   },
 }));
 
@@ -390,13 +341,10 @@ if (import.meta.main) {
 
   // ★ #650 CC ブリッジの受け付け (docs/14 §6)。札を取るのは import.meta.main の中だけ (テストは app.mts を import する)
   logger.info(describeCcIntake());
-  if (!ccIntakeEnabled()) {
-    // 戻したとき: 前の自分 (CC_INTAKE=server だった本体) が強制終了で残した札を外す (agent-server が次の便で取れるように、§6)
-    try { releaseWriter(getCcQueueDir()); } catch { /* noop */ }
-  } else {
+  {
     try {
       const c = claimWriter(getCcQueueDir());
-      if (!c.ok) logger.error(`[cc-queue] ★ 受け箱の持ち主が ${c.holder.process} (pid=${c.holder.pid}) のままです。agent-server も CC_INTAKE=server で起こし直してください (このままでは本体は受け箱に書きません、docs/14 §6)`);
+      if (!c.ok) logger.error(`[cc-queue] ★ 受け箱の持ち主が ${c.holder.process} (pid=${c.holder.pid}) のままです。古い版 (2026-12-02 より前) の agent-server が受け箱を書いています。agent-server を本体と同じ版に上げて起こし直してください (このままでは本体は受け箱に書きません、docs/14 §6)`);
     } catch (err) {
       logger.error(`[cc-queue] 受け箱の札を取れませんでした: ${errorText(err)}`);
     }
@@ -504,19 +452,10 @@ if (import.meta.main) {
     warn: (m) => logger.warn(m),
     // ★ 予告は「中継が生きているうち」に通す。接続を切ってからでは届かない
     notifyGateway: async () => {
-      // ★ #650 本体が受け付けているなら、購読者は本体が持っている。自分で __bye を書き、札を手放す (docs/14 §5.3・§6)
-      if (ccIntakeEnabled()) {
-        const n = broadcastBye('shutdown', parseInt(process.env.CC_SHUTDOWN_EXPECT_BACK_MS || process.env.CC_GATEWAY_EXPECT_BACK_MS || '', 10) || 30000);
-        if (n > 0) logger.info(`[shutdown] cc-queue の購読者 ${n} 件に再起動を予告しました`);
-        try { releaseWriter(getCcQueueDir()); } catch { /* noop */ }
-        return;
-      }
-      const notified = await notifyGatewayBye({
-        baseUrl: agentUrl(),   // ★ #556
-        secret: JWT_SECRET,
-        expectBackMs: parseInt(process.env.CC_GATEWAY_EXPECT_BACK_MS || '', 10) || 30000,
-      });
-      if (notified > 0) logger.info(`[shutdown] cc-queue の購読者 ${notified} 件に再起動を予告しました`);
+      // ★ #650 購読者は本体が持っている。自分で __bye を書き、札を手放す (docs/14 §5.3・§6)
+      const n = broadcastBye('shutdown', parseInt(process.env.CC_SHUTDOWN_EXPECT_BACK_MS || process.env.CC_GATEWAY_EXPECT_BACK_MS || '', 10) || 30000);
+      if (n > 0) logger.info(`[shutdown] cc-queue の購読者 ${n} 件に再起動を予告しました`);
+      try { releaseWriter(getCcQueueDir()); } catch { /* noop */ }
     },
     stopTimers: () => {
       capabilityWatcher?.stop(); organonWatcher?.stop(); roomTriggers?.stopRoomTriggers(); watchdogs?.stopWatchdogs();

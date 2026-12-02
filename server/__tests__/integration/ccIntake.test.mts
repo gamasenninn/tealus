@@ -1,8 +1,8 @@
 /**
  * CC ブリッジの受け付けを本体へ (#650、docs/14、2026-11-23)
  *
- * ★ CC_INTAKE=server のときだけ本体が受け箱に書く。未設定なら何も書かない (今までどおり agent-server が書く)
- * ★ 1 行の形は agent-server と同じ (docs/12 §4.1)。agent-server の ccQueueLineContract.test.mts の約束をここでも固定する
+ * ★ 受け付けは本体だけ。2026-12-02 に CC_INTAKE の切り替えと agent-server の古い側を消した (設定が無くても本体が書く)
+ * ★ 1 行の形は docs/12 §4.1 のとおり (配達役と受け手が頼る約束。ここで固定する)
  * ★ 判定 (ゲスト・送り主の除外・同報・編集で足した宛先・持ち主の札) は agent-server の handlerCc*.test.mts から
  */
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ import { WRITER_FILE, releaseWriter } from '../../src/services/cc/ccWriter.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
-/** docs/12 §4.1 の id の形と鍵の集合 (agent-server の ccQueueLineContract.test.mts と同じ) */
+/** docs/12 §4.1 の id の形と鍵の集合 (配達役の courier/src/queue.mts と同じ。copiesAcrossPackages が突き合わせる) */
 const QUEUE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LINE_KEYS = ['content', 'created_at', 'id', 'recipients', 'room_id', 'room_name', 'sender', 'type'];
 const SENDER_KEYS = ['display_name', 'id', 'role'];
@@ -60,7 +60,7 @@ beforeEach(async () => {
   await cleanTestDb();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-intake-'));
   process.env.CC_QUEUE_DIR = dir;
-  process.env.CC_INTAKE = 'server';
+  delete process.env.CC_INTAKE;   // ★ 設定が無くても本体が受け付ける (12-02)
   delete process.env.CC_SKIP_SENDER_IDS;
   _resetCcSkipSenderIds();
   _resetLineCounts();
@@ -68,7 +68,6 @@ beforeEach(async () => {
   other = await createTestUser({ login_id: 'EMP002', display_name: '鈴木' });
 });
 afterEach(() => {
-  delete process.env.CC_INTAKE;
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -82,16 +81,8 @@ describe('★ テストの隔離 (docs/14 §10)', () => {
   });
 });
 
-describe('CC_INTAKE の切り替え', () => {
-  it('★★ 未設定なら本体は書かない (今までどおり agent-server が受け付ける)', async () => {
-    delete process.env.CC_INTAKE;
-    const roomId = await group();
-    await post(human, roomId, '@cc-tealus 見てください');
-    await settle();
-    expect(lines('tealus')).toHaveLength(0);
-  });
-
-  it('★★ CC_INTAKE=server なら本体が書く。1 行の形は docs/12 §4.1 のとおり', async () => {
+describe('本体が受け付ける (CC_INTAKE の切り替えは 2026-12-02 に外した)', () => {
+  it('★★ 設定が無くても本体が書く。1 行の形は docs/12 §4.1 のとおり', async () => {
     const roomId = await group();
     const id = await post(human, roomId, '@cc-tealus 見てください');
     const [line] = await waitLines('tealus', 1);

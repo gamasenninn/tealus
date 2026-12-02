@@ -365,7 +365,7 @@ router.put('/:msgId', async (req: Request, res: Response) => {
       edited_by_name: req.user!.display_name,
     });
 
-    // ★ #650 CC ブリッジの受け付け (編集で宛先を足した救済、#338)。CC_INTAKE=server のときだけ動く
+    // ★ #650 CC ブリッジの受け付け (編集で宛先を足した救済、#338)。受け付けは本体だけ
     void ccIntakeUpdated({ roomId, messageId: String(msgId), content: content.trim(), previousContent: msg.content, senderId: msg.sender_id, editorId: userId });
 
     // Webhook

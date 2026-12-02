@@ -169,6 +169,12 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
 
 ## バージョン別ノート
 
+### → 次の版 (未リリース、main の先頭)
+
+- ★ **agent-server の古い CC ブリッジの受け付けを消しました** (docs/14 §12 の 5)。`@cc-{班}` の受け付けと `/agent-api/cc-queue/*`・`/agent-api/agent/cc-projects` は**設定によらず本体が答えます**。`CC_INTAKE` は要りません (書いてあっても害はありません)
+- ★ **本体と agent-server を同じ版で上げてください。** 古い agent-server は `CC_INTAKE=server` が無いと受け箱に書きます (本体は札で書き合いを止め、起動ログに `agent-server がまだ CC ブリッジを受け付けているようです` の warn を出します)
+- 別名 (`cc-aliases.json`) と `CC_*` の設定は本体の側 (`server/config/`・`server/.env`) に置きます。agent-server 側に残っていると本体の起動ログに warn が出ます
+
 ### → v0.14.0（タスクの保留と共有 / 音声の通知は文字起こしのあと / AI の道具の口の絞り / リファクタリング）
 
 > **★ 影響範囲**: **全員に作業があります。** DB migration が 2 本 (`051`・`052`)、server の `npm install` のし直し、client の再ビルド、agent-server の再起動 (tealus-mcp v0.22.0 の取り置き)。

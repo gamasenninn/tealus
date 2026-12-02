@@ -391,6 +391,6 @@ reply 完了時 (L2 の OK 後 / L3 投稿成功時) に msg.id を watermark fi
 ## 関連
 
 - 設計議論: [#213](https://github.com/gamasenninn/tealus/issues/213) / HTTP 化: [#214](https://github.com/gamasenninn/tealus/issues/214)
-- agent-server 側実装: `agent-server/src/webhook/ccQueue.mts` + `handler.mts` + `routes/ccQueue.mts`
+- 本体側実装: `server/src/services/cc/` + `server/src/routes/ccQueue.mts` (★ agent-server の側は 2026-12-02 に消した、docs/14)
 - 採用者向け walkthrough: `docs/setup-cc-tealus-bridge.md`
 - 別マシンでの設定手順 (CC 自身が読んで実行する): `docs/setup-cc-remote.md`

@@ -3,7 +3,7 @@
  *
  * ★ agent-server の __tests__/integration/cc-queue-stream.test.mts・cc-projects.test.mts から写した。違い:
  *   - 部屋のメンバー判定は DB で直接引く (agent-server は呼び主の鍵で本体の /api/rooms を引いていた)
- *   - URL は /agent-api/... のまま。CC_INTAKE=server でなければ素通りして中継 (agent-server) に落ちる
+ *   - URL は /agent-api/... のまま。いつも本体が答える (2026-12-02 に CC_INTAKE の切り替えを外した)
  * ★ ストリームは supertest では扱いにくいので、実サーバを立てて生の http で見る
  */
 import fs from 'node:fs';
@@ -89,7 +89,7 @@ beforeEach(async () => {
   await cleanTestDb();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-stream-'));
   process.env.CC_QUEUE_DIR = dir;
-  process.env.CC_INTAKE = 'server';
+  delete process.env.CC_INTAKE;   // ★ 設定が無くても本体が答える (12-02)
   process.env.CC_STREAM_HEARTBEAT_MS = '80';
   process.env.CC_STREAM_MAX_AGE_MS = '60000';
   _resetLineCounts();
@@ -101,7 +101,6 @@ beforeEach(async () => {
   otherRoom = await makeRoom(stranger, '入っていない部屋');
 });
 afterEach(() => {
-  delete process.env.CC_INTAKE;
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -232,12 +231,10 @@ describe('GET /agent-api/agent/cc-projects', () => {
   });
 });
 
-describe('★★ CC_INTAKE=server でなければ本体は答えない (中継へ素通り)', () => {
-  it('pending の応答が本体のものではない (agent-server に落ちる)', async () => {
-    delete process.env.CC_INTAKE;
-    // ★ 中継の先 (agent-server) が無ければ 5xx、この機械のように動いていればテストの鍵を断って 401。どちらでも本体の 200 ではない
+describe('★★ 設定 (CC_INTAKE) が無くても本体が答える (2026-12-02、中継へは落とさない)', () => {
+  it('pending の応答が本体のもの', async () => {
     const res = await pending('project=tealus');
-    expect(res.status).not.toBe(200);
-    expect(res.body.max_age_ms).toBeUndefined();
+    expect(res.status).toBe(200);
+    expect(res.body.max_age_ms).toBeDefined();
   });
 });

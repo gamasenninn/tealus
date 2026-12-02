@@ -8,7 +8,6 @@ import { logger } from '../lib/logger.mts';
 import * as deepRegistry from '../agents/deepRegistry.mts';
 import * as lightRegistry from '../agents/lightRegistry.mts';
 import * as botApi from '../lib/botApi.mts';
-import { DEFAULT_QUEUE_DIR } from '../webhook/ccQueue.mts';
 import { getBotIdentity } from '../webhook/handler.mts';
 import { errorText } from '../lib/logFormat.mts';
 
@@ -23,37 +22,7 @@ router.get('/identity', (req, res) => {
   res.json(getBotIdentity());
 });
 
-// extractCcProject の regex と同じ。invalid な file 名 (manual で置かれた変な file) を除外
-const PROJECT_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-
-/**
- * #253: GET /agent/cc-projects — cc-queue jsonl から project 一覧を返す。
- * mention picker の virtual user 候補に使う。
- */
-router.get('/cc-projects', (req, res) => {
-  try {
-    if (!fs.existsSync(DEFAULT_QUEUE_DIR)) {
-      return res.json({ projects: [] });
-    }
-    const files = fs.readdirSync(DEFAULT_QUEUE_DIR);
-    const projects: Array<{ name: string; mtime_ms: number }> = [];
-    for (const f of files) {
-      if (!f.endsWith('.jsonl')) continue;
-      const name = f.slice(0, -6);
-      if (!PROJECT_NAME_RE.test(name)) continue;
-      let mtimeMs = 0;
-      try {
-        mtimeMs = fs.statSync(path.join(DEFAULT_QUEUE_DIR, f)).mtimeMs;
-      } catch { /* ignore */ }
-      projects.push({ name, mtime_ms: mtimeMs });
-    }
-    projects.sort((a, b) => a.name.localeCompare(b.name));
-    res.json({ projects });
-  } catch (err) {
-    logger.error(`[cc-projects] list error: ${errorText(err)}`);
-    res.status(500).json({ error: 'failed to list cc-projects' });
-  }
-});
+// ★ GET /agent/cc-projects (画面の @ の候補、#253) は本体が答える (server/src/routes/ccQueue.mts)。ここにあった古い側は 2026-12-02 に消した
 
 /**
  * 実行中の agent を中断する。

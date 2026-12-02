@@ -1,7 +1,7 @@
 /**
  * CC ブリッジの受け付け (#650、docs/14、2026-11-23)。`@cc-班` を見つけて班の受け箱に 1 行入れる。
  *
- * ★ `CC_INTAKE=server` のときだけ動く。未設定なら今までどおり agent-server が webhook で受け付ける (§6・§7)
+ * ★ 受け付けは本体だけがする。2026-11-24 に本番を切り替え (CC_INTAKE=server)、12-02 に agent-server の古い側と切り替えを消した (§12 の 5)
  * ★ 入口は「AI へ知らせる」(docs/07 の ③) と同じ場所・同じ on/off (postEffects の announcePost)。webhook (fireWebhooks) には乗せない
  *   (webhook の登録が 0 行だと何もせず戻るので、「本体だけで CC ブリッジが動く」にならない、§4)
  * ★ 1 行の形は agent-server と同じ (docs/12 §4.1)。編集の便も新規と同じ形にそろえる (§5.2)
@@ -20,11 +20,6 @@ import {
 } from './ccQueue.mts';
 import { claimWriter } from './ccWriter.mts';
 import { parseJsonText } from '../../utils/jsonConfig.mts';
-
-/** 本体が受け付けるか。★ 呼ぶたびに読む (テストが env を後から変える) */
-export function ccIntakeEnabled(): boolean {
-  return process.env.CC_INTAKE === 'server';
-}
 
 /**
  * 班を起こさない送り主。`CC_SKIP_SENDER_IDS` (CSV) + アシスタントの口座 (起動時に agent-server へ聞いて足す)。
@@ -114,7 +109,7 @@ async function routeCcEvent(roomId: string, message: CcSourceMessage, targets: s
   const claim = claimWriter(dir);
   if (!claim.ok) {
     logger.error(`${tag}[cc-queue] ★ 受け箱の持ち主が別のプロセス (${claim.holder.process} pid=${claim.holder.pid}) のため書いていません: `
-      + `@cc-${targets.join(' @cc-')} id=${message.id} room=${name || roomId}。CC_INTAKE を両方で同じ値にしてください (docs/14 §6)`);
+      + `@cc-${targets.join(' @cc-')} id=${message.id} room=${name || roomId}。古い版の agent-server が持っています。本体と同じ版に上げてください (docs/14 §6)`);
     return { delivered: [], sender };
   }
   const payload = {
@@ -153,7 +148,6 @@ const UNROUTED_REMEDY: Record<Exclude<UnroutedAddressHint, null>, string> = {
  * 新しい投稿 (announcePost の ③ が on のとき)。★ 待たずに投げてよい (失敗は中で記録する)
  */
 async function ccIntakeCreated__inner(roomId: string, message: CcSourceMessage): Promise<string[]> {
-  if (!ccIntakeEnabled()) return [];
   try {
     const projects = extractCcProjects(message.content);
     if (projects.length === 0) {
@@ -188,7 +182,6 @@ async function ccIntakeCreated__inner(roomId: string, message: CcSourceMessage):
  * 編集 (#338 の救済)。編集者 = 投稿者で、宛先が**新しく増えた**班だけに積む (既に届いた班を 2 回起こさない)
  */
 async function ccIntakeUpdated__inner(a: { roomId: string; messageId: string; content: string; previousContent: string | null; senderId: string; editorId: string }): Promise<string[]> {
-  if (!ccIntakeEnabled()) return [];
   try {
     if (a.senderId !== a.editorId) return [];
     if (isCcSkippedSender(a.senderId)) return [];
@@ -212,16 +205,16 @@ async function ccIntakeUpdated__inner(a: { roomId: string; messageId: string; co
 }
 
 /**
- * ★ 版ずれの見張り (docs/14 §6、#650 の監査 2)。古い agent-server は札も CC_INTAKE も知らないので、本体だけ切り替えると両方が書く。
- *   agent-server の /cc-queue/pending を 1 回叩く: 410 なら受け付けをやめている (正しい)。それ以外の応答なら、まだ受け付けている
+ * ★ 版ずれの見張り (docs/14 §6、#650 の監査 2)。古い agent-server (2026-11-23 より前は札を知らない・12-02 より前は CC_INTAKE を見る) は受け箱に書きうる。
+ *   agent-server の /cc-queue/pending を 1 回叩く: 404 (口が無い = 12-02 以降の版) か 410 (受け付けをやめている) なら正しい。それ以外の応答なら、まだ受け付けている
  *   (本体の鍵は agent-server の利用者ではないので、受け付けている側は 401 などを返す)。つながらなければ分からない (agent-server が無い)
  */
 export async function checkAgentIntake(baseUrl: string, token: string, fetchImpl: typeof fetch = fetch): Promise<'stopped' | 'still-taking' | 'unreachable'> {
   try {
     const res = await fetchImpl(`${baseUrl}/cc-queue/pending?project=tealus`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) } as RequestInit);
-    if (res.status === 410) return 'stopped';
+    if (res.status === 404 || res.status === 410) return 'stopped';
     logger.warn(`[cc-queue] ★ agent-server がまだ CC ブリッジを受け付けているようです (/cc-queue/pending が ${res.status})。`
-      + 'agent-server の .env にも CC_INTAKE=server を書いて、同じ版で起こし直してください。このままだと両方が受け箱に書きます (docs/14 §6)');
+      + 'agent-server を本体と同じ版に上げて起こし直してください (古い版は受け箱に書きます。間に合わなければ agent-server の .env に CC_INTAKE=server)。このままだと両方が受け箱に書きます (docs/14 §6)');
     return 'still-taking';
   } catch {
     return 'unreachable';
@@ -245,9 +238,7 @@ export function warnIfAliasesNotCarried(agentAliasesPath: string): void {
 
 /** 起動時の 1 行 (どちらが受け付けているかをログで分かるように) */
 export function describeCcIntake(): string {
-  return ccIntakeEnabled()
-    ? `[cc-queue] CC ブリッジの受け付けは本体 (CC_INTAKE=server)。受け箱 ${getCcQueueDir()} host=${os.hostname()}`
-    : '[cc-queue] CC ブリッジの受け付けは agent-server (CC_INTAKE 未設定)';
+  return `[cc-queue] CC ブリッジの受け付けは本体。受け箱 ${getCcQueueDir()} host=${os.hostname()}`;
 }
 
 // ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───

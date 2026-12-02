@@ -38,7 +38,7 @@ cd client       && npx tsc --noEmit && npx vitest run
 | 絵文字リアクション | 7 | `client/src/components/chat/ContextMenu.tsx` の `REACTION_EMOJIS` |
 | 読み上げのエンジン / 声 | 3 エンジン (Aivis 10 / OpenAI 13 / Gemini 30) | `agent-server/src/lib/ttsRoom.mts` の `TTS_ENGINES` / `TTS_VOICES`。★ v0.10.0 で画面の `TTS_MODELS` (Aivis 10) からここへ移った |
 | migration の最新番号 | 052 (v0.14.0。051 タスクの保留を区分へ・052 タスクの共有。v0.13.0 は 050 まで・v0.12.0 は 045 まで。046 部屋を一覧から隠す・047〜049 タスク一覧と番号・050 タスクの期限) | `server/src/db/migrations/` |
-| cc-bridge の接続寿命 | 55 分 (3300 秒) | `server/src/routes/ccQueue.mts` と `agent-server/src/routes/ccQueue.mts` の `maxAgeMs()` 既定 (同じ値を 2 か所。`CC_INTAKE=server` なら本体の方が答える)。★ **`SKILL.md` が取得失敗時の退避として 3300 をハードコードしている**ので、既定を変えたら消費側も直す |
+| cc-bridge の接続寿命 | 55 分 (3300 秒) | `server/src/routes/ccQueue.mts` の `maxAgeMs()` 既定 (2026-12-02 に agent-server の写しを消して 1 か所)。★ **`SKILL.md` が取得失敗時の退避として 3300 をハードコードしている**ので、既定を変えたら消費側も直す |
 
 ```bash
 # 変化の確認（前タグとの差分）

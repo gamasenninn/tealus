@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs';
 
-/** docs/12 §4.1 の id の形 (Tealus のメッセージの UUID)。agent-server の ccQueueLineContract.test.mts と同じ写し */
+/** docs/12 §4.1 の id の形 (Tealus のメッセージの UUID)。本体の ccIntake.test.mts と同じ写し (copiesAcrossPackages が突き合わせる) */
 export const QUEUE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type QueueRead = { ok: true; ids: string[]; bad: number } | { ok: false; reason: string };

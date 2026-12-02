@@ -2,9 +2,8 @@
  * CC ブリッジの取りに来る口 (#650、docs/14 §5.3、2026-11-23)。agent-server の routes/ccQueue.mts と routes/agent.mts の cc-projects から写した。
  *
  * ★ URL は今までと同じ (`/agent-api/cc-queue/pending`・`/agent-api/cc-queue/stream`・`/agent-api/agent/cc-projects`)。
- *   `/agent-api` の中継より前に置き、**`CC_INTAKE=server` のときだけ**ここで答える。それ以外は中継 (agent-server) に落とす。
- *   流れ (/stream) へ配るのは書く人と同じプロセスの中だけなので、書くのが agent-server で口が本体 (またはその逆) だと、
- *   つながって heartbeat も来るのに便が来ない (静かに外れる)
+ *   `/agent-api` の中継より前に置き、いつもここで答える (2026-12-02 に CC_INTAKE の切り替えと agent-server の古い側を消した)。
+ *   ★ 流れ (/stream) へ配るのは書く人と同じプロセスの中だけ。書くのも配るのも本体
  * ★ 中継より前 = express.json・requestLog より前なので、断った要求の記録と authenticate を自分で付ける (requestLog は /api/ しか見ない)
  * ★ 部屋のメンバー判定は DB で直接引く (agent-server は呼び主の鍵で本体の /api/rooms を引いていた)。authenticate は is_active を見る
  * ★ 応答の形 (count・max_age_ms・heartbeat_ms・events)・since の意味・15 秒の {"__hb":1}・55 分の __bye は今と同じ
@@ -20,15 +19,9 @@ import { errorText } from '../utils/logFormat.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { getCcQueueDir } from '../services/cc/ccQueue.mts';
 import { addSubscriber, removeSubscriber, type CcSubscriber } from '../services/cc/ccSubscribers.mts';
-import { ccIntakeEnabled } from '../services/cc/ccIntake.mts';
 
 export const router = express.Router();
 
-/** ★ CC_INTAKE=server でなければ、この router を素通りして中継へ */
-router.use((_req: Request, _res: Response, next: NextFunction) => {
-  if (!ccIntakeEnabled()) return next('router');
-  next();
-});
 // ★ 断った要求を残す (#650 の監査 3)。共通の requestLog は /api/ だけを記録するので、ここでは効かない。
 //   agent-server は「/cc-queue の 401 がどこにも残らなかった」ので記録を足した前例がある。★ 問い合わせ (?…) は残さない (鍵が乗ることがある)
 router.use((req: Request, res: Response, next: NextFunction) => {
