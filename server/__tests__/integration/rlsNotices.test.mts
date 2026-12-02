@@ -152,6 +152,16 @@ d('RLS: 要求の中から出す知らせ・締めた決まり (#673)', () => {
     ]);
   });
 
+  it('★ 読むときに行ごとに関数を呼ぶ決まりが無い (本番の大きさで 1.7 ms → 6 秒になった形、#674)', async () => {
+    // FOR ALL の決まりは SELECT にも OR で効く。書くための決まりを FOR ALL にして行ごとの関数 (投稿が自分の部屋か) を入れると、
+    // 読むたびに全部の行で関数を呼ぶ (12-02 本番の写し: 添付の数え上げ 1.7 ms → 6,175 ms・検索 370 ms → 3,263 ms)。テストの大きさでは見えない
+    const { rows } = await owner().query<{ tablename: string; policyname: string }>(
+      `SELECT tablename, policyname FROM pg_policies
+        WHERE schemaname = 'public' AND cmd IN ('ALL', 'SELECT')
+          AND (coalesce(qual, '') ~ 'app_message_in_my_rooms|app_is_member\\(' )`);
+    expect(rows).toEqual([]);
+  });
+
   it('本体用の口座は素通りでも全権でもなく、一時の表を作れない', async () => {
     const { rows: [r] } = await owner().query(`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1`, [process.env.DB_USER]);
     expect(r).toEqual({ rolsuper: false, rolbypassrls: false });
