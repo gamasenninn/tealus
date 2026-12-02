@@ -33,10 +33,29 @@ export function getTestPool(): Pool {
 }
 
 /**
+ * ★ 消す前に、つないだ先が試験用の DB かを確かめる (構造的なレビュー 2-3 ②、2026-12-02)。
+ *   つなぐ先は .env.test (配られない 1 枚) で決まり、無い・書き間違えた機械では確かめずに全表を消していた。
+ *   名前に test を含む DB だけを消す
+ */
+export async function assertTestDatabase(p: { query: (sql: string) => Promise<{ rows: Array<{ db: string }> }> }): Promise<void> {
+  const { rows: [r] } = await p.query('SELECT current_database() AS db');
+  if (!/test/i.test(r?.db ?? '')) {
+    throw new Error(`試験用の DB ではありません (${r?.db})。消さずに止めます。server/.env.test の DB_NAME / DB_PORT を確かめてください`);
+  }
+}
+
+let checked = false;
+async function guardedPool(): Promise<Pool> {
+  const p = getTestPool();
+  if (!checked) { await assertTestDatabase(p as never); checked = true; }
+  return p;
+}
+
+/**
  * Run migrations on the test database
  */
 export async function setupTestDb(): Promise<void> {
-  const p = getTestPool();
+  const p = await guardedPool();
   // Drop all tables first (clean slate)
   await p.query(`
     DO $$ DECLARE
@@ -63,7 +82,7 @@ export async function setupTestDb(): Promise<void> {
  * Clean all data from tables (preserve schema)
  */
 export async function cleanTestDb(): Promise<void> {
-  const p = getTestPool();
+  const p = await guardedPool();
   await p.query(`
     TRUNCATE TABLE
       user_stamp_usage,
