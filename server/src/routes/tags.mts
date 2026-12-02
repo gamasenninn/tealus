@@ -11,7 +11,7 @@ import { getIo } from '../io-registry.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { parseLimit } from '../utils/queryLimit.mts';
 import { escapeLike } from '../services/searchSnippet.mts';
-import { findOrCreateTag, attachTagToMessage, tagsOfMessage, LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
+import { findOrCreateTag, attachTagToMessage, tagsOfMessage, listTagUsage, LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
 import { announceMessageTags } from '../services/tagAnnounce.mts';
 
@@ -366,18 +366,7 @@ globalRouter.get('/all', async (req, res) => {
   const limit = parseLimit(req.query.limit, 30, 100);
 
   try {
-    const result = await pool.query<{ name: string; is_todo: boolean; total_usage: number }>(
-      `SELECT t.name, t.is_todo, COUNT(mt.message_id)::int AS total_usage
-       FROM tags t
-       JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = $1
-       ${LIVE_TAG_USES_JOIN}
-       GROUP BY t.name, t.is_todo
-       ORDER BY total_usage DESC
-       LIMIT $2`,
-      [userId, limit]
-    );
-
-    res.json({ tags: result.rows });
+    res.json({ tags: await listTagUsage(userId, limit) });   // ★ bot の口と同じ 1 つ (構造改善 6-1)
   } catch (err) {
     logger.error('Global tag list error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });

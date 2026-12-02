@@ -34,7 +34,7 @@ import { announceUnreadChanged } from '../services/unreadChanged.mts';
 import { buildSnippet, escapeLike } from '../services/searchSnippet.mts';
 import { buildBotSearchQuery } from '../services/botSearchQuery.mts';
 import { buildBotMessagesQuery, latestTranscriptionsQuery, parseBotMessagesLimit, transcriptionColumns, buildBotUnreadQuery } from '../services/botMessagesQuery.mts';
-import { LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
+import { LIVE_TAG_USES_JOIN, listTagUsage } from '../services/tagRepo.mts';
 import type { MediaRow, MessageRow } from '../types.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
 import { getLatestTranscription, latestTranscriptionLateral } from '../services/transcriptionLatest.mts';
@@ -1078,18 +1078,7 @@ router.get('/tags', async (req, res) => {
   const limit = parseLimit(req.query.limit, 30, 100);
 
   try {
-    const result = await pool.query<{ name: string; is_todo: boolean; total_usage: number }>(
-      `SELECT t.name, t.is_todo, COUNT(mt.message_id)::int AS total_usage
-       FROM tags t
-       JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = $1
-       ${LIVE_TAG_USES_JOIN}
-       WHERE ($3::uuid IS NULL OR ${requesterRoomCondition('t.room_id', 3)})   -- ★ #564
-       GROUP BY t.name, t.is_todo
-       ORDER BY total_usage DESC
-       LIMIT $2`,
-      [userId, limit, requesterOf(res)]
-    );
-    res.json({ tags: result.rows });
+    res.json({ tags: await listTagUsage(userId, limit, requesterOf(res)) });   // ★ 人の口と同じ 1 つ (構造改善 6-1)
   } catch (err) {
     logger.error('Bot tag list error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });

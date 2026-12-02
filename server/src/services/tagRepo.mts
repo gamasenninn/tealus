@@ -7,6 +7,7 @@
  *   ON CONFLICT で 1 手にする (投稿へのタグ付けも message_tags の主キーで同じ)
  */
 import { pool } from '../db/pool.mts';
+import { requesterRoomCondition } from './requesterScope.mts';
 
 export interface TagRecord {
   id: string;
@@ -65,3 +66,22 @@ export async function tagsOfMessage(messageId: string): Promise<Array<TagRecord 
  */
 export const LIVE_TAG_USES_JOIN =
   'LEFT JOIN (message_tags mt JOIN messages tagged ON tagged.id = mt.message_id AND NOT tagged.is_deleted) ON mt.tag_id = t.id';
+
+/**
+ * 自分が入っている部屋のタグの使われ方 (名前ごとの件数、多い順)。人の口 (GET /api/tags/all) と bot の口 (GET /api/bot/tags) が使う
+ * ★ 構造改善 6-1 (2026-12-03): 2 つの口に同じ SQL の写しがあった。bot の口は頼んだ人 (#564) が入っている部屋に絞る
+ * @param requesterId bot の口で頼んだ人。null なら絞らない (人の口)
+ */
+export async function listTagUsage(userId: string, limit: number, requesterId: string | null = null): Promise<Array<{ name: string; is_todo: boolean; total_usage: number }>> {
+  const { rows } = await pool.query<{ name: string; is_todo: boolean; total_usage: number }>(
+    `SELECT t.name, t.is_todo, COUNT(mt.message_id)::int AS total_usage
+       FROM tags t
+       JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = $1
+       ${LIVE_TAG_USES_JOIN}
+       WHERE ($3::uuid IS NULL OR ${requesterRoomCondition('t.room_id', 3)})   -- ★ #564
+       GROUP BY t.name, t.is_todo
+       ORDER BY total_usage DESC
+       LIMIT $2`,
+    [userId, limit, requesterId]);
+  return rows;
+}
