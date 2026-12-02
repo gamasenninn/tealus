@@ -628,3 +628,27 @@ describe('RoomSettings — 通行証のチェック (改善ループ 143、docs/
     for (const b of boxes()) expect(b).not.toBeDisabled();
   });
 });
+
+/**
+ * ★ 構造改善 6-4 (2026-12-03、構造的なレビュー 1 回目の 13): 部屋の値の写しは、部屋の中身が変わったら合わせ直す。
+ *   以前は開いたときの props から 1 回だけ取っていたので、別の人・別の端末が変えても、開いている画面は古い値のままだった
+ *   (合わせ直していたのはアプリの一覧だけ)
+ */
+describe('RoomSettings — 部屋の値は部屋の中身に合わせ直す (構造改善 6-4)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('★ 別の人が変えた値 (文字起こし編集・メッセージ編集・音声会話・お知らせ・機械の通知・自分の通知) が、開いている画面に出る', async () => {
+    const roomA = { id: 'room-1', type: 'group', allow_member_transcription_edit: false, message_edit_policy: 'none',
+      voice_conversation_enabled: false, is_announcement: false, push_machine_posts: false, push_muted: false } as unknown as Room;
+    const roomB = { ...roomA, allow_member_transcription_edit: true, message_edit_policy: 'sender',
+      voice_conversation_enabled: true, is_announcement: true, push_machine_posts: true, push_muted: true } as unknown as Room;
+    const { rerender } = render(<RoomSettings {...baseProps} currentRoom={roomA} isAdmin={true} isSysAdmin={true} />);
+    rerender(<RoomSettings {...baseProps} currentRoom={roomB} isAdmin={true} isSysAdmin={true} />);
+    const selectAfter = (text: string) => screen.getByText(text).parentElement!.querySelector('select')!;
+    await waitFor(() => expect(selectAfter('文字起こし編集')).toHaveValue('member'));
+    expect(selectAfter('メッセージ編集')).toHaveValue('sender');
+    expect(selectAfter('AI と音声で話す')).toHaveValue('on');
+    expect(screen.getByLabelText('機械の投稿の通知')).toHaveValue('on');
+    expect(screen.getByLabelText('このルームの通知')).not.toBeChecked();
+  });
+});

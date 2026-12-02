@@ -56,6 +56,16 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   // ★ 改善ループ 76 (#649 C): 部屋の中身 (別の部屋・保存後の新しい版) が変わったら、手元の一覧も合わせ直す。
   //   以前は開いたときの props から 1 回だけ取っていたので、古い一覧を作り替えて丸ごと上書きしえた
   useEffect(() => { setAppUrls(currentRoom?.app_urls || []); }, [currentRoom?.id, currentRoom?.app_urls]);
+  // ★ 構造改善 6-4 (2026-12-03): ほかの写しも同じく、部屋の中身が変わったら合わせ直す。
+  //   以前は開いたときに 1 回だけ取っていたので、別の人・別の端末が変えても開いている画面は古い値のままだった
+  useEffect(() => { setTranscriptionEdit(currentRoom?.allow_member_transcription_edit ? 'member' : 'sender'); }, [currentRoom?.id, currentRoom?.allow_member_transcription_edit]);
+  useEffect(() => { setMessageEditPolicy(currentRoom?.message_edit_policy || 'none'); }, [currentRoom?.id, currentRoom?.message_edit_policy]);
+  useEffect(() => { setVoiceConversation(!!currentRoom?.voice_conversation_enabled); }, [currentRoom?.id, currentRoom?.voice_conversation_enabled]);
+  useEffect(() => { setDeniedTools(currentRoom?.voice_conversation_denied_tools || []); }, [currentRoom?.id, currentRoom?.voice_conversation_denied_tools]);
+  useEffect(() => { setRestoredTools(currentRoom?.voice_conversation_tools || []); }, [currentRoom?.id, currentRoom?.voice_conversation_tools]);
+  useEffect(() => { setIsAnnouncement(currentRoom?.is_announcement || false); }, [currentRoom?.id, currentRoom?.is_announcement]);
+  useEffect(() => { setPushMuted(!!currentRoom?.push_muted); }, [currentRoom?.id, currentRoom?.push_muted]);
+  useEffect(() => { setMachinePush(!!currentRoom?.push_machine_posts); }, [currentRoom?.id, currentRoom?.push_machine_posts]);
   const [newAppTitle, setNewAppTitle] = useState('');
   const [newAppUrl, setNewAppUrl] = useState('');
   const [editingAppIndex, setEditingAppIndex] = useState<number | null>(null);
