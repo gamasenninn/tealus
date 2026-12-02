@@ -19,6 +19,7 @@ import { errorText } from '../utils/logFormat.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { getCcQueueDir } from '../services/cc/ccQueue.mts';
 import { addSubscriber, removeSubscriber, type CcSubscriber } from '../services/cc/ccSubscribers.mts';
+import { isStaff } from '../utils/permissions.mts';
 
 export const router = express.Router();
 
@@ -274,7 +275,7 @@ router.get('/cc-queue/stream', authenticate, async (req: Request, res: Response)
  */
 router.get('/agent/cc-projects', authenticate, async (req: Request, res: Response) => {
   // 社内の人 = 管理者・一般 (agent-server の configAuthz の staff と同じ)
-  if (req.user!.role !== 'admin' && req.user!.role !== 'user') return res.status(403).json({ error: '社内の人だけが使えます' });
+  if (!isStaff(req.user)) return res.status(403).json({ error: '社内の人だけが使えます' });
   const dir = getCcQueueDir();
   try {
     let files: string[];

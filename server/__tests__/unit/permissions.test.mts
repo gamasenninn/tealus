@@ -15,6 +15,8 @@ import {
   canCreateRoom,
   canInviteToRoom,
   canSearchUsers,
+  isStaff,
+  isStaffHuman,
   type UserLike,
 } from '../../src/utils/permissions.mts';
 
@@ -122,5 +124,26 @@ describe('canSearchUsers — admin/user は可、guest は不可', () => {
 
   test('guest は user 検索不可', () => {
     expect(canSearchUsers(guestUser)).toBe(false);
+  });
+});
+
+
+// ★ 構造的なレビュー 2-2 (2026-12-02 小野さん A): 「社内の人か」の段に名前を付けて 1 か所に (docs/02 の表)
+describe('社内の人かの段 — isStaff (役割) と isStaffHuman (役割 + 機械でない)', () => {
+  const botUser = { id: 'b1', role: 'user', is_bot: true };
+  it('isStaff: 管理者・一般は true、ゲスト・役割なしは false (機械も役割で見る)', () => {
+    expect([adminUser, normalUser, guestUser, null, undefined, {}, botUser].map((u) => isStaff(u as UserLike)))
+      .toEqual([true, true, false, false, false, false, true]);
+  });
+  it('isStaffHuman: isStaff のうち機械でない人だけ', () => {
+    expect([adminUser, normalUser, guestUser, null, botUser].map((u) => isStaffHuman(u as UserLike)))
+      .toEqual([true, true, false, false, false]);
+  });
+  it('★ 部屋を作る・人を探すは isStaff、招待は isStaffHuman と同じ答え (名前を付けただけで動きは変えない)', () => {
+    for (const u of [adminUser, normalUser, guestUser, null, botUser] as UserLike[]) {
+      expect(canCreateRoom(u)).toBe(isStaff(u));
+      expect(canSearchUsers(u)).toBe(isStaff(u));
+      expect(canInviteToRoom(u)).toBe(isStaffHuman(u));
+    }
   });
 });

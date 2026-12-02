@@ -20,6 +20,7 @@ import {
 } from './ccQueue.mts';
 import { claimWriter } from './ccWriter.mts';
 import { parseJsonText } from '../../utils/jsonConfig.mts';
+import { isGuest } from '../../utils/permissions.mts';
 
 /**
  * 班を起こさない送り主。`CC_SKIP_SENDER_IDS` (CSV) + アシスタントの口座 (起動時に agent-server へ聞いて足す)。
@@ -100,7 +101,7 @@ async function routeCcEvent(roomId: string, message: CcSourceMessage, targets: s
   }
   const name = await roomName(roomId);
   // ★ #491 ゲストの便は配送しない。cc の先は社内の作業用セッション = 部屋の外 (#282 の原則)
-  if (sender.role === 'guest') {
+  if (isGuest(sender)) {
     logger.info(`${tag}[cc-queue] ゲストの便のため配送していません: @cc-${targets.join(' @cc-')} room=${name || roomId} sender=${sender.display_name}`);
     return { delivered: [], sender };
   }
@@ -165,7 +166,7 @@ async function ccIntakeCreated__inner(roomId: string, message: CcSourceMessage):
     }
     const { delivered, sender } = await routeCcEvent(roomId, message, projects, projects);
     // #386 1 行目の先頭以外の宛先は配らない。黙って捨てずに warn (ゲスト・書けなかったときは理由が違うので出さない)
-    if (sender && sender.role !== 'guest' && delivered.length > 0) {
+    if (sender && !isGuest(sender) && delivered.length > 0) {
       const dropped = findDroppedCcMentions(message.content, delivered);
       if (dropped.length > 0) {
         logger.warn(`[cc-queue] 1 行目の先頭以外にある宛先には配送していません: 配送先=${delivered.join(',')} 未配送=${dropped.join(',')} room=${roomId} sender=${message.sender.id}。同報するときは 1 行目の先頭に @cc-a @cc-b と並べてください`);

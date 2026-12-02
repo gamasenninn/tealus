@@ -52,13 +52,30 @@ export function isGuest(user: UserLike): boolean {
   return getRole(user) === ROLES.GUEST;
 }
 
+// ===== 社内の人かの段 (構造的なレビュー 2-2、2026-12-02 小野さん A。どの口がどの段かは docs/02「社内の人かの段」の表) =====
+// ★ 段は 4 つ。名前を付けて、口が勝手に書き方を作らないようにする (以前は 4 通りの書き方が口ごとに散っていた)
+//   1. isStaff        役割が管理者か一般 (ゲスト・役割なしは外す)。機械も役割で見る
+//   2. !isGuest       ゲストでない (役割なしも通る)。古い口がこの形。新しい口は 1 を使う
+//   3. isStaffHuman   1 のうち機械でない (人の操作: 招待など)
+//   4. 社外の窓口も外す  services/appPassEligibility.mts の appPassRefusal (印が req.user に無いので DB を引く。今はアプリの通行証だけ)
+
+/** 1. 社内の人 (役割が管理者か一般) */
+export function isStaff(user: UserLike): boolean {
+  return isAdmin(user) || isUser(user);
+}
+
+/** 3. 社内の人で、機械でない */
+export function isStaffHuman(user: UserLike): boolean {
+  return !user?.is_bot && isStaff(user);
+}
+
 // ===== Ability checks (Phase B: minimum subset、Phase C で拡張) =====
 
 /**
  * 新規 room 作成権限。admin / user は OK、guest は不可。
  */
 export function canCreateRoom(user: UserLike): boolean {
-  return isAdmin(user) || isUser(user);
+  return isStaff(user);
 }
 
 /**
@@ -68,8 +85,7 @@ export function canCreateRoom(user: UserLike): boolean {
  * 本 helper は role-class レベルの判定のみ、room membership は呼び出し側で行う。
  */
 export function canInviteToRoom(user: UserLike): boolean {
-  if (user?.is_bot) return false;   // ★ 改善ループ 13 回目: 機械は人の操作 (招待) をしない
-  return isAdmin(user) || isUser(user);
+  return isStaffHuman(user);   // ★ 改善ループ 13 回目: 機械は人の操作 (招待) をしない
 }
 
 /**
@@ -79,7 +95,7 @@ export function canInviteToRoom(user: UserLike): boolean {
  * 本 helper は role-class レベル、specific filter は呼び出し側で実装する。
  */
 export function canSearchUsers(user: UserLike): boolean {
-  return isAdmin(user) || isUser(user);
+  return isStaff(user);
 }
 
 /**
