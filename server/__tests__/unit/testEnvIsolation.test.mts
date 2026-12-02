@@ -26,7 +26,9 @@ describe('テストは本番の .env を読まない', () => {
   });
 
   it('★ 本番の .env にだけある項目は、テストから見えない', () => {
-    const onlyInProd = Object.keys(prod).filter((k) => !(k in test) && k !== 'MEDIA_ROOT');
+    // #674 RLS のスイッチと口座の名前 (秘密でない) は、手元で RLS ありのテストを流すとき本番と同じ値を入れる。漏れではないので外す
+    const SAME_BY_DESIGN = new Set(['MEDIA_ROOT', 'RLS_CONTEXT', 'DB_SYSTEM_USER', 'DB_AGENT_USER']);
+    const onlyInProd = Object.keys(prod).filter((k) => !(k in test) && !SAME_BY_DESIGN.has(k));
     const leaked = onlyInProd.filter((k) => process.env[k] !== undefined && process.env[k] === prod[k]);
     expect(leaked).toEqual([]);
   });

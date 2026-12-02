@@ -3,6 +3,7 @@
  * 「口で確かめを書き忘れた」と同じ形 = 部屋で絞らない SELECT を、メンバーでない人として流す。
  * RLS_CONTEXT=1 で流したときだけ意味がある (無ければ飛ばす)
  */
+import pg from 'pg';
 import request from 'supertest';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
@@ -44,6 +45,30 @@ d('RLS: 部屋のメンバーでない人には、DB が行を見せない (#673
     const mems = await runAsUser(b.user.id, () => pool.query('SELECT user_id FROM room_members'));
     expect(msgs.rows).toEqual([]);
     expect(mems.rows).toEqual([]);
+  });
+
+  it('★ 誰でもない (本体用の口座・利用者なし = 認証の前の口) には、公開済みのお知らせも含めて何も見えない (#674)', async () => {
+    // 12-02 本番の切り替えで、利用者なしの本体用の口座から公開済みのお知らせ 381 件が見えた (「ゲストでない」の確かめが、役割なし = NULL を通していた)
+    const owner = getTestPool();
+    const { rows: [ann] } = await owner.query<{ id: string }>(
+      `INSERT INTO rooms (type, name, created_by, is_announcement) VALUES ('group', 'お知らせ', $1, true) RETURNING id`, [a.user.id]);
+    await owner.query(`INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'admin')`, [ann.id, a.user.id]);
+    await owner.query(`INSERT INTO messages (room_id, sender_id, content, is_published) VALUES ($1, $2, 'みんなへ', true)`, [ann.id, a.user.id]);
+    const c = new pg.Client({
+      host: process.env.DB_HOST || 'localhost', port: parseInt(process.env.DB_PORT || '5433'), database: process.env.DB_NAME || 'tealus_test',
+      user: process.env.DB_USER, password: process.env.DB_PASSWORD,
+    });
+    await c.connect();
+    try {
+      for (const t of ['messages', 'rooms', 'room_members']) {
+        const r = await c.query(`SELECT 1 FROM ${t}`);
+        expect({ t, n: r.rowCount }).toEqual({ t, n: 0 });
+      }
+    } finally { await c.end(); }
+    // 社員にはお知らせが見える (変わらない)
+    const seen = await runAsUser(b.user.id, () => pool.query(`SELECT content FROM messages WHERE room_id = $1`, [ann.id]));
+    expect(seen.rows.map((x) => x.content)).toEqual(['みんなへ']);
+    await owner.query('DELETE FROM rooms WHERE id = $1', [ann.id]);
   });
 
   it('人のいない仕事 (文脈なし) は system の口座で全部読める', async () => {
