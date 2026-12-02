@@ -230,3 +230,42 @@ describe('G-1 ルームの設定は workspace の外に置く', () => {
     }
   });
 });
+
+/**
+ * 構造改善 6-5 (2026-12-03、構造的なレビュー 1 回目の 14): 部屋の AI の設定は「変えた項目だけ」で保存する。
+ * ★ 画面 (client) と管理画面 (dashboard) が丸ごと上書き (PUT) で保存していたので、後から保存した方が相手の変更を消した
+ * ★ PATCH は今の設定に重ねる。null の項目は消す (= 全体の設定に戻す)。PUT は古い画面のために残す
+ */
+describe('部屋の AI の設定は変えた項目だけ保存する (PATCH)', () => {
+  const { roomConfigPath } = require('../../src/lib/roomConfigPaths.mts') as typeof import('../../src/lib/roomConfigPaths.mts');
+  const ROOT = os.tmpdir();
+  const room = `patch-room-${process.pid}-${Date.now()}`;
+  const ws = path.join(ROOT, 'bot-uuid', room);
+  const h = () => ({ Authorization: `Bearer ${token}` });
+  afterAll(() => {
+    fs.rmSync(ws, { recursive: true, force: true });
+    fs.rmSync(path.dirname(roomConfigPath(ws, 'room_settings.json')), { recursive: true, force: true });
+  });
+
+  test('★★ 2 人が別の項目を保存しても、両方の変更が残る (後から保存した方が先の変更を消さない)', async () => {
+    expect((await request(app).put(`/config/room/${room}/settings`).set(h()).send({ settings: { response_mode: 'auto', enabled: true } })).status).toBe(200);
+    // 画面が読み込みのモードを変え、管理画面が同時に応答のモードを変える (どちらも古い全体を持っている)
+    const a = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { tts_enabled: true } });
+    const b = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { response_mode: 'mention' } });
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(b.body.settings).toEqual({ response_mode: 'mention', enabled: true, tts_enabled: true });
+    const got = await request(app).get(`/config/room/${room}/settings`).set(h());
+    expect(got.body.settings).toEqual({ response_mode: 'mention', enabled: true, tts_enabled: true });
+  });
+
+  test('★ null の項目は消す (全体の設定に戻す)', async () => {
+    const r = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { tts_enabled: null } });
+    expect(r.status).toBe(200);
+    expect(r.body.settings).toEqual({ response_mode: 'mention', enabled: true });
+  });
+
+  test('patch が無い・オブジェクトでなければ 400', async () => {
+    expect((await request(app).patch(`/config/room/${room}/settings`).set(h()).send({})).status).toBe(400);
+    expect((await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: [1] })).status).toBe(400);
+  });
+});

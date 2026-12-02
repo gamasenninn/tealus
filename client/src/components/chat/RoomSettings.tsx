@@ -107,15 +107,28 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
     return () => { cancelled = true; };
   }, [roomId, canEditAgent]);
 
-  /** ★ 変えた項目だけ差し替えて保存する。undefined にした項目は消す (= 全体の設定に戻す) */
+  /**
+   * ★ 変えた項目だけ送って保存する。undefined にした項目は消す (= 全体の設定に戻す)。
+   * ★ 2026-12-03 (構造改善 6-5): 以前は読み込んだ全体を丸ごと上書き (PUT) していたので、開いている間に
+   *   ダッシュボードなどで変えた項目を、後から保存したこちらが消した。今は変えた項目だけ重ねる (PATCH)
+   */
   const saveAgentSettings = async (patch: Partial<AgentSettings>) => {
     if (!agentLoaded && notLoaded()) return;
     const next: AgentSettings = { ...agentSettings, ...patch };
     for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
     setAgentSettings(next);
+    const wire: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) wire[k] = v === undefined ? null : v;
     try {
-      await api.updateRoomAgentSettings(roomId, next);
-    } catch (err) { showError(err instanceof Error ? err.message : String(err)); }
+      const r = await api.patchRoomAgentSettings(roomId, wire);
+      if (r?.settings) setAgentSettings(r.settings as AgentSettings);   // ★ ほかの人の変更も入った全体で描き直す
+    } catch (err) {
+      // ★ 古い agent-server (PATCH を知らない) なら今までどおり丸ごと保存する (本体・画面を先に上げたとき)
+      if ((err as { status?: number })?.status === 404) {
+        try { await api.updateRoomAgentSettings(roomId, next); return; } catch (e2) { err = e2; }
+      }
+      showError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleResponseModeChange = (value: string) => saveAgentSettings({ response_mode: value });

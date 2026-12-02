@@ -331,6 +331,32 @@ router.put('/room/:roomId/settings', (req, res) => {
 });
 
 /**
+ * PATCH /config/room/:roomId/settings — 変えた項目だけ今の設定に重ねる (構造改善 6-5、2026-12-03)。
+ * ★ 画面と管理画面が丸ごと上書き (上の PUT) で保存していたので、後から保存した方が相手の変更を消した。
+ *   body は { patch: { 項目: 値 } }。値が null の項目は消す (= 全体の設定に戻す)。重ねた後の全体を返す
+ * ★ 読んでから書くまでの間に別の保存が来ると、その間の 1 回は取りこぼしうる (同じ部屋の設定を同時に直すのはまれ。前は「開いてから保存まで」全部だった)
+ */
+router.patch('/room/:roomId/settings', (req, res) => {
+  const ws = resolveRoomWorkspace(req.params.roomId);
+  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  const { patch } = req.body as { patch?: unknown };
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return res.status(400).json({ error: 'patch (項目と値のオブジェクト) が必要です' });
+  try {
+    const text = readRoomConfig(ws, 'room_settings.json');
+    const current: RoomSettingsFile = text !== null ? JSON.parse(text) : { response_mode: 'auto', enabled: true };
+    const next: RoomSettingsFile = { ...current };
+    for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
+      if (v === null) delete next[k]; else next[k] = v;
+    }
+    if (!fs.existsSync(ws)) fs.mkdirSync(ws, { recursive: true });   // ルームの一覧は workspace のフォルダで数える
+    writeRoomConfig(ws, 'room_settings.json', JSON.stringify(next, null, 2) + '\n');
+    res.json({ success: true, settings: next });
+  } catch (err) {
+    sendServerError(req, res, err);
+  }
+});
+
+/**
  * GET /config/room/:roomId/claude-md — CLAUDE.md
  */
 router.get('/room/:roomId/claude-md', (req, res) => {

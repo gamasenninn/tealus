@@ -4,7 +4,7 @@
  * 役割:
  * - 「エージェント設定」section の権限ロジック (DM / グループ + admin / グループ + non-admin)
  * - mount 時に agent-server settings endpoint 3 種 (response_mode / light-prompt / claude-md) を fetch
- * - 応答モード select 変更で updateRoomAgentSettings を呼ぶ
+ * - 応答モード select 変更で patchRoomAgentSettings を呼ぶ (★ 2026-12-03 変えた項目だけ送る。丸ごと上書きで相手の変更を消していた)
  *
  * 既存 section (個人設定 / ルーム設定 (admin) / システム設定 (sysAdmin)) は本 test では touch しない。
  */
@@ -17,7 +17,7 @@ import type { Room } from '../../src/types';
 vi.mock('../../src/services/api', () => ({
   api: {
     getRoomAgentSettings: vi.fn(() => Promise.resolve({ settings: { response_mode: 'auto', enabled: true } })),
-    updateRoomAgentSettings: vi.fn(() => Promise.resolve({ success: true })),
+    patchRoomAgentSettings: vi.fn((_r: string, p: Record<string, unknown>) => Promise.resolve({ success: true, settings: { response_mode: 'auto', enabled: true, ...p } })),
     getRoomLightPrompt: vi.fn(() => Promise.resolve({ content: 'light prompt content' })),
     updateRoomLightPrompt: vi.fn(() => Promise.resolve({ success: true })),
     getRoomClaudeMd: vi.fn(() => Promise.resolve({ content: 'claude md content' })),
@@ -131,7 +131,7 @@ describe('RoomSettings — エージェント設定 section (#156)', () => {
   });
 
   describe('応答モードの変更', () => {
-    it('select 変更で updateRoomAgentSettings が呼ばれる', async () => {
+    it('select 変更で、変えた項目だけを patchRoomAgentSettings で送る', async () => {
       render(<RoomSettings
         {...baseProps}
         currentRoom={{ type: 'direct' } as Room}
@@ -141,10 +141,7 @@ describe('RoomSettings — エージェント設定 section (#156)', () => {
       const select = await screen.findByLabelText('応答モード');
       fireEvent.change(select, { target: { value: 'mention' } });
       await waitFor(() => {
-        expect(api.updateRoomAgentSettings).toHaveBeenCalledWith(
-          'room-1',
-          expect.objectContaining({ response_mode: 'mention' }),
-        );
+        expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { response_mode: 'mention' });
       });
     });
   });
@@ -301,9 +298,8 @@ describe('RoomSettings — 読み上げエンジン・声', () => {
     await waitFor(() => expect(screen.getByLabelText('読み上げエンジン')).toHaveValue('gemini'));
     fireEvent.change(screen.getByLabelText('応答モード'), { target: { value: 'mention' } });
     await waitFor(() => {
-      expect(api.updateRoomAgentSettings).toHaveBeenCalledWith('room-1', expect.objectContaining({
-        response_mode: 'mention', tts_engine: 'gemini', tts_voice: 'Kore', some_future_key: 1,
-      }));
+      // ★ 送るのは変えた項目だけ。ほかの項目 (エンジン・声・知らない項目) は送らないので、消しようがない (2026-12-03)
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { response_mode: 'mention' });
     });
   });
 
@@ -331,7 +327,7 @@ describe('RoomSettings — 読み上げエンジン・声', () => {
     await waitFor(() => expect(sel.querySelectorAll('option')).toHaveLength(4));
     fireEvent.change(sel, { target: { value: 'aivis' } });
     await waitFor(() => {
-      expect(api.updateRoomAgentSettings).toHaveBeenCalledWith('room-1', expect.objectContaining({ tts_engine: 'aivis', response_mode: 'all' }));
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { tts_engine: 'aivis' });
     });
   });
 
@@ -341,7 +337,7 @@ describe('RoomSettings — 読み上げエンジン・声', () => {
     await waitFor(() => expect(voice.querySelector('option[value="cedar"]')).not.toBeNull());   // ★ 既定 = OpenAI
     fireEvent.change(voice, { target: { value: 'cedar' } });
     await waitFor(() => {
-      expect(api.updateRoomAgentSettings).toHaveBeenCalledWith('room-1', expect.objectContaining({ tts_voice: 'cedar' }));
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { tts_voice: 'cedar' });
     });
   });
 
@@ -352,7 +348,7 @@ describe('RoomSettings — 読み上げエンジン・声', () => {
     await waitFor(() => expect(voice.querySelector('option[value="uuid-el"]')).not.toBeNull());
     fireEvent.change(voice, { target: { value: 'uuid-el' } });
     await waitFor(() => {
-      expect(api.updateRoomAgentSettings).toHaveBeenCalledWith('room-1', expect.objectContaining({ tts_engine: 'aivis', tts_model_uuid: 'uuid-el' }));
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { tts_model_uuid: 'uuid-el' });
     });
   });
 
@@ -560,7 +556,7 @@ describe('RoomSettings — 読み込みに失敗したら保存しない (改善
     fireEvent.blur(screen.getByLabelText('Light Agent プロンプト'));
     fireEvent.blur(screen.getByLabelText('Deep Agent プロンプト'));
     await new Promise((r) => setTimeout(r, 50));
-    expect(api.updateRoomAgentSettings).not.toHaveBeenCalled();
+    expect(api.patchRoomAgentSettings).not.toHaveBeenCalled();
     expect(api.updateRoomLightPrompt).not.toHaveBeenCalled();
     expect(api.updateRoomClaudeMd).not.toHaveBeenCalled();
   });

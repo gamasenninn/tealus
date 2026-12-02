@@ -548,6 +548,11 @@ class ApiClient {
     return this._agentApi('PUT', `/config/room/${roomId}/settings`, { settings });
   }
 
+  /** ★ 変えた項目だけ重ねて保存する (2026-12-03 構造改善 6-5)。null の項目は消す。重ねた後の全体が返る */
+  patchRoomAgentSettings(roomId: string, patch: Record<string, unknown>) {
+    return this._agentApi<{ success: boolean; settings?: Record<string, unknown> }>('PATCH', `/config/room/${roomId}/settings`, { patch });
+  }
+
   getRoomLightPrompt(roomId: string) {
     return this._agentApi<{ content?: string }>('GET', `/config/room/${roomId}/light-prompt`);
   }

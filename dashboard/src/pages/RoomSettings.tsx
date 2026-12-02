@@ -18,6 +18,9 @@ function RoomSettings() {
   const [tab, setTab] = useState('basic');
   const [room, setRoom] = useState<RoomInfo | null>(null);
   const [settings, setSettings] = useState<RoomSettingsData>({ response_mode: 'auto', enabled: true });
+  // ★ 読み込んだときの設定 (2026-12-03 構造改善 6-5)。保存では、これと違う項目だけを送る。
+  //   以前は画面の全体を丸ごと上書き (PUT) していたので、開いている間に部屋の画面などで変えた項目を消した
+  const [loadedSettings, setLoadedSettings] = useState<RoomSettingsData>({});
   // ★ 2026-09-26: 読み上げエンジン・声の選択肢 (一覧は agent-server の 1 か所から受け取る)
   const [ttsOptions, setTtsOptions] = useState<TtsOptionsResponse | null>(null);
   const [claudeMd, setClaudeMd] = useState('');
@@ -43,7 +46,7 @@ function RoomSettings() {
     }).catch(() => {});
 
     // Agent Server からルーム設定を取得
-    agentApi.getRoomSettings(roomId).then(d => setSettings(d.settings)).catch(failed('settings'));
+    agentApi.getRoomSettings(roomId).then(d => { setSettings(d.settings); setLoadedSettings(d.settings); }).catch(failed('settings'));
     agentApi.getTtsOptions().then(setTtsOptions).catch(() => {});
     agentApi.getRoomClaudeMd(roomId).then(d => setClaudeMd(d.content)).catch(failed('claudeMd'));
     agentApi.getRoomLightPrompt(roomId).then(d => setLightPrompt(d.content)).catch(failed('lightPrompt'));
@@ -67,7 +70,22 @@ function RoomSettings() {
   const handleSettingsSave = async () => {
     if (refuseIfNotLoaded('settings')) return;
     try {
-      await agentApi.updateRoomSettings(roomId, settings);
+      // 読み込んだときと違う項目だけ送る (消した項目は null)
+      const patch: Record<string, unknown> = {};
+      for (const k of new Set([...Object.keys(loadedSettings), ...Object.keys(settings)])) {
+        const now = settings[k] === undefined ? null : settings[k];
+        const was = loadedSettings[k] === undefined ? null : loadedSettings[k];
+        if (JSON.stringify(now) !== JSON.stringify(was)) patch[k] = now;
+      }
+      try {
+        const r = await agentApi.patchRoomSettings(roomId, patch);
+        setSettings(r.settings); setLoadedSettings(r.settings);   // ★ ほかの人の変更も入った全体で描き直す
+      } catch (e) {
+        // ★ 古い agent-server (PATCH を知らない) なら今までどおり丸ごと保存する
+        if ((e as { status?: number })?.status !== 404) throw e;
+        await agentApi.updateRoomSettings(roomId, settings);
+        setLoadedSettings(settings);
+      }
       showMessage('ルーム設定を保存しました。次の投稿から反映されます。');   // ★ #590 dispatcher・読み上げが投稿ごとに読む
     } catch (e) { showError(e instanceof Error ? e.message : String(e)); }
   };

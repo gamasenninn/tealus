@@ -69,7 +69,8 @@ class AgentApiClient {
     const res = await fetch(`${this.baseUrl}${path}`, options);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `HTTP ${res.status}`);
+      // ★ status も載せる (呼び出し側が「古い agent-server が知らない口 (404)」を見分ける、2026-12-03)
+      throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
     }
     return res.json();
   }
@@ -133,6 +134,10 @@ class AgentApiClient {
   }
   updateRoomSettings(roomId: string, settings: RoomSettingsData): Promise<unknown> {
     return this.request('PUT', `/config/room/${roomId}/settings`, { settings });
+  }
+  /** ★ 変えた項目だけ重ねて保存する (2026-12-03 構造改善 6-5)。null の項目は消す。重ねた後の全体が返る */
+  patchRoomSettings(roomId: string, patch: Record<string, unknown>): Promise<RoomSettingsResponse> {
+    return this.request('PATCH', `/config/room/${roomId}/settings`, { patch });
   }
   getRoomClaudeMd(roomId: string): Promise<RoomContentResponse> {
     return this.request('GET', `/config/room/${roomId}/claude-md`);
