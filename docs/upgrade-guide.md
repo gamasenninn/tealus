@@ -139,6 +139,33 @@ server（ポート 3000） → agent-server → rtc-server →（使っていれ
 
 > リリースを**出す側**の手順は [リリース チェックリスト](release-checklist.md) を参照してください。
 
+## RLS を効かせる (任意・#673、docs/17)
+
+migration `053_rls.sql` は決まりを張るだけで、**今までどおり 1 つの口座で動かしているなら何も変わりません** (表の持ち主・全権の口座には RLS が効かないため)。
+部屋に入っていない人に DB でも行を見せないようにするなら、次の順で (★ 順を間違えると本体が動かなくなります。先に写しの DB で試してください):
+
+1. コードを更新して migrate を流す (いつもの手順。053 が入る)
+2. 口座を 2 つ作る。表の持ち主の口座で:
+   ```bash
+   psql -h localhost -U <持ち主> -d <DB> -v app_password='…' -v system_password='…' -f server/scripts/rls-roles.sql
+   ```
+   ★ 口座は pg_dump に入りません。バックアップから戻した DB では、これをもう一度流します
+3. `server/.env` を書き換える:
+   ```
+   DB_OWNER_USER=<今の DB_USER>        # migrate はこの口座で流れる
+   DB_OWNER_PASSWORD=<今の DB_PASSWORD>
+   DB_USER=tealus_app
+   DB_PASSWORD=<app_password>
+   DB_SYSTEM_USER=tealus_system
+   DB_SYSTEM_PASSWORD=<system_password>
+   RLS_CONTEXT=1
+   ```
+4. **migrate をもう一度流す** (ここで 2 つの口座に表の権限が渡る。`DB_OWNER_USER` が無いと渡らない)
+5. 本体を再起動。プッシュ・webhook・AI への知らせ・文字起こしが前日どおり出ているかを見る
+
+**戻し方**: `RLS_CONTEXT=0` と `DB_USER` / `DB_PASSWORD` を元に戻して再起動 (決まりは張ったままでよい)。
+★ agent-server は今までどおり元の口座で DB につながります (docs/17 §10-3、口座は未決)。
+
 ## バージョン別ノート
 
 ### → v0.14.0（タスクの保留と共有 / 音声の通知は文字起こしのあと / AI の道具の口の絞り / リファクタリング）
