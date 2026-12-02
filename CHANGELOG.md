@@ -10,10 +10,19 @@
 
 ## [Unreleased]
 
+> **★ この版の影響範囲**: DB migration が **3 本** (`053`〜`055`) — **再起動の前に `npm run migrate`**。★ 口座が 1 つのまま (今までどおり) なら、流しても動きは何も変わらない。RLS を効かせるのは任意 (upgrade-guide「RLS を効かせる (任意)」)。client の再ビルド、agent-server の再起動
+
+### Added
+- **RLS を効かせられるようにした** ([#673](https://github.com/gamasenninn/tealus/issues/673)・[#674](https://github.com/gamasenninn/tealus/issues/674)、docs/17) — 部屋に入っていない人には DB が行を見せない・書かせない。migrate 053〜055。効かせるには口座を分けて `RLS_CONTEXT=1` (任意。手順は upgrade-guide)。設定しなければ今までどおり
+- agent-server 専用の DB の口座 (`DB_AGENT_USER`、RLS を効かせるときだけ。読むのは 9 表・書くのは agent_contexts だけ)
+
 ### Removed
 - **agent-server の古い CC ブリッジの受け付けを消した** ([#650](https://github.com/gamasenninn/tealus/issues/650)、docs/14 §12 の 5) — `@cc-{班}` の受け付け・`/agent-api/cc-queue/*`・`/agent-api/agent/cc-projects` は**設定によらず本体が答える**。本体の `CC_INTAKE` の切り替えもなくなった (書いてあっても害はない)。★ **本体と agent-server を同じ版で上げること** (古い agent-server は `CC_INTAKE=server` が無いと受け箱に書く。本体は札で書き合いを止め、起動時に warn を出す)
 
 ### Changed
+- 部屋の AI の設定は「変えた項目だけ」保存する (`PATCH /agent-api/config/room/:id/settings`)。画面と管理画面が丸ごと上書きしていたので、後から保存した方が相手の変更を消していた。古い agent-server には丸ごと保存に戻る
+- 部屋の一覧の同期と新着の音を、一覧の部品から外枠 (DesktopShell) の 1 か所へ (動きは同じ)
+- 写しを 1 か所に: 最新の文字起こしの引き方・部屋のメンバーかの確かめ・同じ知らせの配り場所・タグの集計・「社内の人か」の段 (docs/02 の表)
 - docs/03 に「層の決まり」を書いた。向きは `server/__tests__/unit/layerDirection.test.mts` が守る
 - テストの守り: agent-server のテストは本番の `agent-server/.env` を読まない。試験 DB の道具は名前に test の無い DB を消さない
 - CI: 配達役にもライセンスの確かめ。必須チェックの名簿 (`.github/branch-protection.json`) を今の名前に
