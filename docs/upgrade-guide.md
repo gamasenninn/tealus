@@ -180,7 +180,7 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
 cd server && npm run migrate      # 053〜055 の 3 本が流れる
 ```
 
-- 出力に `Running migration: 053_rls.sql`・`054_rls_side_tables_fast.sql`・`055_rls_nobody_sees_nothing.sql` と `3 件の migration を適用しました。` が出れば成功 (2026-12-02 に v0.14.0 の本番の DB で流した。2 回目は何も流れない)
+- 出力に `Running migration: 053_rls.sql`・`054_rls_side_tables_fast.sql`・`055_rls_nobody_sees_nothing.sql` と `3 件の migration を適用しました。` が出れば成功。★ 3 本まとめて流した記録はまだ無い (本番は 2026-12-02 に 053・054 を流し、そのあと 055 を流した。CI は空の DB から毎回全部を流している)。リリースのときに v0.14.0 の DB から 1 回なぞって確かめる
 - 流す前に新しい本体を起動すると、未適用の名前を出して起動しません
 - DB の持ち主でない口座で流すと `REVOKE TEMPORARY できませんでした (DB の持ち主で流してください)` の NOTICE が出ます。止まりはしません (RLS を効かせないなら影響なし)
 
