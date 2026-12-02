@@ -7,7 +7,12 @@ import { spawnSync } from 'node:child_process';
 import { logger } from './lib/logger.mts';
 import { resolveCodexBin } from './lib/codexBin.mts';
 
-dotenv.config();
+// ★ テスト中 (Jest の中) は本番の .env を読まない (構造的なレビュー 2-3、2026-12-02。本体の #468 と同じ形)。
+//   以前は無条件に読み、外部 API の鍵・本番の DB の口座など 36 項目がテストから見えていた。
+//   jest.setup.js が DB・受け箱・CC_INTAKE を先に決めて逃げていたのは、この読み込みがあったため
+if (!process.env.JEST_WORKER_ID) {
+  dotenv.config();
+}
 
 // TTS Provider — 'browser' | 'aivis-cloud' | 'openai' | 'gemini' | 'none'
 // unset 時は AIVIS_API_KEY の有無で自動判定（既存ユーザー保護）。

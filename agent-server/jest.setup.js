@@ -8,6 +8,12 @@
  */
 process.env.AGENT_DEEP_AVAILABLE_OVERRIDE = 'true';
 
+// ★ 構造的なレビュー 2-3 (2026-12-02): テスト中は本番の .env を読まなくなった (config.mts)。
+//   CI と同じダミーをここで入れる (.github/workflows/test.yml の agent-server の env と同じ値)。
+//   手元でも CI と同じ条件で流れる = 本番の鍵がテストに渡らない
+if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'ci-test-secret';
+if (!process.env.OPENAI_API_KEY) process.env.OPENAI_API_KEY = 'dummy-key-for-ci';
+
 // ★★ #572 テストは本番 DB につながない。
 //   config.mts の dotenv.config() は .env (本番の DB 設定) を読むが、既にある変数は上書きしない。
 //   sessionManager の pool は DATABASE_URL を最優先にするので、ここでテスト用の DB を先に決める。
