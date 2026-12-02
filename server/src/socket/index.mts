@@ -14,6 +14,7 @@ import type { SocketUser } from '../types.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { socketAuthRejectLine } from './authReject.mts';
 import { isUuid } from '../utils/uuid.mts';
+import { runAsUser } from '../db/userContext.mts';
 
 const GUEST_ROOM = 'role:guest';
 
@@ -75,6 +76,9 @@ export function setupSocketHandlers(io: Server): void {
     logger.info(`Client connected: ${socket.user.display_name} (${socket.id}) ${clientLabel(socket.handshake, socket.conn.transport?.name)}`);
 
     const userId = socket.user.id;
+
+    // #673 RLS: イベントの処理は「この人」として DB を読む (socket.io は next の後 nextTick で配るので、文脈が引き継がれる)
+    socket.use((_packet, next) => runAsUser(userId, () => next()));
 
     // Join user-specific room (for targeted events like stamp generation)
     socket.join(`user:${userId}`);

@@ -11,8 +11,8 @@ const CFG: pg.PoolConfig = {
   host: process.env.DB_HOST || 'localhost',
   port: parseInt(process.env.DB_PORT || '5433'),
   database: process.env.DB_NAME || 'tealus_test',
-  user: process.env.DB_USER || 'tealus_test',
-  password: process.env.DB_PASSWORD || 'tealus_test',
+  user: process.env.DB_OWNER_USER || process.env.DB_USER || 'tealus_test',
+  password: process.env.DB_OWNER_USER ? process.env.DB_OWNER_PASSWORD : (process.env.DB_PASSWORD || 'tealus_test'),
 };
 
 async function wipe(): Promise<void> {

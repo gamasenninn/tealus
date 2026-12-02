@@ -1,5 +1,7 @@
 import pg from 'pg';
 import { logger } from '../utils/logger.mts';
+import fs from 'node:fs';
+import { currentUserId, isUnaccountedNoUser } from './userContext.mts';
 
 export const pool = new pg.Pool({
   host: process.env.DB_HOST || 'localhost',
@@ -17,3 +19,98 @@ export const pool = new pg.Pool({
 pool.on('error', (err) => {
   logger.warn(`[db] 待機中の接続が切れました (次の要求で張り直します): ${err.message}`);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// #673 RLS (docs/17 §3.2・§3.3)
+// RLS_CONTEXT=1 のときだけ (既定は切る = 今までどおり 1 つの口座で、何も変わらない):
+//  - 今の利用者がいる (REST の authenticate・socket のイベントの中) → 接続を借りるたびに app.current_user_id を載せ、返すときに消す
+//  - 要求の外 (トリガー・見張り・タイマー・起動時の処理) と runAsSystem の中 → DB_SYSTEM_USER の束 (BYPASSRLS)
+//  - 要求の中なのに利用者が無い (認証の前の口) → 本体用の口座で「誰でもない」= 鍵のある表は何も見えない (閉じる側)
+// ─────────────────────────────────────────────────────────────────────────────
+if (process.env.RLS_CONTEXT === '1') {
+  // ★ 人のいない仕事の口座が無いと、トリガーや文字起こしが黙って 0 行になる。起動で止める
+  if (!process.env.DB_SYSTEM_USER) throw new Error('RLS_CONTEXT=1 には DB_SYSTEM_USER (人のいない仕事用の口座) が要ります (docs/17 §3.1)');
+  const systemPool = process.env.DB_SYSTEM_USER
+    ? new pg.Pool({
+      host: process.env.DB_HOST || 'localhost',
+      port: parseInt(process.env.DB_PORT || '5432'),
+      database: process.env.DB_NAME || 'tealus',
+      user: process.env.DB_SYSTEM_USER,
+      password: process.env.DB_SYSTEM_PASSWORD,
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 2000,
+    })
+    : null;
+  systemPool?.on('error', (err) => logger.warn(`[db] system の接続が切れました: ${err.message}`));
+
+  // docs/17 §3.3・§7: どの口座で流れたかを記録する (RLS_USAGE_LOG=ファイル のときだけ。テストを「RLS を通ったか」で数える)
+  const usageLog = process.env.RLS_USAGE_LOG;
+  const seen = new Set<string>();
+  const note = (kind: 'U' | 'S' | 'X', sql: unknown) => {
+    const short = String(sql).replace(/\s+/g, ' ').slice(0, 80);
+    if (kind === 'X') logger.debug(`[rls] 要求の中・利用者なし (閉じる側で流す): ${short}`);
+    if (!usageLog) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const st = (globalThis as any).expect?.getState?.() ?? {};
+    const key = [kind, st.testPath ?? '', st.currentTestName ?? '', kind === 'X' ? short : ''].join('\t');
+    if (seen.has(key)) return;
+    seen.add(key);
+    fs.appendFileSync(usageLog, key + '\n');
+  };
+  const sqlOf = (args: unknown[]) => (typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string })?.text ?? '');
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const p = pool as any;
+  const rawConnect = p.connect.bind(pool);
+  const rawQuery = p.query.bind(pool);
+  const rawEnd = p.end.bind(pool);
+
+  const connectAsUser = async (uid: string): Promise<pg.PoolClient> => {
+    const client: pg.PoolClient = await rawConnect();
+    try {
+      await client.query("SELECT set_config('app.current_user_id', $1, false)", [uid]);
+    } catch (err) {
+      client.release(err as Error);
+      throw err;
+    }
+    const release = client.release.bind(client);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (client as any).release = (err?: Error | boolean) => {
+      if (err) return release(err);
+      // ★ 束に戻す前に消す (次に借りる人・人のいない仕事に前の人が残らない)
+      client.query("SELECT set_config('app.current_user_id', '', false)").then(() => release(), (e: Error) => release(e));
+    };
+    return client;
+  };
+
+  p.connect = (cb?: unknown) => {
+    if (typeof cb === 'function') return rawConnect(cb);   // pg の内部 (query) が使う形
+    const uid = currentUserId();
+    if (uid) { note('U', ''); return connectAsUser(uid); }
+    // ★ docs/17 §3.3: 要求の中なのに利用者が無い (認証の前の口) → 本体用の口座で「誰でもない」= 鍵のある表は何も見えない (閉じる側に倒す)
+    if (isUnaccountedNoUser()) { note('X', '(connect)'); return rawConnect(); }
+    note('S', '(connect)');
+    return systemPool ? systemPool.connect() : rawConnect();
+  };
+
+  p.query = (...args: unknown[]) => {
+    if (typeof args[args.length - 1] === 'function') return rawQuery(...args);
+    const uid = currentUserId();
+    note(uid ? 'U' : isUnaccountedNoUser() ? 'X' : 'S', sqlOf(args));
+    if (!uid && isUnaccountedNoUser()) return rawQuery(...args);   // 閉じる側 (上と同じ)
+    if (!uid) return systemPool ? (systemPool.query as (...a: unknown[]) => unknown)(...args) : rawQuery(...args);
+    return (async () => {
+      const client = await connectAsUser(uid);
+      try {
+        return await (client.query as (...a: unknown[]) => unknown)(...args);
+      } finally {
+        client.release();
+      }
+    })();
+  };
+
+  p.end = async () => {
+    await Promise.all([rawEnd(), systemPool?.end()]);
+  };
+}

@@ -343,9 +343,15 @@ router.post('/direct', async (req, res) => {
       );
       const room = roomResult.rows[0];
 
+      // #673 RLS: 1 文で 2 人を入れると、DB の決まりは文の始まりの状態 (まだ誰もいない) で 2 人目を確かめて断る。
+      //   自分を先に入れ (空の部屋に自分)、次の文で相手を入れる (自分がメンバーとして招く)
       await client.query(
-        `INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'member')`,
-        [room.id, userId, partner_id]
+        `INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'member')`,
+        [room.id, userId]
+      );
+      await client.query(
+        `INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'member')`,
+        [room.id, partner_id]
       );
 
       // デフォルト TODO タグ作成

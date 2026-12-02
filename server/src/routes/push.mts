@@ -2,6 +2,7 @@ import { logger } from '../utils/logger.mts';
 import * as E from '../constants/errors.mts';
 import express from 'express';
 import { pool } from '../db/pool.mts';
+import { runAsUser } from '../db/userContext.mts';
 import jwt from 'jsonwebtoken';
 import { authenticate, JWT_SECRET } from '../middleware/auth.mts';
 import type { PushSubscriptionRow } from '../types.mts';
@@ -36,10 +37,11 @@ router.delete('/subscribe', async (req, res) => {
   }
 
   try {
-    const result = await pool.query(
+    // #673 RLS: authenticate を通らない口なので、署名で確かめた本人として流す (自分の行だけ消せる)
+    const result = await runAsUser(userId, () => pool.query(
       'DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2',
       [userId, endpoint]
-    );
+    ));
     // ★ 登録と同じ粒度で残す (改善ループ 17 回目)。この口は req.user を立てないのでアクセスログは user=- になり、
     //   誰の宛先が外れたかを socket の切断の時刻差から推定するしかなかった
     logger.debug(`push: unsubscribe user=${userId} endpoint=${String(endpoint).slice(-20)} removed=${result.rowCount ?? 0}`);

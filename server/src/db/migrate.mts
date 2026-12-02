@@ -54,18 +54,42 @@ export interface MigrateOptions {
   baseline?: boolean;
   /** #500 このファイルまでを「適用済み」として記録するだけ (流さない)。v0.9.0 からの更新用 */
   baselineThrough?: string;
+  /** #673 RLS: 表の持ち主で流したあと、本体の口座 (読み書きだけ) に権限を渡す */
+  grantTo?: string | string[];
   log?: (message: string) => void;
+}
+
+const ROLE_NAME_RE = /^[a-z_][a-z0-9_]{0,62}$/;
+
+/** #673 RLS: 本体の口座に、全表の読み書きと連番の利用だけを渡す (DDL・DROP は渡さない) */
+export async function grantAppRole(client: pg.PoolClient, roles: string | string[]): Promise<void> {
+  for (const role of Array.isArray(roles) ? roles : [roles]) {
+    if (!ROLE_NAME_RE.test(role)) throw new Error(`口座の名前が不正です: ${role}`);
+    await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+    await client.query(`GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
+    // docs/17 §3.1・§3.6: migrate の台帳は読むだけ・決まりの関数を呼べる・migrate を通さず作った表も渡る
+    await client.query(`REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM ${role}`);
+    await client.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${role}`);
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`);
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${role}`);
+  }
+}
+
+/** #673 RLS: migrate は表の持ち主 (DB_OWNER_USER) で流す。無ければ今までどおり DB_USER */
+export function ownerConfigFromEnv(): pg.PoolConfig {
+  const owner = process.env.DB_OWNER_USER;
+  return {
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT || '5432'),
+    database: process.env.DB_NAME || 'tealus',
+    user: owner || process.env.DB_USER || 'tealus',
+    password: owner ? process.env.DB_OWNER_PASSWORD : (process.env.DB_PASSWORD || 'tealus_dev'),
+  };
 }
 
 export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {}): Promise<void> {
   const log = opts.log || ((m: string) => console.log(m));
-  const pool = new pg.Pool(config || {
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT || '5432'),
-    database: process.env.DB_NAME || 'tealus',
-    user: process.env.DB_USER || 'tealus',
-    password: process.env.DB_PASSWORD || 'tealus_dev',
-  });
+  const pool = new pg.Pool(config || ownerConfigFromEnv());
 
   const migrationsDir = path.join(import.meta.dirname, 'migrations');
   const files = listMigrationFiles(migrationsDir);
@@ -115,6 +139,7 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
     }
 
     if (pending.length === 0) {
+      if (opts.grantTo) await grantAppRole(client, opts.grantTo);
       log('適用済みです (未適用の migration はありません)');
       return;
     }
@@ -135,6 +160,7 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
       }
       log(`  Done: ${file}`);
     }
+    if (opts.grantTo) await grantAppRole(client, opts.grantTo);
     log(`${pending.length} 件の migration を適用しました。`);
   } finally {
     client.release();
@@ -155,7 +181,11 @@ if (import.meta.main) {
     console.error('Migration failed: --baseline-through にはファイル名が要ります (例: 026_message_form_type.sql)');
     process.exit(1);
   }
-  migrate(undefined, { baseline, baselineThrough }).catch(err => {
+  const owner = process.env.DB_OWNER_USER;
+  const app = process.env.DB_USER;
+  const grantTo = owner && app && app !== owner
+    ? [app, process.env.DB_SYSTEM_USER].filter((r): r is string => !!r) : undefined;
+  migrate(undefined, { baseline, baselineThrough, grantTo }).catch(err => {
     console.error('Migration failed:', err instanceof Error ? err.message : err);
     process.exit(1);
   });

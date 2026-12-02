@@ -10,15 +10,24 @@ let pool: Pool | null = null;
 /**
  * Get or create the test database pool
  */
+/**
+ * #673 RLS (docs/17 §7): テストの道具 (表を消す・migrate・見本を入れる) は表の持ち主で動く。
+ * 本体 (src/db/pool.mts) は DB_USER = 読み書きだけの口座。DB_OWNER_USER が無ければ今までどおり 1 つの口座
+ */
+function ownerConfig() {
+  const owner = process.env.DB_OWNER_USER;
+  return {
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT || '5433'),
+    database: process.env.DB_NAME || 'tealus_test',
+    user: owner || process.env.DB_USER || 'tealus_test',
+    password: owner ? process.env.DB_OWNER_PASSWORD : (process.env.DB_PASSWORD || 'tealus_test'),
+  };
+}
+
 export function getTestPool(): Pool {
   if (!pool) {
-    pool = new Pool({
-      host: process.env.DB_HOST || 'localhost',
-      port: parseInt(process.env.DB_PORT || '5433'),
-      database: process.env.DB_NAME || 'tealus_test',
-      user: process.env.DB_USER || 'tealus_test',
-      password: process.env.DB_PASSWORD || 'tealus_test',
-    });
+    pool = new Pool(ownerConfig());
   }
   return pool;
 }
@@ -42,13 +51,11 @@ export async function setupTestDb(): Promise<void> {
   // ★ #406: 本番と同じ runner を使う。以前はここに「全ファイルを流す」処理を
   //   **もう 1 つ持っていた** ので、台帳も再生の経路もテストで一度も通らなかった。
   //   同じ仕事のコードを 2 か所に持つと、片方だけが壊れていても気づけない。
-  await migrate({
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT || '5433'),
-    database: process.env.DB_NAME || 'tealus_test',
-    user: process.env.DB_USER || 'tealus_test',
-    password: process.env.DB_PASSWORD || 'tealus_test',
-  }, { log: () => {} });
+  const owner = process.env.DB_OWNER_USER;
+  const app = process.env.DB_USER;
+  const grantTo = owner && app && app !== owner
+    ? [app, process.env.DB_SYSTEM_USER].filter((r): r is string => !!r) : undefined;
+  await migrate(ownerConfig(), { log: () => {}, grantTo });
 }
 
 /**

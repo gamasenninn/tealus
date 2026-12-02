@@ -7,6 +7,7 @@ import { SERVER_ERROR } from '../constants/errors.mts';
 import { logger } from '../utils/logger.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { SELF_USER_COLUMNS } from '../utils/selfUserColumns.mts';
+import { runAsUser } from '../db/userContext.mts';
 
 export const JWT_SECRET = (() => {
   const secret = process.env.JWT_SECRET;
@@ -136,7 +137,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       logger.info(`[auth] 鍵を延ばしました user=${String(decoded.id).slice(0, 8)} 旧期限=${fmtJst(decoded.exp)} 新期限=${fmtJst(exp)}`);
     }
   }
-  next();
+  // #673 RLS: この要求の残り (後ろの middleware・口・その中の await) は「この人」として DB を読む
+  runAsUser(req.user.id, () => next());
 }
 
 /**

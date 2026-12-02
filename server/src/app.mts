@@ -68,6 +68,7 @@ import { agentUrl, rtcUrl, mcpHttpUrl } from './lib/upstream.mts';
 import { errorText } from './utils/logFormat.mts';
 import { installAsyncErrorCatch } from './middleware/asyncErrors.mts';
 import { requesterAllowlist } from './services/requesterScope.mts';
+import { runInRequest } from './db/userContext.mts';
 
 // ★ リファクタリングループ 41: async の口の失敗も受け止める (Express 4 は拾わず、応答が返らなかった)。返すのは最後の errorHandler (#603)
 installAsyncErrorCatch();
@@ -126,6 +127,8 @@ setIo(io);
 // ★ 中の作りを名乗らない・形式の推測をさせない (セキュリティチェックループ 3 回目)。
 //   ★ X-Frame-Options / CSP はマルチ画面・アプリパネルの埋め込みを確かめてから (承認待ち)
 app.disable('x-powered-by');
+// #673 RLS (docs/17 §3.3): 要求の中の印。利用者は authenticate が載せる
+app.use((_req, _res, next) => runInRequest(() => next()));
 app.use((_req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
 app.use(cors());
 
