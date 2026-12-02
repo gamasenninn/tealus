@@ -13,6 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         node-version: [24]
+        # #673 RLS: off = 今の本番と同じ 1 つの口座 / on = 口座 3 つ・RLS を効かせる (docs/17)。並べて流す
+        rls: ['off', 'on']
     services:
       postgres:
         image: postgres:16-alpine
@@ -52,6 +54,12 @@ jobs:
       - name: Prepare media directories
         run: mkdir -p media/images media/videos media/files media/avatars media/icons media/stamps media/voices media/thumbnails
 
+      - name: Create RLS roles (#673)
+        if: matrix.rls == 'on'
+        env:
+          PGPASSWORD: tealus_test
+        run: psql -v ON_ERROR_STOP=1 -h localhost -p 5433 -U tealus_test -d tealus_test -v app_password=tealus_app -v system_password=tealus_system -f server/scripts/rls-roles.sql
+
       - name: Run server tests
         working-directory: server
         env:
@@ -59,8 +67,14 @@ jobs:
           DB_HOST: localhost
           DB_PORT: 5433
           DB_NAME: tealus_test
-          DB_USER: tealus_test
-          DB_PASSWORD: tealus_test
+          # #673 RLS: on のときは本体を読み書きだけの口座で動かし、テストの道具と migrate は持ち主 (tealus_test) で
+          RLS_CONTEXT: ${{ matrix.rls == 'on' && '1' || '0' }}
+          DB_USER: ${{ matrix.rls == 'on' && 'tealus_app' || 'tealus_test' }}
+          DB_PASSWORD: ${{ matrix.rls == 'on' && 'tealus_app' || 'tealus_test' }}
+          DB_OWNER_USER: ${{ matrix.rls == 'on' && 'tealus_test' || '' }}
+          DB_OWNER_PASSWORD: ${{ matrix.rls == 'on' && 'tealus_test' || '' }}
+          DB_SYSTEM_USER: ${{ matrix.rls == 'on' && 'tealus_system' || '' }}
+          DB_SYSTEM_PASSWORD: ${{ matrix.rls == 'on' && 'tealus_system' || '' }}
           JWT_SECRET: ci-test-secret
           # OpenAI SDK がモジュール load 時に apiKey を要求するため dummy 値を設定
           # テストは実 API を叩かない（モックまたはスキップ）

@@ -144,7 +144,7 @@ describe('Transcription Edit API', () => {
         .get(`/api/messages/${messageId}/transcription/history`)
         .set('Authorization', `Bearer ${user3.token}`);
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(process.env.RLS_CONTEXT === '1' ? 404 : 403);   // #673 決めごと 2: RLS を効かせると「無い (404)」
     });
   });
 

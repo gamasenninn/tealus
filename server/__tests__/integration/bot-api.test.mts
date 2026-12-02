@@ -788,7 +788,7 @@ describe('Bot API', () => {
         .get(`/api/bot/messages/${messageId}/media`)
         .set('Authorization', `Bearer ${bot.token}`);
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(process.env.RLS_CONTEXT === '1' ? 404 : 403);   // #673 決めごと 2: RLS を効かせると「無い (404)」
     });
 
     it('should 404 for unknown message', async () => {
@@ -1646,7 +1646,7 @@ describe('Bot API', () => {
       const res = await request(app)
         .get(`/api/bot/messages/${otherMsg.rows[0].id}/edit-history`)
         .set('Authorization', `Bearer ${bot.token}`);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(process.env.RLS_CONTEXT === '1' ? 404 : 403);   // #673 決めごと 2: RLS を効かせると「無い (404)」
     });
   });
 });

@@ -194,7 +194,7 @@ describe('POST /api/bot/messages/:id/transcribe', () => {
       .post(`/api/bot/messages/${messageId}/transcribe`)
       .set('Authorization', `Bearer ${bot.token}`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(process.env.RLS_CONTEXT === '1' ? 404 : 403);   // #673 決めごと 2: RLS を効かせると「無い (404)」
   });
 
   // ★ リファクタリングループ 11 (11-30): 部屋にいるかを種類の確かめより先に見る。以前は 400 と投稿の種類 (message_type) を返していた
@@ -211,7 +211,7 @@ describe('POST /api/bot/messages/:id/transcribe', () => {
     const res = await request(app)
       .post(`/api/bot/messages/${msg.rows[0].id}/transcribe`)
       .set('Authorization', `Bearer ${bot.token}`);
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(process.env.RLS_CONTEXT === '1' ? 404 : 403);   // #673 決めごと 2: RLS を効かせると「無い (404)」
     expect(res.body.message_type).toBeUndefined();
   });
 

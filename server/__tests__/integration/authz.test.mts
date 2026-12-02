@@ -65,10 +65,11 @@ describe('GET /api/auth/authz', () => {
     expect(res.body.room).toEqual({ id: groupId, type: 'group', member_role: 'member' });
   });
 
-  it('★★ 入っていないルームは member_role が null (★ ルームの種類は返す)', async () => {
+  it('★★ 入っていないルームは member_role が null (★ ルームの種類は返す。#673 決めごと 6: RLS を効かせると room が null)', async () => {
     const res = await get(outsider, groupId);
     expect(res.status).toBe(200);
-    expect(res.body.room).toEqual({ id: groupId, type: 'group', member_role: null });
+    if (process.env.RLS_CONTEXT === '1') expect(res.body.room).toBeNull();
+    else expect(res.body.room).toEqual({ id: groupId, type: 'group', member_role: null });
   });
 
   it('DM の当人は member (type は direct)', async () => {

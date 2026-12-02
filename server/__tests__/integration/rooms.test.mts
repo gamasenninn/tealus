@@ -30,10 +30,12 @@ describe('Rooms API', () => {
     // ★ 2026-11-05 小野さん判断 2: 同じ名前のグループは作れるが、既にあることを知らせる (11-02 に EC の部屋が 2 つできた)。
     //   ボットの list_rooms は自分が入っている部屋しか返さないので、作る側は既存の同名の部屋に気づけなかった
     it('★ 同じ名前のグループが既にあれば、作ったうえで数を知らせる (前後の空白・大文字小文字は同じとみなす)', async () => {
+      // #673 決めごと 7: RLS を効かせると、数えるのは自分が入っている部屋だけ (user2 が入っている 1 つは数え、入っていない 1 つは数えない)
+      await request(app).post('/api/rooms').set('Authorization', `Bearer ${user1.token}`).send({ name: '飛行船ECサイト構築', member_ids: [user2.user.id] });
       await request(app).post('/api/rooms').set('Authorization', `Bearer ${user1.token}`).send({ name: '飛行船ECサイト構築' });
       const res = await request(app).post('/api/rooms').set('Authorization', `Bearer ${user2.token}`).send({ name: ' 飛行船ECサイト構築 ' });
       expect(res.status).toBe(201);
-      expect(res.body.same_name_rooms).toBe(1);
+      expect(res.body.same_name_rooms).toBe(process.env.RLS_CONTEXT === '1' ? 1 : 2);
       const fresh = await request(app).post('/api/rooms').set('Authorization', `Bearer ${user2.token}`).send({ name: '別の名前' });
       expect(fresh.body.same_name_rooms).toBe(0);
     });
