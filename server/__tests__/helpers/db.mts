@@ -55,7 +55,8 @@ export async function setupTestDb(): Promise<void> {
   const app = process.env.DB_USER;
   const grantTo = owner && app && app !== owner
     ? [app, process.env.DB_SYSTEM_USER].filter((r): r is string => !!r) : undefined;
-  await migrate(ownerConfig(), { log: () => {}, grantTo });
+  const grantAgent = owner ? process.env.DB_AGENT_USER || undefined : undefined;
+  await migrate(ownerConfig(), { log: () => {}, grantTo, grantAgent });
 }
 
 /**

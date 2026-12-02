@@ -58,7 +58,7 @@ jobs:
         if: matrix.rls == 'on'
         env:
           PGPASSWORD: tealus_test
-        run: psql -v ON_ERROR_STOP=1 -h localhost -p 5433 -U tealus_test -d tealus_test -v app_password=tealus_app -v system_password=tealus_system -f server/scripts/rls-roles.sql
+        run: psql -v ON_ERROR_STOP=1 -h localhost -p 5433 -U tealus_test -d tealus_test -v app_password=tealus_app -v system_password=tealus_system -v agent_password=tealus_agent -f server/scripts/rls-roles.sql
 
       - name: Run server tests
         working-directory: server
@@ -75,6 +75,8 @@ jobs:
           DB_OWNER_PASSWORD: ${{ matrix.rls == 'on' && 'tealus_test' || '' }}
           DB_SYSTEM_USER: ${{ matrix.rls == 'on' && 'tealus_system' || '' }}
           DB_SYSTEM_PASSWORD: ${{ matrix.rls == 'on' && 'tealus_system' || '' }}
+          DB_AGENT_USER: ${{ matrix.rls == 'on' && 'tealus_agent' || '' }}
+          DB_AGENT_PASSWORD: ${{ matrix.rls == 'on' && 'tealus_agent' || '' }}
           JWT_SECRET: ci-test-secret
           # OpenAI SDK がモジュール load 時に apiKey を要求するため dummy 値を設定
           # テストは実 API を叩かない（モックまたはスキップ）

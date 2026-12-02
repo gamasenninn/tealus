@@ -147,7 +147,7 @@ migration `053_rls.sql` は決まりを張るだけで、**今までどおり 1 
 1. コードを更新して migrate を流す (いつもの手順。053 が入る)
 2. 口座を 2 つ作る。表の持ち主の口座で:
    ```bash
-   psql -h localhost -U <持ち主> -d <DB> -v app_password='…' -v system_password='…' -f server/scripts/rls-roles.sql
+   psql -h localhost -U <持ち主> -d <DB> -v app_password='…' -v system_password='…' -v agent_password='…' -f server/scripts/rls-roles.sql
    ```
    ★ 口座は pg_dump に入りません。バックアップから戻した DB では、これをもう一度流します
 3. `server/.env` を書き換える:
@@ -158,13 +158,14 @@ migration `053_rls.sql` は決まりを張るだけで、**今までどおり 1 
    DB_PASSWORD=<app_password>
    DB_SYSTEM_USER=tealus_system
    DB_SYSTEM_PASSWORD=<system_password>
+   DB_AGENT_USER=tealus_agent          # agent-server 用の口座に権限を渡すため (migrate が読む)
    RLS_CONTEXT=1
    ```
 4. **migrate をもう一度流す** (ここで 2 つの口座に表の権限が渡る。`DB_OWNER_USER` が無いと渡らない)
 5. 本体を再起動。プッシュ・webhook・AI への知らせ・文字起こしが前日どおり出ているかを見る
 
 **戻し方**: `RLS_CONTEXT=0` と `DB_USER` / `DB_PASSWORD` を元に戻して再起動 (決まりは張ったままでよい)。
-★ agent-server は今までどおり元の口座で DB につながります (docs/17 §10-3、口座は未決)。
+agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<agent_password>` に替えて再起動 (使う 9 表だけを読め、書けるのは会話の控えだけ。docs/17 §3.1)。替えなければ今までどおり元の口座で動きます。
 
 ## バージョン別ノート
 

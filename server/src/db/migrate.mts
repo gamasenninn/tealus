@@ -56,6 +56,8 @@ export interface MigrateOptions {
   baselineThrough?: string;
   /** #673 RLS: 表の持ち主で流したあと、本体の口座 (読み書きだけ) に権限を渡す */
   grantTo?: string | string[];
+  /** #674 agent-server 専用の口座 (DB_AGENT_USER): agent-server が使う 9 表を読む・agent_contexts に書く、だけを渡す */
+  grantAgent?: string;
   log?: (message: string) => void;
 }
 
@@ -73,6 +75,18 @@ export async function grantAppRole(client: pg.PoolClient, roles: string | string
     await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`);
     await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${role}`);
   }
+}
+
+/**
+ * #674 agent-server 専用の口座 (12-02 小野さん A): agent-server が使う表だけを渡す。
+ * ★ agent-server の表を足したら AGENT_READ / AGENT_WRITE にも足す (足さないと agent-server が permission denied で落ちる)
+ */
+export const AGENT_READ = ['agent_contexts', 'messages', 'message_media', 'room_members', 'users', 'dictionary_terms', 'dictionary_aliases', 'organon_sync_runs', 'schema_migrations'];
+export const AGENT_WRITE = ['agent_contexts'];
+export async function grantAgentRole(client: pg.PoolClient, role: string): Promise<void> {
+  if (!ROLE_NAME_RE.test(role)) throw new Error(`口座の名前が不正です: ${role}`);
+  await client.query(`GRANT SELECT ON ${AGENT_READ.join(', ')} TO ${role}`);
+  await client.query(`GRANT INSERT, UPDATE ON ${AGENT_WRITE.join(', ')} TO ${role}`);
 }
 
 /** #673 RLS: migrate は表の持ち主 (DB_OWNER_USER) で流す。無ければ今までどおり DB_USER */
@@ -140,6 +154,7 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
 
     if (pending.length === 0) {
       if (opts.grantTo) await grantAppRole(client, opts.grantTo);
+      if (opts.grantAgent) await grantAgentRole(client, opts.grantAgent);
       log('適用済みです (未適用の migration はありません)');
       return;
     }
@@ -161,6 +176,7 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
       log(`  Done: ${file}`);
     }
     if (opts.grantTo) await grantAppRole(client, opts.grantTo);
+    if (opts.grantAgent) await grantAgentRole(client, opts.grantAgent);
     log(`${pending.length} 件の migration を適用しました。`);
   } finally {
     client.release();
@@ -185,7 +201,8 @@ if (import.meta.main) {
   const app = process.env.DB_USER;
   const grantTo = owner && app && app !== owner
     ? [app, process.env.DB_SYSTEM_USER].filter((r): r is string => !!r) : undefined;
-  migrate(undefined, { baseline, baselineThrough, grantTo }).catch(err => {
+  const grantAgent = owner ? process.env.DB_AGENT_USER || undefined : undefined;
+  migrate(undefined, { baseline, baselineThrough, grantTo, grantAgent }).catch(err => {
     console.error('Migration failed:', err instanceof Error ? err.message : err);
     process.exit(1);
   });
