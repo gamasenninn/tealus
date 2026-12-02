@@ -1,5 +1,6 @@
 import { pool } from '../db/pool.mts';
 import type { MediaRow, LinkPreviewRow } from '../types.mts';
+import { latestTranscriptionLateral, latestTranscriptionsQuery } from './transcriptionLatest.mts';
 
 /** 返信元メッセージ (voice transcription fallback 付き) */
 export interface ReplyMessageRow {
@@ -51,10 +52,7 @@ async function selectReplies(ids: string[]): Promise<ReplyMessageRow[]> {
     `SELECT ${REPLY_SELECT}
      FROM messages m
      JOIN users u ON u.id = m.sender_id
-     LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
-       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-     ) vt ON m.type = 'voice'
+     ${latestTranscriptionLateral('m')}
      WHERE m.id = ANY($1)`,
     [ids]
   );
@@ -71,10 +69,7 @@ async function selectForwards(ids: string[]): Promise<ForwardMessageRow[]> {
      FROM messages m
      JOIN users u ON u.id = m.sender_id
      JOIN rooms r ON r.id = m.room_id
-     LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
-       WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-     ) vt ON m.type = 'voice'
+     ${latestTranscriptionLateral('m')}
      WHERE m.id = ANY($1) AND m.is_deleted = false`,
     [ids]
   );
@@ -224,16 +219,13 @@ export async function attachTranscriptions(messages: AttachableMessage[]): Promi
   // ★ #522 消した音声には文字起こしを付けない (voice_transcriptions は削除しても残る)
   const voiceIds = messages.filter(m => m.type === 'voice' && !m.is_deleted).map(m => m.id);
   if (voiceIds.length === 0) return;
-  const result = await pool.query<TranscriptionRow>(
-    `SELECT DISTINCT ON (message_id) message_id, raw_text, formatted_text, status, version
-     FROM voice_transcriptions
-     WHERE message_id = ANY($1)
-     ORDER BY message_id, version DESC`,
+  const result = await pool.query<TranscriptionRow & { __message_id: string }>(
+    latestTranscriptionsQuery('message_id, raw_text, formatted_text, status, version'),
     [voiceIds]
   );
   const map: Record<string, TranscriptionRow> = {};
-  for (const t of result.rows) {
-    map[t.message_id] = t;
+  for (const { __message_id: _id, ...t } of result.rows) {
+    map[t.message_id] = t;   // ★ 道 (__message_id) は返す形に入れない (前と同じ列だけ)
   }
   for (const msg of messages) {
     if (msg.type === 'voice') {

@@ -6,6 +6,7 @@
  */
 import { hasExplicitZone, resolveTimeZone } from '../lib/localTime.mts';
 import { requesterRoomCondition } from './requesterScope.mts';
+import { latestTranscriptionLateral } from './transcriptionLatest.mts';
 
 export interface BotSearchFilters {
   /** 機械の口座 (room_members で見える部屋を絞る) */
@@ -125,10 +126,7 @@ export function buildBotSearchQuery(f: BotSearchFilters): { query: string; param
       JOIN room_members rm ON rm.room_id = m.room_id AND rm.user_id = $${userIdParamIdx}
       JOIN users u ON u.id = m.sender_id
       JOIN rooms r ON r.id = m.room_id
-      LEFT JOIN LATERAL (
-        SELECT formatted_text, raw_text FROM voice_transcriptions
-        WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-      ) vt ON m.type = 'voice'
+      ${latestTranscriptionLateral('m')}
       WHERE NOT m.is_deleted${commonWhere}${tagFilterSQL}
       ORDER BY m.created_at DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}

@@ -51,16 +51,8 @@ export function transcriptionColumns(includeTranscription: boolean, includeRaw: 
   return cols.join(', ');
 }
 
-/**
- * 音声メッセージ群の文字起こしの最新版を 1 回で引く (11-26 小野さん判断 Q3、以前は 1 件ずつ)。$1 = message id の配列。
- * ★ どのメッセージの行かは __message_id で返す。道は取り出して捨てる (返す列は #219 の細かさのまま)
- */
-export function latestTranscriptionsQuery(selectList: string): string {
-  return `SELECT DISTINCT ON (message_id) message_id AS __message_id, ${selectList}
-     FROM voice_transcriptions
-     WHERE message_id = ANY($1::uuid[])
-     ORDER BY message_id, version DESC`;
-}
+/** ★ 音声メッセージ群の最新版を 1 回で引く形は transcriptionLatest.mts に移した (2026-12-03 構造改善 6-2)。今までの import の道のために渡す */
+export { latestTranscriptionsQuery } from './transcriptionLatest.mts';
 
 const UNREAD_SELECT = `
         SELECT m.id, m.room_id, m.sender_id, m.content, m.type, m.created_at,

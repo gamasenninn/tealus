@@ -6,6 +6,7 @@ import { authenticate } from '../middleware/auth.mts';
 import { isUuid, badIdMessage } from '../utils/uuid.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
 import { escapeLike } from '../services/searchSnippet.mts';
+import { latestTranscriptionLateral } from '../services/transcriptionLatest.mts';
 
 export const router = express.Router();
 
@@ -158,10 +159,7 @@ router.get('/', async (req, res) => {
       JOIN users u ON u.id = m.sender_id
       JOIN rooms r ON r.id = m.room_id
       ${joins.join('\n      ')}
-      LEFT JOIN LATERAL (
-        SELECT formatted_text, raw_text FROM voice_transcriptions
-        WHERE message_id = m.id ORDER BY version DESC LIMIT 1
-      ) vt ON m.type = 'voice'
+      ${latestTranscriptionLateral('m')}
       WHERE ${wheres.join(' AND ')}
       ORDER BY ${orderBy}
       LIMIT $${paramIdx++} OFFSET $${paramIdx++}

@@ -37,6 +37,7 @@ import { buildBotMessagesQuery, latestTranscriptionsQuery, parseBotMessagesLimit
 import { LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
 import type { MediaRow, MessageRow } from '../types.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
+import { getLatestTranscription, latestTranscriptionLateral } from '../services/transcriptionLatest.mts';
 
 // app.js (CJS) は routes 側を require するため、ここから top-level import すると循環参照になる。
 // 元コード同様に handler 実行時の lazy require で io を取得する (app.js の TS 化時に更新)。
@@ -579,10 +580,7 @@ router.get('/messages', scopeByRoom('query'), async (req, res) => {
                 COALESCE(p.content, vt.formatted_text, vt.raw_text) AS content
          FROM messages p
          JOIN users u ON u.id = p.sender_id
-         LEFT JOIN LATERAL (
-           SELECT formatted_text, raw_text FROM voice_transcriptions
-           WHERE message_id = p.id ORDER BY version DESC LIMIT 1
-         ) vt ON p.type = 'voice'
+         ${latestTranscriptionLateral('p')}
          WHERE p.id = ANY($1::uuid[]) AND p.room_id = $2`,
         [replyIds, room_id]
       );
@@ -723,12 +721,9 @@ router.get('/messages/:id/media', scopeByMessage, requireUuidId, async (req, res
 
     // 音声メッセージは文字起こしも一緒に返す (voice は単一 media)
     if (msg.type === 'voice') {
-      const trans = await pool.query<TranscriptionTextRow>(
-        'SELECT raw_text, formatted_text, status FROM voice_transcriptions WHERE message_id = $1 ORDER BY version DESC LIMIT 1',
-        [messageId]
-      );
-      if (trans.rows.length > 0) {
-        response.transcription = trans.rows[0];
+      const latest = await getLatestTranscription(messageId);
+      if (latest) {
+        response.transcription = { raw_text: latest.raw_text, formatted_text: latest.formatted_text, status: latest.status };
       }
     }
 

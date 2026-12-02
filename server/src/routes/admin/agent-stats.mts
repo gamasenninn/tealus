@@ -5,6 +5,7 @@ import { pool } from '../../db/pool.mts';
 import { resolveTimeZone } from '../../lib/localTime.mts';
 import { parseLimit, parseOffset } from '../../utils/queryLimit.mts';
 import { rejectBadUuidParam } from '../../utils/uuid.mts';
+import { getLatestTranscription } from '../../services/transcriptionLatest.mts';
 
 export const router = express.Router();
 router.param('id', rejectBadUuidParam);   // ★ リファクタリングループ 18: 形の崩れた ID は DB に渡さず 400
@@ -226,12 +227,9 @@ router.get('/agent-logs/:id/context', async (req, res) => {
 
     // 音声メッセージの場合、文字起こしテキストを付加
     if (question && question.type === 'voice') {
-      const trans = await pool.query<TranscriptionRow>(
-        'SELECT formatted_text, raw_text FROM voice_transcriptions WHERE message_id = $1 ORDER BY version DESC LIMIT 1',
-        [question.id]
-      );
-      if (trans.rows.length > 0) {
-        question.content = trans.rows[0].formatted_text || trans.rows[0].raw_text || question.content;
+      const latest = await getLatestTranscription(question.id);
+      if (latest) {
+        question.content = latest.formatted_text || latest.raw_text || question.content;
       }
     }
 

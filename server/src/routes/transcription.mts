@@ -14,6 +14,7 @@ import { errorText } from '../utils/logFormat.mts';
 import { emitVoiceTranscription } from '../services/voiceTranscriptionEvent.mts';
 import { insertTranscriptionVersion } from '../services/transcriptionVersions.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
+import { getLatestTranscription } from '../services/transcriptionLatest.mts';
 
 export const router = express.Router({ mergeParams: true });
 
@@ -85,22 +86,16 @@ router.put('/', authenticate, async (req, res) => {
     const { room_id } = gate;
 
     // Get raw_text + prior formatted_text from latest version
-    const latestResult = await pool.query<{ raw_text: string | null; formatted_text: string | null }>(
-      'SELECT raw_text, formatted_text FROM voice_transcriptions WHERE message_id = $1 ORDER BY version DESC LIMIT 1',
-      [messageId]
-    );
-    const rawText = latestResult.rows[0]?.raw_text || '';
-    const priorFormatted = latestResult.rows[0]?.formatted_text || '';
+    const latestRow = await getLatestTranscription(messageId);
+    const rawText = latestRow?.raw_text || '';
+    const priorFormatted = latestRow?.formatted_text || '';
 
     // ★ 最新の版と同じ文なら版を積まない (2026-10-16)。積むと edited_by が付き、
     //   「人が直した」印 (手直しの台帳・辞書の学習・宛名の候補) を無変更の保存が作る。
     //   画面 (VoiceEditModal) も同じ文なら送らないが、表示が古いまま保存されると届く (30 日で 4 件)
-    if (latestResult.rows.length > 0 && priorFormatted.trim() === text.trim()) {
-      const current = await pool.query(
-        'SELECT message_id, version, raw_text, formatted_text, status FROM voice_transcriptions WHERE message_id = $1 ORDER BY version DESC LIMIT 1',
-        [messageId]
-      );
-      return res.json({ transcription: current.rows[0] });
+    if (latestRow && priorFormatted.trim() === text.trim()) {
+      // ★ 返す列は前と同じ (message_id・version・raw_text・formatted_text・status)。同じ行をもう一度引いていたのをやめた
+      return res.json({ transcription: latestRow });
     }
 
     // 新しい版を積む (版の数え方は services/transcriptionVersions の 1 か所)
