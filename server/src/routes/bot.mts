@@ -1,5 +1,5 @@
 import { getIo } from '../io-registry.mts';
-import { announceMessageTags } from './tags.mts';
+import { announceMessageTags } from '../services/tagAnnounce.mts';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';

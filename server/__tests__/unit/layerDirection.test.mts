@@ -50,6 +50,17 @@ describe('本体の層の向き (docs/03 層の決まり)', () => {
     });
   }
 
+  it('★ routes の口どうしは仕事を貸し借りしない (共有するものは services へ。admin/index の router の束ねは別)', () => {
+    // 構造改善 6-6 (2026-12-03): bot.mts が tags.mts の「タグの変化を部屋に知らせる」を借りていた (配る仕事が routes に残る元)
+    const bad = filesUnder(path.join(SRC, 'routes'))
+      .filter((f) => !f.endsWith(path.join('admin', 'index.mts')))
+      .flatMap((f) => {
+        const text = fs.readFileSync(f, 'utf8');
+        return [...text.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].map((m) => `${path.relative(SRC, f)} → ${m[1]}`);
+      });
+    expect(bad).toEqual([]);
+  });
+
   it('見張りが効く: 逆向きの import を見つけられる (道具の自己点検)', () => {
     const probe = path.join(SRC, 'services', 'probe.mts');   // ★ ファイルは作らない (src を汚さない)
     const text = ["import { router } from '../routes/auth.mts';", "const m = await import('../routes/rooms.mts');"].join('\n');

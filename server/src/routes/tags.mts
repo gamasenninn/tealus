@@ -13,21 +13,9 @@ import { parseLimit } from '../utils/queryLimit.mts';
 import { escapeLike } from '../services/searchSnippet.mts';
 import { findOrCreateTag, attachTagToMessage, tagsOfMessage, LIVE_TAG_USES_JOIN } from '../services/tagRepo.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
+import { announceMessageTags } from '../services/tagAnnounce.mts';
 
-/**
- * ★ #496 投稿のタグの変化を部屋に知らせる (その投稿の今のタグ一覧を丸ごと)。
- *   それまでタグの口はどれも知らせを出さず、相手の画面は読み込み直すまで古いままだった。
- *   差分ではなく一覧を送るので、受け手は差し替えるだけでよい (順番が入れ替わっても壊れない)。
- *   ★ 知らせの失敗では変更を取り消さない (warn だけ)
- */
-export async function announceMessageTags(messageId: string, roomId: string | undefined): Promise<void> {
-  if (!roomId) return;
-  try {
-    getIo().to(roomId).emit('message:tags', { message_id: messageId, room_id: roomId, tags: await tagsOfMessage(messageId) });
-  } catch (err) {
-    logger.warn(`[tags] 知らせを出せませんでした (変更は済んでいます): message=${messageId} ${errorText(err)}`);
-  }
-}
+// ★ タグの変化を部屋に知らせる announceMessageTags は services/tagAnnounce.mts に移した (構造改善 6-6、2026-12-03)
 
 /** tags テーブル行 (SELECT * / RETURNING *。アクセスする列のみ型付け) */
 interface TagRow {
