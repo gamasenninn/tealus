@@ -14,6 +14,7 @@ import { announceRoomJoined, announceRoomUpdated, announceRoomLeft } from '../se
 import { isUuid, badIdMessage, rejectBadUuidParam } from '../utils/uuid.mts';
 import { REQUESTER_HEADER } from '../services/requesterScope.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
+import { announceMemberRemoved } from '../services/memberEvents.mts';
 
 /**
  * ★ 窓口の口座が、自分の作った部屋に社員を後から足す (2026-11-15 小野さん承認、EC の Q0(15) の 1、docs/02 is_external_contact)。
@@ -181,9 +182,7 @@ router.delete('/me', authenticate, requireMember, requireGroup, async (req: Requ
     // System message
     const io = getIo();
     await insertSystemMessage(roomId, `${req.user!.display_name}が退会しました`, io, req.user!.id);
-    io.to(roomId).emit('member:removed', { room_id: roomId, user_id: userId });
-    // ★ 接続中の端末もこの部屋の配信から抜く (DB から消すだけだと、つなぎ直すまで届き続ける)
-    io.in(`user:${userId}`).socketsLeave(roomId);
+    announceMemberRemoved(io, roomId, userId);   // ★ 知らせと、端末をこの部屋の配信から抜くのは対
     announceRoomLeft(roomId, userId);   // ★ #533 外れた本人の画面から部屋を消す
 
     // Webhook notification
@@ -274,9 +273,7 @@ router.delete('/:userId', authenticate, requireMemberOrSystemAdmin, async (req: 
     const targetName = target.rows[0].display_name;
     const io = getIo();
     await insertSystemMessage(roomId, `${req.user!.display_name}が${targetName}を退会させました`, io, req.user!.id);
-    io.to(roomId).emit('member:removed', { room_id: roomId, user_id: targetUserId });
-    // ★ 接続中の端末もこの部屋の配信から抜く (DB から消すだけだと、つなぎ直すまで届き続ける)
-    io.in(`user:${targetUserId}`).socketsLeave(roomId);
+    announceMemberRemoved(io, roomId, targetUserId);
     announceRoomLeft(roomId, targetUserId);   // ★ #533 外れた本人の画面から部屋を消す
 
     // Webhook notification

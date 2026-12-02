@@ -1,5 +1,6 @@
 import { pool } from '../db/pool.mts';
 import { isUuid } from '../utils/uuid.mts';
+import { getIo } from '../io-registry.mts';
 
 /**
  * 既読を付けた投稿の「既読 N」を数える (部屋に流す message:read の read_counts)。
@@ -80,16 +81,21 @@ export async function advanceReadCursorAndListChanged(
 
 export interface ReadCountsPayload { room_id: string; read_counts: Record<string, number> }
 
+/** 「既読 N」を部屋全員に配る (構造改善 6-6 の 2 歩目、2026-12-03。以前は routes の 3 か所が自分で配っていた) */
+export function emitReadCounts(payload: ReadCountsPayload): void {
+  getIo().to(payload.room_id).emit('message:read', payload);
+}
+
 /**
  * 既読の位置を進め、動いた範囲の「既読 N」を配る (人の既読 REST・socket・AI の口の 3 か所の共通部分)。
  * ★ リファクタリングループ 12 (11-30): 3 か所に写しがあり、改善ループ 142 で REST を直したあと AI の口を 143 で直し直した。
- *   配る先は呼ぶ側が決める (socket は自分を除く・REST と AI の口は部屋全員)。動かなければ配らない
+ *   配る先の既定は部屋全員 (REST と AI の口)。socket の口は自分を除くので emit を渡す。動かなければ配らない
  */
 export async function markReadAndBroadcast(
   roomId: string, userId: string, messageId: string, createdAt: string | Date,
-  opts: { publishedOnly?: boolean; emit: (payload: ReadCountsPayload) => void },
+  opts: { publishedOnly?: boolean; emit?: (payload: ReadCountsPayload) => void } = {},
 ): Promise<void> {
   const changed = await advanceReadCursorAndListChanged(roomId, userId, messageId, createdAt, opts.publishedOnly ?? false);
   if (changed.length === 0) return;
-  opts.emit({ room_id: roomId, read_counts: await countReads(roomId, changed) });
+  (opts.emit ?? emitReadCounts)({ room_id: roomId, read_counts: await countReads(roomId, changed) });
 }

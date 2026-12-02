@@ -9,7 +9,7 @@ import { isGuest } from '../utils/permissions.mts';
 import { badIdMessage } from '../utils/uuid.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { announceUnreadChanged } from '../services/unreadChanged.mts';
-import { countReads, advanceReadCursor, markReadAndBroadcast } from '../services/readCounts.mts';
+import { countReads, advanceReadCursor, markReadAndBroadcast, emitReadCounts } from '../services/readCounts.mts';
 import { getIo } from '../io-registry.mts';
 
 export const router = express.Router({ mergeParams: true });
@@ -70,7 +70,6 @@ router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Re
       //   動かなければ配らない。画面は一番新しい 1 件だけを送ってくる
       await markReadAndBroadcast(String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, {
         publishedOnly: Boolean(res.locals.publishedOnly),
-        emit: (p) => getIo().to(String(roomId)).emit('message:read', p),
       });
     }
 
@@ -140,7 +139,7 @@ router.post('/all', requireMember, async (req: Request, res: Response) => {
         [roomId, userId, since]
       );
       const counts = await countReads(String(roomId), readNow.rows.map((r) => r.id));
-      getIo().to(String(roomId)).emit('message:read', { room_id: String(roomId), read_counts: counts });
+      emitReadCounts({ room_id: String(roomId), read_counts: counts });
     }
     logger.info(`Mark all read: ${userId} in room ${roomId} (${count} messages)`);
     announceUnreadChanged(userId, String(roomId));   // ★ #532
