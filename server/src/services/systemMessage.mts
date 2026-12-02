@@ -1,4 +1,5 @@
 import type { Server } from 'socket.io';
+import { runAsSystem } from '../db/userContext.mts';
 import { pool } from '../db/pool.mts';
 import { announcePost, SYSTEM_MESSAGE_EFFECTS } from './postEffects.mts';
 
@@ -16,7 +17,7 @@ import { announcePost, SYSTEM_MESSAGE_EFFECTS } from './postEffects.mts';
  *   配信の名前は経路ごとに違うまま残す (__tests__/socket/systemMessagePayload の決め: 入退室は「システム」・スタンプは作った人・通話は名前なし)。
  *   opts.displayName で渡す。null は名前を付けない
  */
-export async function insertSystemMessage(
+async function insertSystemMessage__inner(
   roomId: string,
   content: string,
   io: Server | undefined,
@@ -43,3 +44,6 @@ export async function insertSystemMessage(
     });
   }
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+export function insertSystemMessage(...args: Parameters<typeof insertSystemMessage__inner>): ReturnType<typeof insertSystemMessage__inner> { return runAsSystem(() => insertSystemMessage__inner(...args)); }

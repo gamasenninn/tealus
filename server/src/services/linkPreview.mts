@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.mts';
+import { runAsSystem } from '../db/userContext.mts';
 import { pool } from '../db/pool.mts';
 import * as cheerio from 'cheerio';
 import dns from 'node:dns';
@@ -232,7 +233,7 @@ function parseOgp(html: string, pageUrl: URL): OgpData | null {
 /**
  * Process link previews for a message (async, non-blocking)
  */
-export async function processLinkPreviews(messageId: string, text: string | null | undefined, io: Server | null | undefined, roomId: string): Promise<void> {
+async function processLinkPreviews__inner(messageId: string, text: string | null | undefined, io: Server | null | undefined, roomId: string): Promise<void> {
   const urls = extractUrls(text);
   if (urls.length === 0) return;
 
@@ -260,3 +261,6 @@ export async function processLinkPreviews(messageId: string, text: string | null
     logger.error('Link preview error:', err);
   }
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+export function processLinkPreviews(...args: Parameters<typeof processLinkPreviews__inner>): ReturnType<typeof processLinkPreviews__inner> { return runAsSystem(() => processLinkPreviews__inner(...args)); }

@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.mts';
+import { runAsSystem } from '../db/userContext.mts';
 import webpush from 'web-push';
 import { pool } from '../db/pool.mts';
 import { viewingUserIds } from '../socket/viewingRooms.mts';
@@ -90,7 +91,7 @@ export function describePushFailure(err: unknown, sub: Pick<PushSubscriptionRow,
  * @param userId - Target user ID
  * @param payload - Notification payload { title, body, data }
  */
-export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
+async function sendPushToUser__inner(userId: string, payload: PushPayload): Promise<void> {
   try {
     const result = await pool.query<PushSubscriptionRow>(
       // ★ #529 利用停止にした人には送らない (停止は接続を切るが、プッシュは届き続けていた。端末側からは外せない)
@@ -158,7 +159,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
  * @param payload - Notification payload
  * @param viewing - その部屋をいま見ている利用者 (テスト以外では渡さない)
  */
-export async function sendPushToRoomMembers(
+async function sendPushToRoomMembers__inner(
   roomId: string, senderId: string, payload: PushPayload,
   viewing: Set<string> = new Set(viewingUserIds(roomId)),
 ): Promise<void> {
@@ -250,3 +251,7 @@ export function startPushStaleSweep(): void {
   staleSweepTimer = setInterval(run, 24 * 3_600_000);
   staleSweepTimer.unref();  // ★ 停止を妨げない (#368)
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+export function sendPushToUser(...args: Parameters<typeof sendPushToUser__inner>): ReturnType<typeof sendPushToUser__inner> { return runAsSystem(() => sendPushToUser__inner(...args)); }
+export function sendPushToRoomMembers(...args: Parameters<typeof sendPushToRoomMembers__inner>): ReturnType<typeof sendPushToRoomMembers__inner> { return runAsSystem(() => sendPushToRoomMembers__inner(...args)); }

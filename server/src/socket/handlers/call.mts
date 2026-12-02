@@ -1,4 +1,5 @@
 import type { Socket, Server } from 'socket.io';
+import { runAsSystem } from '../../db/userContext.mts';
 import { logger } from '../../utils/logger.mts';
 import { pool } from '../../db/pool.mts';
 import { sendPushToUser } from '../../services/push.mts';
@@ -29,7 +30,7 @@ interface ActiveCall {
 // 通話中ルームの管理: roomId -> { participants: Set<userId>, startedBy }
 export const activeCalls = new Map<string, ActiveCall>();
 
-async function insertCallMessage(roomId: string, senderId: string, content: string): Promise<void> {
+async function insertCallMessage__inner(roomId: string, senderId: string, content: string): Promise<void> {
   try {
     // ★ 付随処理は announcePost から (docs/07 §5.1、#2)。名前は付けない (移す前と同じ)。INSERT は services/systemMessage に寄せた (リファクタリングループ 20)
     await insertSystemMessage(roomId, content, getIo(), senderId, { displayName: null });
@@ -219,3 +220,6 @@ export function registerCallHandler(socket: Socket, io: Server): void {
     });
   });
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+function insertCallMessage(...args: Parameters<typeof insertCallMessage__inner>): ReturnType<typeof insertCallMessage__inner> { return runAsSystem(() => insertCallMessage__inner(...args)); }

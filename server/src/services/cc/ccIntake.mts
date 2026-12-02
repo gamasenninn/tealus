@@ -8,6 +8,7 @@
  * ★ 判定の順と理由は agent-server の webhook/handler.mts (routeCcEvent・handleMessageCreated・handleMessageUpdated) から写した
  */
 import fs from 'node:fs';
+import { runAsSystem } from '../../db/userContext.mts';
 import os from 'node:os';
 import { pool } from '../../db/pool.mts';
 import { directRoomLabel } from '../directRoomLabel.mts';
@@ -151,7 +152,7 @@ const UNROUTED_REMEDY: Record<Exclude<UnroutedAddressHint, null>, string> = {
 /**
  * 新しい投稿 (announcePost の ③ が on のとき)。★ 待たずに投げてよい (失敗は中で記録する)
  */
-export async function ccIntakeCreated(roomId: string, message: CcSourceMessage): Promise<string[]> {
+async function ccIntakeCreated__inner(roomId: string, message: CcSourceMessage): Promise<string[]> {
   if (!ccIntakeEnabled()) return [];
   try {
     const projects = extractCcProjects(message.content);
@@ -186,7 +187,7 @@ export async function ccIntakeCreated(roomId: string, message: CcSourceMessage):
 /**
  * 編集 (#338 の救済)。編集者 = 投稿者で、宛先が**新しく増えた**班だけに積む (既に届いた班を 2 回起こさない)
  */
-export async function ccIntakeUpdated(a: { roomId: string; messageId: string; content: string; previousContent: string | null; senderId: string; editorId: string }): Promise<string[]> {
+async function ccIntakeUpdated__inner(a: { roomId: string; messageId: string; content: string; previousContent: string | null; senderId: string; editorId: string }): Promise<string[]> {
   if (!ccIntakeEnabled()) return [];
   try {
     if (a.senderId !== a.editorId) return [];
@@ -248,3 +249,7 @@ export function describeCcIntake(): string {
     ? `[cc-queue] CC ブリッジの受け付けは本体 (CC_INTAKE=server)。受け箱 ${getCcQueueDir()} host=${os.hostname()}`
     : '[cc-queue] CC ブリッジの受け付けは agent-server (CC_INTAKE 未設定)';
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+export function ccIntakeCreated(...args: Parameters<typeof ccIntakeCreated__inner>): ReturnType<typeof ccIntakeCreated__inner> { return runAsSystem(() => ccIntakeCreated__inner(...args)); }
+export function ccIntakeUpdated(...args: Parameters<typeof ccIntakeUpdated__inner>): ReturnType<typeof ccIntakeUpdated__inner> { return runAsSystem(() => ccIntakeUpdated__inner(...args)); }

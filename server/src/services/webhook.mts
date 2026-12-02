@@ -3,6 +3,7 @@
  * イベント発生時に登録済みWebhookへHTTP POSTで通知する
  */
 import crypto from 'node:crypto';
+import { runAsSystem } from '../db/userContext.mts';
 import { pool } from '../db/pool.mts';
 import { directRoomLabel } from './directRoomLabel.mts';
 import { logger } from '../utils/logger.mts';
@@ -155,7 +156,7 @@ type WebhookFailureHandler = (eventType: string, roomId: string | null, payload:
 let onUndelivered: WebhookFailureHandler | null = null;
 export function setWebhookUndeliveredHandler(fn: WebhookFailureHandler | null): void { onUndelivered = fn; }
 
-export async function fireWebhooks(eventType: string, roomId: string | null, payload: WebhookPayload): Promise<void> {
+async function fireWebhooks__inner(eventType: string, roomId: string | null, payload: WebhookPayload): Promise<void> {
   try {
     const result = await pool.query<WebhookRow>(
       `SELECT * FROM webhooks
@@ -219,3 +220,6 @@ export async function fireWebhooks(eventType: string, roomId: string | null, pay
     logger.error('fireWebhooks error:', err);
   }
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+export function fireWebhooks(...args: Parameters<typeof fireWebhooks__inner>): ReturnType<typeof fireWebhooks__inner> { return runAsSystem(() => fireWebhooks__inner(...args)); }

@@ -9,6 +9,7 @@
  * 設計: docs/03「AI が読める部屋は『頼んだ人が入っている部屋』だけ」
  */
 import type { Request, Response, NextFunction } from 'express';
+import { runAsSystem } from '../db/userContext.mts';
 import { pool } from '../db/pool.mts';
 import { isUuid } from '../utils/uuid.mts';
 
@@ -28,7 +29,7 @@ export function requesterOf(res: Response): string | null {
   return typeof res.locals.requesterId === 'string' ? res.locals.requesterId : null;
 }
 
-async function requesterIn(roomId: string, requesterId: string): Promise<boolean> {
+async function requesterIn__inner(roomId: string, requesterId: string): Promise<boolean> {
   const { rows } = await pool.query('SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2', [roomId, requesterId]);
   return rows.length > 0;
 }
@@ -86,3 +87,6 @@ export function requesterAllowlist(req: Request, res: Response, next: NextFuncti
   if (REQUESTER_ALLOWED.some((r) => (!r.method || r.method === req.method) && r.re.test(p))) return next();
   return res.status(403).json({ error: 'AI の道具からはこの口を使えません' });
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+function requesterIn(...args: Parameters<typeof requesterIn__inner>): ReturnType<typeof requesterIn__inner> { return runAsSystem(() => requesterIn__inner(...args)); }

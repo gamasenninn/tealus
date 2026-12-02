@@ -4,6 +4,7 @@ import * as E from '../constants/errors.mts';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { pool } from '../db/pool.mts';
+import { runAsSystem } from '../db/userContext.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { requireMember, isRoomAdmin } from '../middleware/roomAccess.mts';
 import { MESSAGES_DEFAULT_LIMIT } from '../constants/config.mts';
@@ -455,7 +456,8 @@ router.delete('/:msgId', async (req: Request, res: Response) => {
     //   ★ 1 つの文で行う (退避だけ残って消えない・消えて退避が無い、を作らない)
     // ★ ループ 37 まだ消えていないときだけ消す。もう消えていれば 200 だけ返し、知らせ直さない
     //   (以前は 2 回目の DELETE でも更新時刻を進め、message:deleted と webhook を送り直していた)
-    const updated = await pool.query(
+    // #673 RLS (docs/17 §3.4 決めごと 5): 控え + 消すの 1 文を人のいない仕事の口座で。確かめ (送り主・部屋) は上で済んでいる
+    const updated = await runAsSystem(() => pool.query(
       `WITH saved AS (
          INSERT INTO deleted_message_contents (message_id, content, deleted_by)
          SELECT id, content, $2 FROM messages WHERE id = $1 AND is_deleted = false
@@ -463,7 +465,7 @@ router.delete('/:msgId', async (req: Request, res: Response) => {
        )
        UPDATE messages SET is_deleted = true, content = null, updated_at = now() WHERE id = $1 AND is_deleted = false`,
       [msgId, userId]
-    );
+    ));
     if ((updated.rowCount ?? 0) === 0) return res.json({ message: '削除しました' });
 
     const io = getIo();

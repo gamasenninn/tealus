@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.mts';
+import { runAsSystem } from '../db/userContext.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -78,7 +79,7 @@ export interface TranscribeMessageOptions {
  * @param filePath - MEDIA_ROOT 相対 path
  * @param options
  */
-export async function transcribeMessage(
+async function transcribeMessage__inner(
   messageId: string,
   filePath: string,
   options: TranscribeMessageOptions = {},
@@ -274,7 +275,7 @@ export async function transcribeMessage(
  * Legacy alias for transcribeMessage (voice 専用 signature 互換、既存 call site 用)
  * 新規 caller は transcribeMessage を直接使うこと。
  */
-export async function transcribeVoiceMessage(
+async function transcribeVoiceMessage__inner(
   messageId: string,
   filePath: string,
   io: Server | null | undefined,
@@ -283,3 +284,7 @@ export async function transcribeVoiceMessage(
 ): Promise<string | null> {
   return transcribeMessage(messageId, filePath, { io, roomId, version, isVideo: false, messageType: 'voice' });
 }
+
+// ─── #673 RLS (docs/17 §3.4): 他人の行を読む・書く知らせは、人のいない仕事の口座で流す ───
+export function transcribeMessage(...args: Parameters<typeof transcribeMessage__inner>): ReturnType<typeof transcribeMessage__inner> { return runAsSystem(() => transcribeMessage__inner(...args)); }
+export function transcribeVoiceMessage(...args: Parameters<typeof transcribeVoiceMessage__inner>): ReturnType<typeof transcribeVoiceMessage__inner> { return runAsSystem(() => transcribeVoiceMessage__inner(...args)); }
