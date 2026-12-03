@@ -39,4 +39,14 @@ describe('写しの突き合わせ', () => {
     const all = ['server/src/routes/ccQueue.mts', 'courier/src/cursor.mts'].map(pick);
     expect(new Set(all).size).toBe(1);
   });
+
+  it('★ 「since の後ろ」は同じ id の最初の一致から数える: 本体 (backlogSince) と配達役 (newSince) で同じ (構造レビュー 1 回目の 4)', () => {
+    // 最後の一致で探すと、編集で 2 回載った便の「間の便」を黙って飛ばす。片方だけ戻すとここで落ちる
+    const server = code(read('server/src/routes/ccQueue.mts'));
+    const courier = code(read('courier/src/queue.mts'));
+    expect(server).toContain('events.findIndex((e) => e.id === since)');
+    expect(courier).toContain('ids.indexOf(cursor)');
+    expect(server).not.toContain('findLastIndex');
+    expect(courier).not.toContain('lastIndexOf(cursor)');
+  });
 });

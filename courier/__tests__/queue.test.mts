@@ -64,8 +64,10 @@ describe('newSince', () => {
     expect(newSince([id(1), id(2), id(3)], id(1))).toEqual({ ids: [id(2), id(3)], last: id(3), lost: false });
   });
 
-  it('★ 同じ id が 2 回入っていたら、最後に出てきた位置で探す (編集で宛名を付け直した便)', () => {
-    expect(newSince([id(1), id(2), id(1), id(3)], id(1))).toEqual({ ids: [id(3)], last: id(3), lost: false });
+  it('★ 同じ id が 2 回入っていたら、最初に出てきた位置から数える (本体の backlogSince と同じ。構造レビュー 1 回目の 4)', () => {
+    // 編集で宛名を付け直した便は受け箱に 2 回載る。カーソルが 1 回目の id のとき、最後の一致で探すと間の便 (id(2)) を起こさずに飛ばす。
+    // 最初の一致なら、2 回目まで受け取っていた場合に間の便と 2 回目を起こし直すだけ (取りこぼすより多く起こす方へ倒す)
+    expect(newSince([id(1), id(2), id(1), id(3)], id(1))).toEqual({ ids: [id(2), id(1), id(3)], last: id(3), lost: false });
   });
 
   it('★ カーソルが消えていたら (切り詰め)、残りを全部新着にし、消えたことを返す', () => {

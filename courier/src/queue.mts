@@ -39,7 +39,9 @@ export function readQueue(filePath: string): QueueRead {
 /**
  * カーソルの後ろの新着。
  * - カーソルが無い (初回) は末尾から始める (過去分は流さない。listen-tealus の tail -n 0 と同じ)
- * - 同じ id が 2 回入っていたら、最後に出てきた位置で探す (編集で宛名を付け直した便)
+ * - 同じ id が 2 回入っていたら、最初に出てきた位置から数える (編集で宛名を付け直した便。本体の backlogSince と同じ決まり、
+ *   構造レビュー 1 回目の 4)。最後の一致にすると、1 回目まで起こした受け手の「間の便」を起こさずに飛ばす。
+ *   最初の一致なら、2 回目まで起こしていた受け手を間の便と 2 回目でもう一度起こすだけ (取りこぼすより多く起こす方へ倒す)
  * - カーソルが消えていたら (切り詰め)、残りを全部新着にして lost を立てる (呼び手は件数を数えず「新着あり」にする)
  * - カーソルが QUEUE_BEGIN (queue のファイルがまだ無いうちに置く印) なら、全部が新着 (lost ではない)
  */
@@ -49,7 +51,7 @@ export function newSince(ids: string[], cursor: string | null): { ids: string[];
   const last = ids.length ? ids[ids.length - 1] : cursor;
   if (cursor === null) return { ids: [], last, lost: false };
   if (cursor === QUEUE_BEGIN) return { ids: [...ids], last, lost: false };
-  const at = ids.lastIndexOf(cursor);
+  const at = ids.indexOf(cursor);
   if (at >= 0) return { ids: ids.slice(at + 1), last, lost: false };
   return { ids: [...ids], last, lost: true };
 }
