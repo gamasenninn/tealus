@@ -34,6 +34,10 @@ export const RLS_TABLES: ReadonlySet<string> = new Set([
   'room_members', 'room_read_cursors', 'rooms', 'tags', 'tasks', 'user_stamp_usage', 'voice_transcriptions', 'webhooks',
 ]);
 
+export type RoleFlags = { rolsuper: boolean; rolbypassrls: boolean } | null;
+/** 本体用と人のいない仕事用の口座の権限を読む (RLS_CONTEXT=1 のときだけ。それ以外は null)。★ 12-03 見直し A-2、services/dbRoleCheck.mts が使う */
+export let readDbRoles: (() => Promise<{ app: RoleFlags; system: RoleFlags }>) | null = null;
+
 if (process.env.RLS_CONTEXT === '1') {
   // ★ 人のいない仕事の口座が無いと、トリガーや文字起こしが黙って 0 行になる。起動で止める
   if (!process.env.DB_SYSTEM_USER) throw new Error('RLS_CONTEXT=1 には DB_SYSTEM_USER (人のいない仕事用の口座) が要ります (docs/17 §3.1)');
@@ -133,6 +137,15 @@ if (process.env.RLS_CONTEXT === '1') {
       }
     })();
   };
+
+  const ROLE_SQL = 'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user';
+  const flags = async (q: (sql: string) => Promise<{ rows: Array<{ rolsuper: boolean; rolbypassrls: boolean }> }>): Promise<RoleFlags> => {
+    try { return (await q(ROLE_SQL)).rows[0] ?? null; } catch { return null; }
+  };
+  readDbRoles = async () => ({
+    app: await flags((sql) => rawQuery(sql)),
+    system: systemPool ? await flags((sql) => systemPool.query(sql)) : null,
+  });
 
   p.end = async () => {
     await Promise.all([rawEnd(), systemPool?.end()]);

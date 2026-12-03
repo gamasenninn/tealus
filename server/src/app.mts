@@ -386,6 +386,8 @@ if (import.meta.main) {
       listFiles: () => fs.readdirSync(path.join(import.meta.dirname, 'db/migrations')).filter((f) => f.endsWith('.sql')).sort(),
     })
       .catch((err) => logger.warn(`[migration-check] 確認をスキップ: ${errorText(err)}`));
+    // ★ 12-03 見直し A-2: RLS の口座の取り違え (本体用が素通り・人のいない仕事用が素通りできない) を起動の記録に error で出す
+    import('./services/dbRoleCheck.mts').then((m) => m.checkDbRoles());
     // rtc-server reachability の動的検出を開始
     import('./services/capabilityWatcher.mts').then(cw => { capabilityWatcher = cw; cw.start(io); });
     // #327: dictionary テーブルの vocab を in-memory オーバーレイに読み込む (空/不達なら file フォールバック)
