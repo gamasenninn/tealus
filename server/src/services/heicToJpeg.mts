@@ -6,6 +6,8 @@
  *   iPhone から直接送るとブラウザが JPEG に変えるが、iCloud 経由で Mac から選ぶと HEIC のまま来る (採用者#2、12-03)
  * ★ 読むのは heic-decode (中身は libheif-js、LGPL-3.0。WebAssembly で動き、ネイティブの部品は要らない)。書くのは sharp。
  * ★ 重さ: 1 枚ずつ順に変える (重ねない)。元の .heic は残さず、JPEG だけを残す。
+ *   iPhone の 1 枚 (3024×4032) で 約 0.8 秒・一時的に 約 280MB (12-03 実測)。
+ *   JPEG は画素から書き直すので、写真の付帯情報 (位置情報など) は付かない
  * ★ 変えられなければ HeicConvertError。元のファイルも消し、呼ぶ側が「JPEG・PNG で送ってください」と断る (壊れた「?」の投稿を作らない)
  */
 import fs from 'node:fs/promises';
@@ -56,7 +58,7 @@ async function convertOne<T extends UploadedFileLike>(file: T, outDir: string): 
   try {
     const { width, height, data } = await decode({ buffer: await fs.readFile(file.path) });
     await sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { raw: { width, height, channels: 4 } })
-      .jpeg({ quality: 90, mozjpeg: true })
+      .jpeg({ quality: 90 })   // ★ 小さく圧縮する方式 (mozjpeg) は 1 枚 1.5 秒・得は 1MB ほどなので使わない (12-03 実測、heicToJpegReal.test)
       .toFile(outPath);
     const { size } = await fs.stat(outPath);
     await fs.rm(file.path, { force: true });
