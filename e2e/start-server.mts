@@ -27,6 +27,7 @@ const env: NodeJS.ProcessEnv = {
   PORT: process.env.E2E_PORT ?? '3398',
   JWT_SECRET: randomBytes(32).toString('hex'),
   MEDIA_ROOT: path.join(home, 'media'),
+  TEALUS_LOG_DIR: path.join(home, 'logs'),   // ★ 本番の server/logs に書かない (12-03 に手元で流したとき 237 行混ざった)
   HOME: home,
   USERPROFILE: home,
 };

@@ -26,7 +26,8 @@ export const logger = createLogger({
       ),
     }),
     new transports.DailyRotateFile({
-      dirname: path.join(import.meta.dirname, '../../logs'),
+      // ★ 12-03: 別プロセスで起こす使い捨ての本体 (e2e など) が本番の記録に混ざらないよう、置き場を変えられる。既定は今までどおり server/logs
+      dirname: process.env.TEALUS_LOG_DIR || path.join(import.meta.dirname, '../../logs'),
       filename: 'tealus-server-%DATE%.log',
       datePattern: 'YYYY-MM-DD',
       maxFiles: '14d',
