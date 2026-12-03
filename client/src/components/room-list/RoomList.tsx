@@ -3,18 +3,16 @@ import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useMultiTalkStore, roomClickAction } from '../../stores/multiTalkStore';
 import { useAuthStore } from '../../stores/authStore';
-import { useRoomStore, isRoomsFetchInflight, bindRoomsChannel, fetchRoomsFromEvent } from '../../stores/roomStore';
+import { useRoomStore, bindRoomsChannel } from '../../stores/roomStore';
 import { useConfirm, notifyFailure } from '../../stores/confirmStore';
-import { getSocket, joinRoom, leaveRoom } from '../../services/socket';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 import CreateRoom from './CreateRoom';
 import { LONG_PRESS_TIMEOUT } from '../../constants/ui';
 import { canCreateRoom, isGuest } from '../../utils/permissions';
 import { Search, Plus, Columns, ListChecks } from 'lucide-react';
 import BottomNav from '../common/BottomNav';
 import type { Room } from '../../types';
-import { shouldPlayMessageSound, soundPrefsFor } from '../../utils/messageSound';
-import { shouldRefreshOnNewMessage } from '../../utils/roomListRefresh';
 import { useEscapeToClose } from '../../hooks/useEscapeToClose';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import './RoomList.css';
@@ -103,57 +101,7 @@ function RoomList() {
     fetchRooms();
   }, [fetchRooms]);
 
-  // Join all rooms for real-time updates on room list
-  useEffect(() => {
-    const socket = getSocket();
-    if (!socket || rooms.length === 0) return;
-
-    // Join all rooms so we receive message:new events
-    // ★ #505 出入りは窓口 (joinRoom / leaveRoom) で数える。部屋の画面も同じ部屋に入るので、
-    //   片方が抜けてももう片方が入っていれば抜けない
-    rooms.forEach((room) => joinRoom(room.id));
-
-    // Re-join on reconnect (after background recovery)。★ つなぎ直しは数えずに直接入る
-    const joinAllRooms = () => {
-      rooms.forEach((room) => {
-        socket.emit('room:join', room.id);
-      });
-      fetchRooms();   // ★ #538 切れていた間の新着・未読に追いつく (以前は入り直すだけだった)
-    };
-    socket.on('connect', joinAllRooms);
-
-    const handleNewMessage = (msg: { sender_id?: string; type?: string; room_id?: string; push_kind?: 'human' | 'machine' | 'off' }) => {
-      // ★ この effect は部屋の数が変わったときしか張り直さないので、一覧と設定は届いた時点のものを読む
-      const { rooms: current, error } = useRoomStore.getState();
-      if (shouldRefreshOnNewMessage(msg.room_id, current, { inflight: isRoomsFetchInflight(), failed: !!error })) void fetchRoomsFromEvent();   // ★ 一覧に無い部屋 (管理者の見守り) では取り直さない (改善ループ 31)
-      // ★ 自分・system メッセージ・通知音オフ・「このルームの通知」オフは鳴らさない (utils/messageSound)
-      const room = current.find(r => r.id === msg.room_id);
-      const prefs = soundPrefsFor(room, useAuthStore.getState().user);   // ★ 1 対 1 は機械の投稿でも鳴らす (utils/messageSound)
-      if (shouldPlayMessageSound(msg, user!.id, prefs)) {
-        new Audio('/notification.wav').play().catch(() => {});
-      }
-    };
-
-    socket.on('message:new', handleNewMessage);
-
-    // ★ #532 一覧を取り直す (鳴らさない)。以前は新着と部屋の追加・変更だけで取り直していたので、
-    //   最後の投稿を編集・削除してもプレビューが古いまま、別の端末で読んでも未読数とバッジが残った
-    // ★ 同じ知らせは同じ人の全タブに届くので、タブどうしで分け合う (roomStore の fetchRoomsFromEvent、2026-11-01)
-    const refresh = () => { void fetchRoomsFromEvent(); };
-    socket.on('unread:changed', refresh);
-    socket.on('message:updated', refresh);
-    socket.on('message:deleted', refresh);
-
-    return () => {
-      socket.off('unread:changed', refresh);
-      socket.off('message:updated', refresh);
-      socket.off('message:deleted', refresh);
-      socket.off('message:new', handleNewMessage);
-      socket.off('connect', joinAllRooms);
-      // Leave all rooms when leaving room list (★ #505 窓口を通す。開いている部屋の画面がいれば抜けない)
-      rooms.forEach((room) => leaveRoom(room.id));
-    };
-  }, [rooms.length, fetchRooms]);
+  // ★ 部屋の一覧の同期と新着の音は hooks/useRoomListLiveSync に移し、外枠 (DesktopShell) が 1 回だけ呼ぶ (構造改善 6-3、2026-12-03)
 
   const formatTime = (dateStr: string | null | undefined) => {
     if (!dateStr) return '';
