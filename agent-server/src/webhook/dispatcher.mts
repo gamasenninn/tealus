@@ -158,7 +158,7 @@ export { isMentioned };
  *   embed して agent に get_messages で look up させる。chat history overwhelming
  *   なら通り抜ける弱い form だが、最低限の signal は提供。
  *
- * light/light2/deep 全 path に適用。
+ * light/deep 全 path に適用。
  */
 function buildReplyToHint(message: WebhookMessage): string {
   if (!message?.reply_to) return '';
@@ -536,25 +536,6 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           workspacePath: context.workspace_path,
           agentId,
           mcpServers,
-        });
-      } finally {
-        await updateStatus(agentId, roomId, 'idle');
-      }
-      break;
-    }
-
-    case 'light2': {
-      // #258 Light v2 Agent (codex-sdk backed、並列追加)
-      // MCP は lightV2.mts 内で直接構築する (Light v1 の MCPServerStdio instances は不要)
-      await updateStatus(agentId, roomId, 'processing');
-      try {
-        const userPrompt = result.prompt || prompt;
-        const lightPrompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message));
-
-        await processLightV2({
-          roomId,
-          prompt: lightPrompt,
-          workspacePath: context.workspace_path,
         });
       } finally {
         await updateStatus(agentId, roomId, 'idle');

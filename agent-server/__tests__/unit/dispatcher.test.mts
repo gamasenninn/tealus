@@ -413,29 +413,6 @@ describe('Dispatcher', () => {
       expect(prompt).toContain('room1');
     });
 
-    test('B3: reply_to ありで light2 path に dispatch される時、light2 prompt にも hint embed', async () => {
-      route.mockResolvedValueOnce({ tier: 'light2', prompt: 'この議事録の TODO' });
-      const { processLightV2 } = require('../../src/agents/lightV2');
-      processLightV2.mockResolvedValueOnce();
-
-      await dispatch({
-        message: {
-          id: 'msg3',
-          content: '/light2 この議事録の TODO',
-          reply_to: 'msg-target-456',
-          sender: { id: 'user1' },
-        },
-        room: { id: 'room1', name: null, member_count: 2 },
-        agentId: 'agent1',
-        agentName: 'アシスタント',
-      });
-
-      expect(processLightV2).toHaveBeenCalledTimes(1);
-      const prompt = processLightV2.mock.calls[0][0].prompt;
-      expect(prompt).toMatch(/message id="msg-target-456"/);
-      expect(prompt).toMatch(/最優先/);
-    });
-
     test('B4: reply_to ありで deep path に dispatch される時、deep prompt にも hint embed', async () => {
       route.mockResolvedValueOnce({ tier: 'deep', prompt: 'この議事録の TODO' });
       const { processDeep } = require('../../src/agents/deep');
@@ -861,24 +838,6 @@ describe('Dispatcher', () => {
 
       expect(v2ProcessLight).toHaveBeenCalled();
       expect(processLight).not.toHaveBeenCalled();
-    });
-
-    test('/light2 prefix は config と独立、常に V2 (= 既存挙動 retain、deprecation 段階)', async () => {
-      const { processLightV2 } = require('../../src/agents/lightV2');
-      const { loadLightBackend } = require('../../src/agents/lightBackendLoader');
-
-      route.mockResolvedValueOnce({ tier: 'light2', prompt: 'テスト' });
-
-      await dispatch({
-        message: { id: 'msg1', content: 'テスト', sender: { id: 'user1' } },
-        room: { id: 'room1', member_count: 2 },
-        agentId: 'agent1',
-        agentName: 'アシスタント',
-      });
-
-      expect(processLightV2).toHaveBeenCalled();
-      // /light2 path は loader 経由しない (= config と独立、router 直接 dispatch)
-      expect(loadLightBackend).not.toHaveBeenCalled();
     });
   });
 });

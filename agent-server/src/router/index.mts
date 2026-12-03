@@ -78,11 +78,10 @@ function classifyByRules(content: string): RouteResult | null {
     return { tier: 'light', prompt: trimmed.slice(7).trim() };
   }
 
-  // #258 /light2 コマンド (codex-sdk backed)
-  // TODO(#292): config 化 (AGENT_LIGHT_BACKEND=v2) で V2 動作可能になったため、staging 期間後 deprecation 候補。
-  // 現状はベータ user の習慣互換のため維持 (= /light2 は config と独立で常に V2 path に流れる)
+  // /light2 は /light の別名 (2026-12-04 見直し B-8)。以前は設定によらず v2 に流す別の道だったが、既定が v2 になって同じ動きだった。
+  // 打つ習慣の人のため名前だけ残す (どの Light を使うかは AGENT_LIGHT_BACKEND で決まる)
   if (trimmed.startsWith('/light2 ')) {
-    return { tier: 'light2', prompt: trimmed.slice(8).trim() };
+    return { tier: 'light', prompt: trimmed.slice(8).trim() };
   }
 
   // 挨拶パターン

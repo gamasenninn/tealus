@@ -2,7 +2,7 @@
  * Light v2 Agent — codex-sdk backed (#258)
  *
  * 現 Light v1 (`@openai/agents` SDK in-process) の並列 alternative。
- * `/light2` prefix で起動、`@openai/codex-sdk` 経由で codex CLI を spawn (SDK が hide)、
+ * Light の v2 (AGENT_LIGHT_BACKEND の既定。`/light2` は 2026-12-04 から `/light` の別名)、`@openai/codex-sdk` 経由で codex CLI を spawn (SDK が hide)、
  * MCP ecosystem (tealus / filesystem / tavily 等) を共有して agent 動作。
  *
  * 設計判断:

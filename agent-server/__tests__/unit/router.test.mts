@@ -227,7 +227,7 @@ describe('Router', () => {
     const COMMANDS = [
       { name: '/deep', tier: 'deep', samplePrompt: 'コードをレビュー' },
       { name: '/light', tier: 'light', samplePrompt: '在庫を確認' },
-      { name: '/light2', tier: 'light2', samplePrompt: 'PDFを要約' },
+      { name: '/light2', tier: 'light', samplePrompt: 'PDFを要約' },   // ★ 12-04 見直し B-8: /light2 は /light の別名 (打つ習慣の人のため名前だけ残す)
     ];
 
     for (const { name, tier, samplePrompt } of COMMANDS) {
@@ -275,9 +275,9 @@ describe('Router', () => {
       expect(stripLeadingMentions('text with @mention inside')).toBe('text with @mention inside');
     });
 
-    test('mention 付き /light2 を v2 に振り分け', () => {
+    test('mention 付き /light2 は /light と同じ (12-04 から別名)', () => {
       const result = classifyByRules('@アシスタント /light2 PDFを要約')!;
-      expect(result.tier).toBe('light2');
+      expect(result.tier).toBe('light');
       expect(result.prompt).toBe('PDFを要約');
     });
 
@@ -295,7 +295,7 @@ describe('Router', () => {
 
     test('複数 mention でも prefix 検出', () => {
       const result = classifyByRules('@user1 @bot /light2 hello')!;
-      expect(result.tier).toBe('light2');
+      expect(result.tier).toBe('light');
       expect(result.prompt).toBe('hello');
     });
 
