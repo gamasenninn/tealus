@@ -96,8 +96,9 @@ RLS は**書き忘れたときの最後の柵**で、口の確かめを置き換
 
 ### 3.2 「今の利用者」を DB に伝える
 
-- 要求の間だけ「今の利用者」を持ち回る (Node の AsyncLocalStorage、`db/userContext.mts`)。載せるのは 2 か所だけ:
-  REST の認証 (`middleware/auth.mts`) の後ろと、socket のイベント (`socket/index.mts` の `socket.use`)
+- 要求の間だけ「今の利用者」を持ち回る (Node の AsyncLocalStorage、`db/userContext.mts`)。載せるのは 3 か所だけ:
+  REST の認証 (`middleware/auth.mts`) の後ろと、socket のイベント (`socket/index.mts` の `socket.use`)、
+  LINE の webhook の署名を確かめた後ろ (`routes/line.mts` の `dispatchEvent`、LINE Bridge の口座として。12-03 に足した §3.3)
 - 接続を借りるたびに `set_config('app.current_user_id', <id>, false)` を載せ、返すときに空に戻す (`db/pool.mts`)
 - 決まりの中では `app_current_user()` で読む (空なら NULL = 誰でもない = 何も見えない)
 - ★ 口のコードは `pool.query` を今までどおり呼ぶだけ。口のファイルを 1 つずつ直す必要はない
@@ -116,6 +117,11 @@ RLS は**書き忘れたときの最後の柵**で、口の確かめを置き換
 - **要求の中なのに利用者が無いときは、本体用の口座で「誰でもない」として流す** = 鍵のある表は何も見えない (閉じる側に倒す)。どの口座で流れたかは記録できる (`RLS_USAGE_LOG`)
 - 素通りの口座へ行ってよいのは、`runAsSystem` の中と、要求の外 (起動時・タイマー) だけ
 - ★ 12-02 の試し (§11) で、要求の中・利用者なしになるのは**認証の前の口だけ**だった: 認証で利用者を引く・ログイン・最初の設定・利用者を作る (どれも鍵の無い users だけを読む) と、プッシュの宛先を外す口 (期限切れの署名で本人を確かめる口)。最後の 1 つは署名で確かめた本人として流す (`runAsUser`)。★ 第 2 版の最初の案 (記録して素通り) は、認証のたびに警告が出るのでやめた
+- ★★ **12-03 訂正: 上の数えは LINE の webhook (`routes/line.mts`) を落としていた。** 本番で効かせた 12-02 17:21 から 12-03 15 時台まで、LINE から来た便が 1 件も投稿できなかった
+  (12-03 14:25 の画像 25 枚が「new row violates row-level security policy」。画像は保存済みで、投稿だけが断られた)。
+  LINE の署名を確かめたあと、**LINE Bridge の口座 (`LINE_BOT_USER_ID`) を今の利用者にして流す** (`dispatchEvent` の入口で `runAsUser`)。柵は外さない (LINE Bridge の入っていない部屋には書けない)。
+  見落とした訳: LINE のテストは `dispatchEvent` を要求の外 (= 素通り) から呼んでいた。webhook と同じ「要求の中・利用者なし」から呼ぶテストを足した (`__tests__/integration/rlsLine.test.mts`)。
+  §8 の 5 (本番の写しで LINE も動かす) は、LINE の webhook が外から届かない写しでは試せていなかった
 
 **新しい入口 (別の種類の要求) を足すときは、ここで利用者を載せること** (docs/05 に足す)。
 

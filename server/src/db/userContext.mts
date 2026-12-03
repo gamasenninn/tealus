@@ -1,7 +1,7 @@
 /**
  * #673 RLS (docs/17 §3.2〜§3.4): 「今の利用者」を要求の間だけ持ち回る。
  * DB の接続 (db/pool.mts) がこれを読み、接続を借りるたびに app.current_user_id に載せる。
- * ★ 利用者を載せる所は 2 つだけ: REST の authenticate と、socket のイベントの入口
+ * ★ 利用者を載せる所は 3 つだけ: REST の authenticate と、socket のイベントの入口と、LINE の webhook (署名を確かめた後、LINE Bridge の口座として。12-03)
  * ★ 「要求の中」の印は REST の一番前 (app.mts) で付ける。印があるのに利用者が無いまま DB を使ったら pool が記録する (§3.3)
  * ★ runAsSystem: 確かめを済ませたあとの本体自身の仕事 (他人の行を読む・書く知らせ) を、人のいない仕事の口座で流す (§3.4 の表に限る)
  */

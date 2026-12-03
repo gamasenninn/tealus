@@ -18,6 +18,7 @@ import express from 'express';
 import path from 'node:path';
 import type { Server } from 'socket.io';
 import { pool } from '../db/pool.mts';
+import { runAsUser } from '../db/userContext.mts';
 import { verifyLineSignature } from '../services/lineSignature.mts';
 import { fetchLineContent, fetchLineStickerImage, saveLineContentToFile } from '../services/lineBridge.mts';
 import type { FetchLike } from '../services/lineBridge.mts';
@@ -208,13 +209,27 @@ ${QUOTE_NOT_FOUND_NOTE}` : QUOTE_NOT_FOUND_NOTE;
 /**
  * 単一 event を Tealus に post (= test-friendly な独立 function)
  *
+ * ★ #673 RLS: LINE Bridge の口座 (LINE_BOT_USER_ID) を「今の利用者」にして流す。呼ぶのは署名を確かめたあとの webhook だけ。
+ *   webhook は要求の中なのに利用者が無い (= 誰でもない) ので、包まないと DB が投稿を断る
+ *   (2026-12-02 17:21 に本番で RLS を効かせてから 12-03 15 時台まで、LINE から来た便が 1 件も投稿できなかった)。
+ *   画像の束はタイマーで後から投稿するが、タイマーはここで作られるので同じ利用者を引き継ぐ。
+ *   柵は外さない: LINE Bridge が入っていない部屋には今までどおり書けない (人のいない仕事の口座 runAsSystem にはしない)
+ *
  * @param event - LINE webhook event
  * @param options
  *   - options.io - Socket.IO instance
  *   - options.config - 設定上書き (= test 用)
  *     - groupToRoomMap, botUserId, channelToken, mediaRoot
  */
-export async function dispatchEvent(
+export function dispatchEvent(
+  event: LineWebhookEvent | null | undefined,
+  options: DispatchOptions = {}
+): Promise<DispatchResult> {
+  const botUserId = options.config?.botUserId || BOT_USER_ID;
+  return botUserId ? runAsUser(botUserId, () => dispatchEventInner(event, options)) : dispatchEventInner(event, options);
+}
+
+async function dispatchEventInner(
   event: LineWebhookEvent | null | undefined,
   options: DispatchOptions = {}
 ): Promise<DispatchResult> {
