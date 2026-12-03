@@ -11,6 +11,11 @@ export interface WalkInput {
   expectedNew: string[];   // 前のタグに無く、いまの main にある migration のファイル名
   firstOutput: string;     // いまの main の migrate の 1 回目の出力
   secondOutput: string;    // 2 回目の出力
+  /** ★ 再評価の 3: 前のタグの DB に入れた行の数 (表ごと) と、上げた後の数。両方あれば突き合わせる */
+  seedBefore?: Record<string, number>;
+  seedAfter?: Record<string, number>;
+  /** ★ 再評価の 3: 上げた後に起動して /api/health の status (0 = 返事なし)。null・無し = 起動は見ていない */
+  health?: number | null;
 }
 
 const RAN = /^Running migration: (\S+)/gm;
@@ -20,7 +25,7 @@ function ranFiles(out: string): string[] {
   return [...out.matchAll(RAN)].map((m) => m[1]);
 }
 
-export function judgeWalk({ expectedNew, firstOutput, secondOutput }: WalkInput): { ok: boolean; problems: string[] } {
+export function judgeWalk({ expectedNew, firstOutput, secondOutput, seedBefore, seedAfter, health }: WalkInput): { ok: boolean; problems: string[] } {
   const problems: string[] = [];
   const ran = ranFiles(firstOutput);
   for (const f of expectedNew) if (!ran.includes(f)) problems.push(`流れなかった: ${f}`);
@@ -35,6 +40,17 @@ export function judgeWalk({ expectedNew, firstOutput, secondOutput }: WalkInput)
   const again = ranFiles(secondOutput);
   if (again.length > 0) problems.push(`2 回目にまた流れた: ${again.join(', ')}`);
   else if (!secondOutput.includes(ALREADY)) problems.push(`2 回目に「${ALREADY}」が出ない`);
+
+  if (seedBefore) {
+    for (const [table, n] of Object.entries(seedBefore)) {
+      const after = seedAfter?.[table];
+      if (after === undefined) problems.push(`上げた後に ${table} を数えられない`);
+      else if (after !== n) problems.push(`上げた後に ${table} の行が ${n} → ${after} に変わった`);
+    }
+  }
+  if (health !== undefined && health !== null && health !== 200) {
+    problems.push(`上げた後の起動: /api/health が ${health === 0 ? '返事なし' : health}`);
+  }
 
   return { ok: problems.length === 0, problems };
 }

@@ -43,4 +43,28 @@ describe('judgeWalk', () => {
   it('新しい migration が無い版: 1 回目から「適用済み」なら通る', () => {
     expect(judgeWalk({ expectedNew: [], firstOutput: second, secondOutput: second }).ok).toBe(true);
   });
+
+  // ★ 再評価の 3 (2026-12-03): 空の DB では「データがあると落ちる migration」を拾えない。前のタグの DB に行を入れてから上げ、残っているかを見る
+  it('★ 入れておいた行が、上げた後も同じ数だけ残っている → 通る', () => {
+    const seed = { users: 2, rooms: 1, room_members: 2, messages: 2 };
+    expect(judgeWalk({ expectedNew: NEW, firstOutput: first, secondOutput: second, seedBefore: seed, seedAfter: { ...seed } }).ok).toBe(true);
+  });
+
+  it('★ 上げた後に行が減っていた・数えられなかった → 表の名前を出して落とす', () => {
+    const r = judgeWalk({ expectedNew: NEW, firstOutput: first, secondOutput: second,
+      seedBefore: { users: 2, messages: 2 }, seedAfter: { users: 2, messages: 0 } });
+    expect(r.ok).toBe(false);
+    expect(r.problems.join('\n')).toMatch(/messages/);
+    const r2 = judgeWalk({ expectedNew: NEW, firstOutput: first, secondOutput: second,
+      seedBefore: { users: 2 }, seedAfter: {} });
+    expect(r2.ok).toBe(false);
+  });
+
+  it('★ 起動を見たとき: /api/health が 200 でなければ落とす。見ていない (null) なら判定に入れない', () => {
+    expect(judgeWalk({ expectedNew: NEW, firstOutput: first, secondOutput: second, health: 200 }).ok).toBe(true);
+    expect(judgeWalk({ expectedNew: NEW, firstOutput: first, secondOutput: second, health: null }).ok).toBe(true);
+    const r = judgeWalk({ expectedNew: NEW, firstOutput: first, secondOutput: second, health: 0 });
+    expect(r.ok).toBe(false);
+    expect(r.problems.join('\n')).toMatch(/起動/);
+  });
 });
