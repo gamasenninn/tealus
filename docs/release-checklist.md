@@ -52,6 +52,15 @@ git diff "$(git describe --tags --abbrev=0)"..HEAD -- client/src/components/chat
 
 `git describe --tags --abbrev=0` の版で動いている環境を想定して、[アップグレードガイド](upgrade-guide.md)の手順 (pull → install → **migrate** → build → 再起動) を、**そのとき出る案内文まで**コードで追う。
 
+```bash
+npm run upgrade-walk                    # 前のタグ (git describe) の DB を使い捨ての Postgres に作り、main の migrate を 2 回流して判定する
+npm run upgrade-walk -- --from v0.13.0  # もっと前の版から
+```
+
+- 見るもの: 前のタグに無かった migration がちょうど流れる・「N 件の migration を適用しました。」・2 回目は何も流れない (`scripts/upgradeWalkJudge.ts`)。★ 通らなければタグを打たない
+- 口座 1 つ (持ち主) で流す = RLS を効かせていない採用者の既定の形。Docker が要る。本番の DB と .env には触らない
+- ★ 見ているのは migrate だけ。画面の再ビルド・再起動・案内文は、これまでどおり下の手で追う (2026-12-03 に作った。製品評価 2)
+
 - ★ **本家の環境は main を追っているので、タグを追う採用者だけが踏む穴は本家では起きない**。2026-10-05 の v0.10.0 では、v0.9.0 の DB (migration の台帳がまだ無い) で `npm run migrate` が止まり、案内どおり `--baseline` を打つと **027〜033 が流れないまま「適用済み」になる**穴を、タグを打つ直前に拾った ([#500](https://github.com/gamasenninn/tealus/issues/500))
 - 「既存の環境」向けの対策を足した版では特に、**前のタグの状態を作ってテストする** (#500 のテストは「026 まで流した台帳なしの DB」を作っている)
 

@@ -14,7 +14,8 @@
     "test": "jest --config scripts/jest.config.js",
     "typecheck": "tsc --noEmit",
     "doctor": "npm --prefix agent-server run doctor --",
-    "push": "node scripts/pushWatch.mts"
+    "push": "node scripts/pushWatch.mts",
+    "upgrade-walk": "node scripts/upgradeWalk.mts"
   },
   "devDependencies": {
     "@swc/core": "^1.15.43",
