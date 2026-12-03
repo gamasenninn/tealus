@@ -35,9 +35,13 @@ export function postText(roomId: string) {
       return chain;
     },
     async send(body: PostTextBody) {
+      // ★ 時刻は部屋の最後の投稿より必ず後にする。REST を通していた頃は 1 回ごとに往復があり、時刻が自然にずれていた。
+      //   続けて INSERT すると同じ時刻になることがあり、(時刻, id) で並べるテスト (messages.test の #511・#664) が CI で時々落ちた (12-04)
       const { rows: [message] } = await getTestPool().query(
-        `INSERT INTO messages (room_id, sender_id, content, type, reply_to, forwarded_from)
-         VALUES ($1, $2, $3, 'text', $4, $5) RETURNING *`,
+        `INSERT INTO messages (room_id, sender_id, content, type, reply_to, forwarded_from, created_at)
+         VALUES ($1, $2, $3, 'text', $4, $5,
+                 GREATEST(clock_timestamp(), (SELECT max(created_at) + interval '1 millisecond' FROM messages WHERE room_id = $1)))
+         RETURNING *`,
         [roomId, userIdFrom(authValue), body.content.trim(), body.reply_to || null, body.forwarded_from || null],
       );
       return { status: 201, body: { message } };
