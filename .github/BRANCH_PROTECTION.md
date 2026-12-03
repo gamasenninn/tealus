@@ -11,12 +11,15 @@ Tealus は v0.1.0 公開前まで Private のため、公開時に Public 化と
 
 [`branch-protection.json`](./branch-protection.json) を参照。要点:
 
-- ✅ Pull Request 経由の merge を必須化（required reviews: 0、solo dev のため自分で即マージ可）
+- ★ 2026-12-03 (製品評価の再評価 1、小野さん「この流れでよい」): **Pull Request は必須にしない。代わりに CI の green を管理者にも効かせる** (`enforce_admins: true`)。
+  流れは `npm run push` (scripts/pushWatch.mts): 確かめ用の枝 `ci` に push → CI が緑 → 同じ commit を main へ進める (早送り)。CI が緑でない commit は main に入らない (GitHub が断る)。
+  以前は PR 必須 (承認 0) + `enforce_admins: false` で、実際には main へ直 push していたので、CI は入った後に走り、赤い commit が main に入った (12-03 の 13aad65c)
 - ✅ CI 8 ジョブ（server-test の RLS なし・あり / client-build / dashboard-build / agent-server-test / courier-test / rtc-server-typecheck / cli-test）の green を必須化
 - ★ ジョブの名前は matrix の値で決まる (例: `server-test (24, off)`)。matrix を変えたら名前も変わるので、ここと GitHub の設定を合わせて直す (2026-12-02: #673 で server-test に rls の matrix を足してから、必須の `server-test (24)` がどの実行にも無くなっていた)
 - ✅ Linear history のみ（squash / rebase merge、merge commit 不可）
 - ✅ Force push / branch 削除を禁止
-- ❌ `enforce_admins: false` で admin（owner）は緊急時に bypass 可能
+- ✅ `enforce_admins: true`: 管理者 (owner) も CI が緑の commit しか main に入れられない。★ 緊急で外すときは GitHub の設定で一時的に false にし、戻す
+- ★ 本体班以外の班 (サポート班など) がこのリポに push するときも、`npm run push` を使う (`git push` で main に送ると断られる)
 
 ## 適用コマンド
 

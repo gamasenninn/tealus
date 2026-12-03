@@ -2,7 +2,8 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    # ★ ci = npm run push の確かめ用の枝 (2026-12-03)。ここで緑になった commit だけが main へ進む
+    branches: [main, ci]
   pull_request:
     branches: [main]
 

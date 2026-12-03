@@ -11,21 +11,33 @@
  *   push 直後にまだ run が登録されていないと **1 つ前の (完了済みの) run** を見て
  *   すぐ成功と出る。★★★ だから **HEAD の sha と一致する run** を待ってから見る。
  *
- * 使い方: npm run push            (= git push のあと CI を見る)
+ * ★★ 2026-12-03 (再評価の 1、小野さん「この流れでよい」): main に直接 push しない。
+ *   確かめ用の枝 (ci) に push → CI が緑 → 同じ commit を main へ進める。赤なら main は進めない (段取りは scripts/pushPlan.ts)。
+ *   以前は main に push してから CI を見ていたので、赤い commit が main に入った (12-03 の 13aad65c)。
+ *   GitHub の保護も、管理者にも「CI が緑の commit しか main に入れない」を効かせている (.github/branch-protection.json)
+ *   ★ 本番は手元のファイルで動くので、CI の間も手元で動きは確かめられる
+ *
+ * 使い方: npm run push            (= ci の枝へ push → CI を見る → 緑なら main へ)
  *        npm run push -- --dry   (★ push せず、いまの HEAD の CI だけ見る)
  */
 import { execFileSync, execFile } from 'node:child_process';
+import { planPush, CI_BRANCH } from './pushPlan.ts';
 
 const DRY = process.argv.includes('--dry');
 const sh = (cmd: string, args: string[]): string =>
   execFileSync(cmd, args, { encoding: 'utf8', windowsHide: true }).trim();
 
-if (!DRY) {
-  console.log('★ git push');
-  console.log(sh('git', ['push']));
+const sha = sh('git', ['rev-parse', 'HEAD']);
+let remoteMainSha: string | null = null;
+try { remoteMainSha = sh('git', ['ls-remote', 'origin', 'refs/heads/main']).split(/\s/)[0] || null; } catch { /* 引けなければ送る側に倒す */ }
+const plan = planPush({ dry: DRY, headSha: sha, remoteMainSha });
+if (plan.note === 'up-to-date') console.log('★ GitHub の main はもう HEAD と同じです。CI だけ見ます');
+if (plan.pushCi) {
+  console.log(`★ git push --force origin ${plan.pushCi.join(' ')}  (確かめ用の枝 ${CI_BRANCH}。main はまだ進めない)`);
+  // ★ --force は確かめ用の枝だけ (前に確かめた commit を置き換える)。main には使わない
+  console.log(sh('git', ['push', '--force', 'origin', ...plan.pushCi]) || '(push 済み)');
 }
 
-const sha = sh('git', ['rev-parse', 'HEAD']);
 console.log(`★★ HEAD ${sha.slice(0, 7)} の CI を待ちます`);
 
 interface Run { databaseId: number; headSha: string; status: string; conclusion: string | null }
@@ -76,7 +88,21 @@ for (let i = 0; i < 5 && code !== 0; i++) {
 
 if (code === 0) {
   console.log('★★★★ CI 成功');
+  if (plan.promoteToMain) {
+    // ★ 同じ commit を main へ進める (早送り。マージの commit は作らない)。main が先に進んでいたら断られる → 取り込み直してからもう一度
+    try {
+      console.log(sh('git', ['push', 'origin', 'HEAD:refs/heads/main']) || '(push 済み)');
+      console.log(`★★★★ main を ${sha.slice(0, 7)} へ進めました`);
+    } catch (e) {
+      const err = e as { stderr?: string; message: string };
+      console.error(`★★★★★ CI は緑ですが、main へ進められませんでした:
+${err.stderr ?? err.message}`);
+      console.error('  GitHub の main が先に進んでいるなら: git pull --rebase してから npm run push をもう一度');
+      code = 1;
+    }
+  }
 } else {
+  if (plan.promoteToMain) console.error(`★★★★★ main は進めていません (CI が赤)。確かめ用の枝 ${CI_BRANCH} にだけ入っています`);
   console.error('★★★★★ CI が赤いです。★ 失敗した step を出します:');
   try {
     console.error(sh('gh', ['run', 'view', String(run.databaseId), '--log-failed']).slice(-4000));
