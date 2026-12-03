@@ -7,8 +7,7 @@
  * ★ 開く → 新着 → 離れる の順で、鳴る・取り直す・聞くのをやめる を確かめる
  */
 import { render, act } from '@testing-library/react';
-import fs from 'node:fs';
-import path from 'node:path';
+import { readSrc } from '../helpers/srcFiles';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const handlers = new Map<string, (d: unknown) => void>();
@@ -80,9 +79,9 @@ describe('useRoomListLiveSync — 開く → 新着 → 離れる', () => {
   });
 
   it('★ 一覧の部品 (RoomList) は socket を聞かない (同期は外枠の 1 か所だけ)', () => {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '../../src/components/room-list/RoomList.tsx'), 'utf8');
+    const src = readSrc('components/room-list/RoomList.tsx');
     expect(src).not.toMatch(/socket\.on\(/);
-    const shell = fs.readFileSync(path.join(import.meta.dirname, '../../src/components/layout/DesktopShell.tsx'), 'utf8');
+    const shell = readSrc('components/layout/DesktopShell.tsx');
     expect(shell).toMatch(/useRoomListLiveSync\(/);
   });
 });
