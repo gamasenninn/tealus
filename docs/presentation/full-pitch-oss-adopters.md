@@ -291,7 +291,7 @@ vocabulary なしだと「タウン駅」「耐雨機」「タオル液」等で
 |---|---|
 | Frontend | **React + Vite**、PWA、Service Worker |
 | Backend | **Node.js (Express + Socket.IO)** |
-| Database | **PostgreSQL** (RLS で行単位制御) |
+| Database | **PostgreSQL** (行単位の制御 RLS は任意で重ねられる) |
 | Cache | **Redis** (WebSocket Pub/Sub、在席状態) |
 | AI | **OpenAI API** + Claude Code + MCP |
 | Deploy | **Docker** (NAS / Linux / Mac) |
@@ -415,6 +415,8 @@ npx -y github:gamasenninn/tealus-mcp
 | OpenAI API (Whisper + gpt-4o-mini) | ~1,000-2,000 円 |
 | Aivis (任意、TTS) | ~500-1,000 円 |
 | **合計** | **~1,500-3,500 円/月** |
+
+★ 2026-04 ごろの構成での見積もり。今の構成 (Gemini・Tavily・Codex・Claude MAX など) では測り直していない (2026-12-03 追記)
 
 vs Slack 有料プラン: **1,000 円/user × 10 user = 月 10,000 円**
 

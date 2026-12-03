@@ -32,7 +32,7 @@
   │                │
 ┌─┴──────────┐  ┌──┴────────┐  ┌────────────────────┐
 │ PostgreSQL │  │ 本体の    │  │  外部 AI / TTS     │
-│  (RLS)     │  │ メモリ    │  │  - OpenAI Whisper  │
+│  (RLS:任意)│  │ メモリ    │  │  - OpenAI Whisper  │
 │            │  │ (在席状態)│  │  - OpenAI gpt-4o   │
 │            │  │           │  │  - Aivis (TTS)     │
 └────────────┘  └───────────┘  └────────────────────┘
@@ -64,7 +64,7 @@
 | **Cloudflare** | DNS、SSL、外部アクセス、DDoS 防御 |
 | **Nginx** | リバプロ、SSL 終端、静的ファイル配信 |
 | **Node.js (Express + Socket.IO)** | REST API、WebSocket、Web Push |
-| **PostgreSQL** | 全データ永続化 (RLS で行単位アクセス制御) |
+| **PostgreSQL** | 全データ永続化。部屋のメンバーかは本体が確かめる (既定)。RLS で DB の側にも重ねられる (任意、[docs/17](../17_RLSを効かせる.md)) |
 | **React PWA** | UI、PWA、Web Push 受信 |
 
 ### AI 連携層
@@ -174,7 +174,7 @@ users ──┬──< room_members >──┬── rooms
 | 層 | 実装 |
 |---|---|
 | 認証 | JWT (Bot 認証も同じ token system) |
-| ルームアクセス | RLS (Row Level Security)、room_members 経由でルーム単位制限 |
+| ルームアクセス | 本体が room_members で部屋のメンバーかを確かめる (既定)。RLS (Row Level Security) で DB の側にも重ねられる (任意・既定はオフ、[docs/17](../17_RLSを効かせる.md)) |
 | 削除権限 | 送信者のみ (一部 admin override)、ルーム削除は creator + solo member 必須 (#207) |
 | Bot 権限 | 参加ルームのみアクセス、admin と user の 2 階層 |
 | メディア | 認証必須、JWT 検証で配信 |

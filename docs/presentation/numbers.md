@@ -89,7 +89,7 @@ audience 別 Full pitch / LP / 短尺資料すべてで引用される **客観�
 | 層 | 技術 |
 |---|---|
 | Frontend | React + Vite、PWA、Service Worker、Web Push |
-| Backend | Node.js (Express)、Socket.IO、PostgreSQL (RLS) |
+| Backend | Node.js (Express)、Socket.IO、PostgreSQL (RLS は任意) |
 | AI | OpenAI Whisper (転写) + gpt-4o-mini (整形) + Claude Code CLI (Deep agent) + OpenAI Agents SDK (Light agent) |
 | MCP | @modelcontextprotocol/sdk v1+、tealus-mcp v0.6.0 |
 | 通話 | mediasoup SFU (rtc-server)、PlainTransport (TTS 配信) |
