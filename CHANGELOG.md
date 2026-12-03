@@ -785,7 +785,7 @@
   - 症状: 5/19 #282 migration 022 適用のため migrate 再実行 → 016 UPDATE が走り、全 announcement message が誤公開 (= ピックアップしていないメッセージが全部お知らせ欄に見える)
   - 真因: migrate.js は history tracking なしで毎回全 .sql 再実行する設計、016 UPDATE は初回 deploy 時の救済目的だったが idempotent でない one-shot データ初期化を migration に含めていた設計 bug
   - 対応: 016 の UPDATE 句を完全削除 + 詳細 comment で historical context + 復旧 SQL を記載 (= future reference)、ALTER TABLE ADD COLUMN は IF NOT EXISTS で idempotent 維持
-  - 復旧: `server/src/db/recovery-2026-05-21-announcement-republish-fix.sql` を user 実施 (= 51 件 reset、is_published=true → false)、user は手動で必要なメッセージを再 pick up する path
+  - 復旧: `server/src/db/recovery-2026-05-21-announcement-republish-fix.sql` を user 実施 (= 51 件 reset、is_published=true → false)、user は手動で必要なメッセージを再 pick up する path (12-04 に repo から外した。同じ SQL は migration 016 のコメントと git の履歴に残っている)
   - 影響なし: #282 migration 022 (= ゲストユーザ schema 拡張) は無関係、引き続き有効
   - follow-up: migrate.js 自体に history tracking 追加 (= 類似 bug 防止) は別 issue 候補
 
