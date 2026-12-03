@@ -324,3 +324,68 @@ jobs:
 
       - name: Upgrade walk from the previous tag (migrate + seed rows + boot)
         run: node scripts/upgradeWalk.mts --boot
+
+  # ★ 画面の端から端のテスト (2026-12-03、再評価の 2 の続き。e2e/README.md)。本物のブラウザ (Chrome 系) でログイン → 投稿 → 別の人に届く → 既読。
+  #   本体は e2e/start-server.mts が使い捨ての DB (名前が e2e で始まるものだけ) で起こす。★ まだ必須のチェックには入れていない
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e-ci
+          POSTGRES_DB: e2e
+        ports:
+          - 5440:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Install and build client
+        working-directory: client
+        run: npm ci   # postinstall で vite build まで走る (client/dist)
+
+      - name: Install e2e and the browser
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run e2e
+        working-directory: e2e
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5440
+          DB_NAME: e2e
+          DB_USER: e2e
+          DB_PASSWORD: e2e-ci
+        run: npx playwright test
+
+      - name: Keep the report when it fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 7

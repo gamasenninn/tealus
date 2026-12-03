@@ -102,3 +102,6 @@ report/
 
 # npm run upgrade-walk の作業場所 (途中で落ちると残る。scripts/upgradeWalk.mts)
 server/.upgrade-walk-*/
+# 画面の端から端のテスト (e2e/) の結果
+e2e/test-results/
+e2e/playwright-report/

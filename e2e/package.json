@@ -1,0 +1,12 @@
+{
+  "name": "tealus-e2e",
+  "private": true,
+  "type": "module",
+  "description": "画面の端から端のテスト (Playwright)。使い捨ての DB で本体を起こして、本物のブラウザで流す。e2e/README.md",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.0"
+  }
+}

@@ -140,6 +140,7 @@ stdio の子プロセスが生き残るので不十分)。
 | WebSocketテスト | Socket.IOイベントの送受信 | Jest + socket.io-client |
 | DBテスト | クエリ・RLSポリシー | Jest + テスト用PostgreSQL |
 | フロントテスト | コンポーネント・hooks | Vitest + React Testing Library |
+| 画面の端から端 | 本物のブラウザでログイン → 投稿 → 既読 (2026-12-03、`e2e/README.md`) | Playwright (使い捨ての DB) |
 
 ### テスト構成
 
