@@ -1,3 +1,5 @@
+import { getToken, setToken, takeRefreshedToken, reportStatus } from './session';
+
 export interface User {
   id: string;
   display_name: string;
@@ -58,28 +60,25 @@ export interface AgentLogsResponse { messages: AgentLogMessage[]; total: number 
 
 class ApiClient {
   baseUrl: string;
-  token: string | null;
 
   constructor() {
     this.baseUrl = '/api';
-    this.token = localStorage.getItem('dashboard_token') || null;
   }
 
+  /** ★ 鍵は session.ts の 1 か所に置く (製品評価 3、2026-12-03。以前は起動時に読んだ値をここで持ち続けていた) */
   setToken(token: string | null): void {
-    this.token = token;
-    if (token) {
-      localStorage.setItem('dashboard_token', token);
-    } else {
-      localStorage.removeItem('dashboard_token');
-    }
+    setToken(token);
   }
 
   async request<T>(method: string, path: string, body: unknown = null): Promise<T> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+    const token = getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
     const options: RequestInit = { method, headers };
     if (body) options.body = JSON.stringify(body);
     const res = await fetch(`${this.baseUrl}${path}`, options);
+    takeRefreshedToken(res);       // ★ 使っている間に延ばす (docs/05 §5)
+    reportStatus(res.status, path); // ★ 期限切れ (401) ならログインに戻す
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error || `HTTP ${res.status}`);

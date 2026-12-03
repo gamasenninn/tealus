@@ -1,4 +1,6 @@
-export type AgentSettings = Record<string, unknown> & {
+import { getToken, takeRefreshedToken, reportStatus } from './session';
+
+export type AgentSettings =Record<string, unknown> & {
   max_turns?: number;
   context_messages?: number;
 };
@@ -62,11 +64,13 @@ class AgentApiClient {
 
   async request<T>(method: string, path: string, body: unknown = null): Promise<T> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const token = localStorage.getItem('dashboard_token');
+    const token = getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const options: RequestInit = { method, headers };
     if (body) options.body = JSON.stringify(body);
     const res = await fetch(`${this.baseUrl}${path}`, options);
+    takeRefreshedToken(res);       // ★ 鍵の決まりは本体の口と同じ (session.ts。製品評価 3)
+    reportStatus(res.status, path);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       // ★ status も載せる (呼び出し側が「古い agent-server が知らない口 (404)」を見分ける、2026-12-03)

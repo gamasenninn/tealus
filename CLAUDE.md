@@ -112,7 +112,7 @@ stdio の子プロセスが生き残るので不十分)。
 - バックエンド: Node.js (Express) + Socket.IO + TypeScript
 - DB: PostgreSQL (RLS有効)
 - コンテナ: Docker Compose
-- テスト: サーバ/agent-server は Jest + @swc/jest (型検査は `tsc --noEmit` に分離)、クライアントは Vitest。★ dashboard はテストの道具が**未導入** (2026-09-27 確認。次に大きく書き換えるときに入れる、#462)
+- テスト: サーバ/agent-server は Jest + @swc/jest (型検査は `tsc --noEmit` に分離)、クライアントと dashboard は Vitest (dashboard は 2026-12-03 に入れた。製品評価 3・#462。それまでは未導入)
 
 ## 開発ルール
 

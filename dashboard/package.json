@@ -13,7 +13,8 @@
     "postinstall": "vite build",
     "typecheck": "tsc --noEmit",
     "license-check": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary",
-    "license-fail-on-gpl": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --failOn 'GPL;AGPL-1.0;AGPL-3.0'"
+    "license-fail-on-gpl": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --failOn 'GPL;AGPL-1.0;AGPL-3.0'",
+    "test": "vitest run"
   },
   "dependencies": {
     "lucide-react": "^1.7.0",
@@ -27,7 +28,9 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^26.1.0",
     "typescript": "^7.0.2",
-    "vite": "^6.3.0"
+    "vite": "^6.3.0",
+    "vitest": "^3.2.7"
   }
 }

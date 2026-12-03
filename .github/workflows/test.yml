@@ -147,6 +147,11 @@ jobs:
         working-directory: dashboard
         run: npm run typecheck
 
+      # ★ 製品評価 3 (2026-12-03) で入れた。#462 で「次に大きく書き換えるときに」と見送っていた
+      - name: Test dashboard (Vitest)
+        working-directory: dashboard
+        run: npm test
+
       - name: Build dashboard
         working-directory: dashboard
         run: npm run build

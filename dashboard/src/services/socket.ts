@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { getToken } from './session';
 
 let socket: Socket | null = null;
 
@@ -7,10 +8,12 @@ const SOCKET_AUTH_ERRORS = new Set(['認証トークンがありません', 'ユ
 const SOCKET_RETRY_MS = 5000;
 const SOCKET_RETRY_MAX_MS = 60_000;
 
-export function connectSocket(token: string): Socket {
+export function connectSocket(): Socket {
   if (socket) return socket;
   socket = io('/', {
-    auth: { token },
+    // ★ つなぐ (つなぎ直す) たびにいまの鍵を読む (製品評価 3、2026-12-03)。以前は接続したときの鍵で固定で、
+    //   延ばした後もつなぎ直しで古い鍵を出し、期限が切れると断られたままだった (画面 client も関数で渡している)
+    auth: (cb) => cb({ token: getToken() }),
     transports: ['websocket', 'polling'],
   });
   // ★ 本体のミドルウェアに断られた socket (DB の一時的な失敗など) は、socket.io が自動で再接続しない (active が false)。

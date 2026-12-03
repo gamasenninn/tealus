@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  // ★ テストの道具 (製品評価 3、2026-12-03。#462 で見送っていたのを入れた)。localStorage・fetch・atob を使うので jsdom
+  test: { environment: 'jsdom', include: ['__tests__/**/*.test.ts'] },
   base: '/system/',
   server: {
     port: 5174,

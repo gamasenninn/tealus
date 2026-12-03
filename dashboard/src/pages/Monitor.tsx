@@ -4,6 +4,7 @@ import { agentApi } from '../services/agentApi';
 import type { AgentStatsResponse, AgentLogsResponse, AgentLogContextResponse } from '../services/api';
 import type { ServerLogsResponse } from '../services/agentApi';
 import { getSocket } from '../services/socket';
+import { latestOnly } from '../utils/latestOnly';
 import { Activity, MessageSquare, ChevronLeft, ChevronRight, Terminal, RefreshCw, Search } from 'lucide-react';
 
 interface MonitorEvent {
@@ -36,6 +37,10 @@ function Monitor() {
   const [srvLogDates, setSrvLogDates] = useState<string[]>([]);
   const [srvLogLevel, setSrvLogLevel] = useState('');
   const [srvLogQuery, setSrvLogQuery] = useState('');
+  // ★ #462 検索語は 300ms 間引いてから取り直す (以前は 1 文字ごとに、その日のログを agent-server が丸ごと読み直していた)
+  const [srvLogQueryApplied, setSrvLogQueryApplied] = useState('');
+  // ★ #462 最後に出した要求の応答だけを入れる (速く打つと古い検索語の応答が新しい結果を上書きしていた。画面の SearchPage と同じ)
+  const serverLogsLatest = useRef(latestOnly());
   const [srvLogPage, setSrvLogPage] = useState(0);
   const [srvAutoRefresh, setSrvAutoRefresh] = useState(false);
   const autoRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -96,8 +101,8 @@ function Monitor() {
 
   // サーバーログ
   const fetchServerLogs = () => {
-    agentApi.getLogs(srvLogDate || null, SRV_PAGE_SIZE, srvLogPage * SRV_PAGE_SIZE, srvLogLevel || null, srvLogQuery || null)
-      .then(setServerLogs).catch(() => {});
+    serverLogsLatest.current(agentApi.getLogs(srvLogDate || null, SRV_PAGE_SIZE, srvLogPage * SRV_PAGE_SIZE, srvLogLevel || null, srvLogQueryApplied || null))
+      .then((r) => { if (r.latest) setServerLogs(r.value); }).catch(() => {});
   };
 
   useEffect(() => {
@@ -109,7 +114,12 @@ function Monitor() {
 
   useEffect(() => {
     if (tab === 'serverLogs') fetchServerLogs();
-  }, [srvLogDate, srvLogLevel, srvLogQuery, srvLogPage]);
+  }, [srvLogDate, srvLogLevel, srvLogQueryApplied, srvLogPage]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSrvLogQueryApplied(srvLogQuery), 300);
+    return () => clearTimeout(t);
+  }, [srvLogQuery]);
 
   // 自動更新
   useEffect(() => {
@@ -117,7 +127,7 @@ function Monitor() {
       autoRefreshRef.current = setInterval(fetchServerLogs, 30000);
     }
     return () => { if (autoRefreshRef.current) clearInterval(autoRefreshRef.current); };
-  }, [srvAutoRefresh, tab, srvLogDate, srvLogLevel, srvLogQuery, srvLogPage]);
+  }, [srvAutoRefresh, tab, srvLogDate, srvLogLevel, srvLogQueryApplied, srvLogPage]);
 
   const tabs = [
     { id: 'realtime', label: 'リアルタイム', icon: Activity },
