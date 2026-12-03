@@ -877,10 +877,6 @@ class ApiClient {
     return this.request<{ task: Task }>('PATCH', `/tasks/${id}`, fields);
   }
 
-  deleteTask(id: string) {
-    return this.request('DELETE', `/tasks/${id}`);
-  }
-
   getAdminDeletedMessages() {
     return this.request<{ messages: DeletedMessageEntry[] }>('GET', '/admin/deleted-messages');
   }
@@ -945,10 +941,6 @@ class ApiClient {
 
   rejectDictionaryAlias(id: string) {
     return this.request('POST', `/admin/dictionary/aliases/${id}/reject`);
-  }
-
-  setDictionaryReading(termId: string, reading: string) {
-    return this.request('PATCH', `/admin/dictionary/terms/${termId}/reading`, { reading });
   }
 
   addDictionaryAlias(term: string, alias: string, reading = '') {

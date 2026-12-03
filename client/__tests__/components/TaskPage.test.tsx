@@ -23,7 +23,6 @@ const api = vi.hoisted(() => ({
   listSharedTasks: vi.fn(),
   updateTask: vi.fn(async () => ({ task: {} })),
   addTask: vi.fn(async () => ({ task: {} })),
-  deleteTask: vi.fn(async () => ({ success: true })),
   getRooms: vi.fn(async () => ({ rooms: [
     { id: 'r1', type: 'group', name: '開発' }, { id: 'r2', type: 'group', name: '業務' }, { id: 'r3', type: 'group', name: '検査' },
     { id: 'r4', type: 'direct', name: null, partner_display_name: '田中' },
