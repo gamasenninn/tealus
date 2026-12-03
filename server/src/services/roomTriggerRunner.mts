@@ -19,6 +19,7 @@ import { decide } from './roomTriggerDecide.mts';
 import { postAsUser, type PostAsUserResult, type SenderContext } from './postAsUser.mts';
 import { buildBody, CONFIG_PATH, loadTriggers, markFor, type RoomTrigger } from './roomTriggers.mts';
 import { lastPostWithMark, resolveActiveSender } from './autoPostLookup.mts';
+import { skipWhileRunning } from '../utils/skipWhileRunning.mts';
 
 /** 判定の間隔。immediate が最大これだけ遅れるが、いま人が打っているのは動画と同じ秒〜数分後 (§3) */
 const POLL_MS = 10_000;
@@ -233,8 +234,8 @@ export function startRoomTriggers(configPath: string = CONFIG_PATH): void {
   if (initial.triggers.length > 0) void checkRooms(initial.triggers);
 
   let warnedSignature = initial.warnings.join('|');
-  timer = setInterval(() => {
-    void (async () => {
+  // ★ 12-03 見直し A-5: 前の周が終わるまで次を始めない (DB が詰まったとき周が積み重なり、同じ定型文を 2 回出すのを防ぐ)
+  const tick = skipWhileRunning(async () => {
       const { triggers, warnings, mtime } = loadTriggers(configPath);
       // ★ 同じ warn を 10 秒ごとに出さない。ただし内容が変わったら必ず出す
       const signature = warnings.join('|');
@@ -258,7 +259,9 @@ export function startRoomTriggers(configPath: string = CONFIG_PATH): void {
         if (step.log) logger.info(line);
         if (step.next) reported.set(r.id, step.next);
       }
-    })();
+  }, () => logger.debug('[room-triggers] 前の周がまだ終わっていないので、この周は飛ばします'));
+  timer = setInterval(() => {
+    tick().catch((err) => logger.warn(`[room-triggers] 1 周が失敗しました: ${errorText(err)}`));
   }, POLL_MS);
   timer.unref();
 }

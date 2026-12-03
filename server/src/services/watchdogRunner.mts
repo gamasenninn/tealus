@@ -9,6 +9,7 @@
  *   本体を再起動しても、止まったままなら 2 度は鳴らない。
  * ★★ 見張りが見張られる側と一緒に死なないよう、本体に置く (§4)。
  */
+import { skipWhileRunning } from '../utils/skipWhileRunning.mts';
 import fs from 'node:fs';
 import { pool } from '../db/pool.mts';
 import { logger } from '../utils/logger.mts';
@@ -254,7 +255,9 @@ export function startWatchdogs(configPath: string = CONFIG_PATH): void {
   const warned = { signature: '' };
   const n = initial.config?.watches.filter((w) => w.enabled).length ?? 0;
   logger.info(`[watchdogs] ${n} 件を ${POLL_MS / 60_000} 分ごとに見ます${initial.config ? '' : ' (設定ファイルなし)'}`);
-  const run = () => { tick(configPath, warned).catch((err) => logger.warn(`[watchdogs] 1 周が失敗しました: ${errorText(err)}`)); };
+  // ★ 12-03 見直し A-5: 前の周が終わるまで次を始めない
+  const once = skipWhileRunning(() => tick(configPath, warned), () => logger.debug('[watchdogs] 前の周がまだ終わっていないので、この周は飛ばします'));
+  const run = () => { once().catch((err) => logger.warn(`[watchdogs] 1 周が失敗しました: ${errorText(err)}`)); };
   firstTimer = setTimeout(() => { firstTimer = null; run(); }, FIRST_RUN_MS);
   firstTimer.unref();
   timer = setInterval(run, POLL_MS);
