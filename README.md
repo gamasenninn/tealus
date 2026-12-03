@@ -56,6 +56,7 @@ cd dashboard && npm install
 - 保守: どの構成でも、**Node.js と Docker を触れる人が社内に 1 人**いる前提です (更新のたびに `npm run migrate`・画面の再ビルドなど。[アップグレードガイド](docs/upgrade-guide.md))
 - バックアップは自分で用意します (DB のダンプとメディアの置き場)
 - DB の行を部屋のメンバーに絞る RLS は**任意で、既定はオフ**です (下の「認証・運用」)
+- 本番にするまでの道: [docs/setup-production.md](docs/setup-production.md)
 
 ## 背景
 
@@ -379,6 +380,8 @@ npm start
 ```
 
 agent-server は `http://localhost:4000` で起動します。
+
+★ **起動したら Webhook を登録する** (管理ダッシュボード → Webhook → URL `http://localhost:4000/webhook/tealus`)。**これを忘れると AI が返事をしない**。手順は [docs/setup-ai-agent.md](docs/setup-ai-agent.md) のステップ 4
 
 > agent-server を起動した後、Bot ユーザーをルームに参加させると、`@AI_AGENT` で AI と会話できます。Light agent (OpenAI) のみで動作。Deep agent (Claude Code CLI) は Tier 2（Claude MAX 契約者）向けの opt-in。
 
@@ -851,6 +854,8 @@ agent-server と Claude Code が **別マシン** に居る構成では stdio (c
 | call:status | server → client | 通話状態更新 |
 
 ## 本番デプロイ
+
+> ★ 社内で使い始めるまでを 1 本の道にしたページ: [docs/setup-production.md](docs/setup-production.md) (チャットだけ → HTTPS → バックアップ → 足していく)
 
 ### Docker デプロイ（推奨）
 
