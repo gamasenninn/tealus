@@ -27,6 +27,13 @@ pool.on('error', (err) => {
 //  - 要求の外 (トリガー・見張り・タイマー・起動時の処理) と runAsSystem の中 → DB_SYSTEM_USER の束 (BYPASSRLS)
 //  - 要求の中なのに利用者が無い (認証の前の口) → 本体用の口座で「誰でもない」= 鍵のある表は何も見えない (閉じる側)
 // ─────────────────────────────────────────────────────────────────────────────
+/** RLS の鍵がある表 (migration 053)。★ テスト (rlsNoUserWarn) が DB の実物と突き合わせる。migration で鍵を足したらここにも足す */
+export const RLS_TABLES: ReadonlySet<string> = new Set([
+  'agent_contexts', 'deleted_message_contents', 'heartbeats', 'line_message_links', 'link_previews', 'message_edits',
+  'message_media', 'message_reactions', 'message_tags', 'messages', 'prompt_pins', 'push_subscriptions',
+  'room_members', 'room_read_cursors', 'rooms', 'tags', 'tasks', 'user_stamp_usage', 'voice_transcriptions', 'webhooks',
+]);
+
 if (process.env.RLS_CONTEXT === '1') {
   // ★ 人のいない仕事の口座が無いと、トリガーや文字起こしが黙って 0 行になる。起動で止める
   if (!process.env.DB_SYSTEM_USER) throw new Error('RLS_CONTEXT=1 には DB_SYSTEM_USER (人のいない仕事用の口座) が要ります (docs/17 §3.1)');
@@ -44,12 +51,29 @@ if (process.env.RLS_CONTEXT === '1') {
     : null;
   systemPool?.on('error', (err) => logger.warn(`[db] system の接続が切れました: ${err.message}`));
 
+  // ★ 2026-12-03 見直し A-1: 「誰でもない」で鍵のある表に当たる・接続を借りる (= トランザクション) のは、ほぼ必ず入口の載せ忘れ。
+  //   LINE の投稿 (約 1 日) と /media の判定 (#601) がこの形で黙って効かず、記録は debug だけだった。形ごとに 1 回 warn する。
+  //   認証の前に users を読むのは正しい (鍵が無い) ので鳴らさない
+  const warnedShapes = new Set<string>();
+  const warnNoUser = (sql: string, short: string) => {
+    const words = new Set(sql.toLowerCase().split(/[^a-z_]+/));
+    const tables = sql === '(connect)' ? ['(接続を借りた)'] : [...RLS_TABLES].filter((t) => words.has(t));
+    if (tables.length === 0) return;
+    const where = sql === '(connect)' ? (new Error().stack ?? '').split(/\r?\n/).slice(3, 6).map((l) => l.trim()).join(' < ') : short;
+    if (warnedShapes.has(where)) return;
+    warnedShapes.add(where);
+    logger.warn(`[rls] 要求の中なのに利用者が無いまま ${tables.join('・')} に当たりました。RLS では 0 行・書き込み拒否になります (入口で利用者を載せるか runAsSystem、docs/17 §3.3): ${where}`);
+  };
+
   // docs/17 §3.3・§7: どの口座で流れたかを記録する (RLS_USAGE_LOG=ファイル のときだけ。テストを「RLS を通ったか」で数える)
   const usageLog = process.env.RLS_USAGE_LOG;
   const seen = new Set<string>();
   const note = (kind: 'U' | 'S' | 'X', sql: unknown) => {
     const short = String(sql).replace(/\s+/g, ' ').slice(0, 80);
-    if (kind === 'X') logger.debug(`[rls] 要求の中・利用者なし (閉じる側で流す): ${short}`);
+    if (kind === 'X') {
+      logger.debug(`[rls] 要求の中・利用者なし (閉じる側で流す): ${short}`);
+      warnNoUser(String(sql), short);
+    }
     if (!usageLog) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const st = (globalThis as any).expect?.getState?.() ?? {};
