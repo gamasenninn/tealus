@@ -20,3 +20,12 @@ export function planPush(a: { dry: boolean; headSha: string; remoteMainSha: stri
   if (a.remoteMainSha === a.headSha) return { pushCi: null, promoteToMain: false, note: 'up-to-date' };
   return { pushCi: [`HEAD:refs/heads/${CI_BRANCH}`], promoteToMain: true, note: null };
 }
+
+/**
+ * main へ進めるのを GitHub の保護に断られたのが、「CI の結果をまだ数え終えていない」間合いのせいか
+ * (2026-12-03: 緑と出た直後に進めると GH006 で断られ、数十秒後に同じ push を打つと通った)。
+ * ★ main が先に進んでいた (non-fast-forward) は打ち直しても通らないので false
+ */
+export function isProtectionRace(stderr: string): boolean {
+  return /GH006|protected branch hook declined/.test(stderr) && !/non-fast-forward/.test(stderr);
+}

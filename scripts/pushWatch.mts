@@ -21,7 +21,7 @@
  *        npm run push -- --dry   (★ push せず、いまの HEAD の CI だけ見る)
  */
 import { execFileSync, execFile } from 'node:child_process';
-import { planPush, CI_BRANCH } from './pushPlan.ts';
+import { planPush, CI_BRANCH, isProtectionRace } from './pushPlan.ts';
 
 const DRY = process.argv.includes('--dry');
 const sh = (cmd: string, args: string[]): string =>
@@ -90,15 +90,26 @@ if (code === 0) {
   console.log('★★★★ CI 成功');
   if (plan.promoteToMain) {
     // ★ 同じ commit を main へ進める (早送り。マージの commit は作らない)。main が先に進んでいたら断られる → 取り込み直してからもう一度
-    try {
-      console.log(sh('git', ['push', 'origin', 'HEAD:refs/heads/main']) || '(push 済み)');
-      console.log(`★★★★ main を ${sha.slice(0, 7)} へ進めました`);
-    } catch (e) {
-      const err = e as { stderr?: string; message: string };
-      console.error(`★★★★★ CI は緑ですが、main へ進められませんでした:
-${err.stderr ?? err.message}`);
-      console.error('  GitHub の main が先に進んでいるなら: git pull --rebase してから npm run push をもう一度');
-      code = 1;
+    // ★ 12-03: 緑と出た直後は、GitHub がまだ結果を数え終えておらず保護に断られることがある (GH006)。そのときだけ少し待って打ち直す
+    for (let attempt = 1; ; attempt++) {
+      try {
+        console.log(sh('git', ['push', 'origin', 'HEAD:refs/heads/main']) || '(push 済み)');
+        console.log(`★★★★ main を ${sha.slice(0, 7)} へ進めました`);
+        break;
+      } catch (e) {
+        const err = e as { stderr?: string; message: string };
+        const text = err.stderr ?? err.message;
+        if (isProtectionRace(text) && attempt < 6) {
+          console.error(`★ 保護に断られました (GitHub がまだ CI の結果を数えていない間合い)。15 秒待って打ち直します (${attempt}/5)`);
+          await sleep(15000);
+          continue;
+        }
+        console.error(`★★★★★ CI は緑ですが、main へ進められませんでした:
+${text}`);
+        console.error('  GitHub の main が先に進んでいるなら: git pull --rebase してから npm run push をもう一度');
+        code = 1;
+        break;
+      }
     }
   }
 } else {
