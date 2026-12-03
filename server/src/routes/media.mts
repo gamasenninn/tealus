@@ -5,7 +5,9 @@ import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
 import { requireMember } from '../middleware/roomAccess.mts';
 import fs from 'node:fs';
-import { upload, getMessageType, getSubdir, decodeFileName, findOversizedFile, sizeLimitMessage, discardUploadOnFailure } from '../middleware/upload.mts';
+import { upload, getMessageType, getSubdir, decodeFileName, findOversizedFile, sizeLimitMessage, discardUploadOnFailure, MEDIA_ROOT } from '../middleware/upload.mts';
+import { isHeic, convertHeicUpload, HeicConvertError } from '../services/heicToJpeg.mts';
+import path from 'node:path';
 import { mediaExtras } from '../services/mediaExtras.mts';
 import { MAX_UPLOAD_FILES } from '../constants/config.mts';
 import { attachMedia, attachForwards } from '../services/messageAttachments.mts';
@@ -52,6 +54,18 @@ router.post('/', authenticate, requireMember, (req, res, next) => {
   const files = (req.files as Express.Multer.File[] | undefined) || (req.file ? [req.file] : []);
   if (files.length === 0) {
     return res.status(400).json({ error: 'ファイルが添付されていません' });
+  }
+
+  // ★ 12-03: HEIC は JPEG に変えてから扱う (services/heicToJpeg)。DB の接続を握る前に変える (1 枚 1〜数秒かかる)。
+  //   変えられなければ断る (受け取ったファイルは discardUploadOnFailure が消す)。req.files の中身も差し替えるので、消すときも新しい道を見る
+  for (const file of files) {
+    if (!isHeic(file.mimetype, file.originalname)) continue;
+    try {
+      Object.assign(file, await convertHeicUpload(file, path.join(MEDIA_ROOT, getSubdir('image/jpeg'))));
+    } catch (err) {
+      if (err instanceof HeicConvertError) return res.status(415).json({ error: err.message });
+      throw err;
+    }
   }
 
   // Determine message type from first file
