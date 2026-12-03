@@ -36,7 +36,7 @@ export async function pushMachinePost(post: MachinePost): Promise<void> {
       title: post.senderName,
       body: post.body,
       data: { roomId: post.roomId, messageId: post.messageId },
-    }).catch(() => {});
+    }).catch((err) => logger.warn(`[machinePush] 通知を送れませんでした room=${post.roomId} msg=${post.messageId}: ${errorText(err)}`));   // ★ 12-03 見直し A-4: 以前は黙って捨てていた
   } catch (err) {
     logger.warn('機械の投稿の通知に失敗しました (投稿は成功): ' + (errorText(err)));
   }

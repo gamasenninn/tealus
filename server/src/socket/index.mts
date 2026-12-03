@@ -92,7 +92,7 @@ export function setupSocketHandlers(io: Server): void {
         }
         // ★ debug (改善ループ 16 回目)。接続のたびに出て、info の 15% (7 日 1,683 行) を占めていた
         logger.debug(`Admin ${socket.user.display_name} joined all ${result.rows.length} rooms for monitoring`);
-      }).catch(() => {});
+      }).catch((err) => logger.warn(`[socket] 管理者 ${userId} を全部屋に入れられませんでした (管理画面の見張りが一部見えない): ${errorText(err)}`));   // ★ 12-03 見直し A-4
     }
 
     // Track online status

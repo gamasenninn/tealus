@@ -1,5 +1,6 @@
 import { getIo } from '../io-registry.mts';
 import { logger } from '../utils/logger.mts';
+import { errorText } from '../utils/logFormat.mts';
 import * as E from '../constants/errors.mts';
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -109,7 +110,7 @@ router.post('/', async (req: Request, res: Response) => {
          VALUES ($1, (SELECT pack_id FROM stamps WHERE id = $2), NOW())
          ON CONFLICT (user_id, pack_id) DO UPDATE SET last_used_at = NOW()`,
         [userId, content.trim()]
-      ).catch(() => {});
+      ).catch((err) => logger.warn(`[stamp] 使ったスタンプの記録に失敗 user=${userId}: ${errorText(err)}`));   // ★ 12-03 見直し A-4: 以前は黙って捨てていた
     }
 
     res.status(201).json({ message });
