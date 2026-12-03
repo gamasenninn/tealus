@@ -10,7 +10,7 @@
  *
  * 優先順:
  *   1. file (= LINE_GROUP_TO_ROOM_FILE / config/line-group-mappings.json) 存在 → file 読む
- *   2. file なし + env LINE_GROUP_TO_ROOM あり → env fallback (= 既存運用そのまま動く)
+ *   2. file なし + env LINE_GROUP_TO_ROOM あり → env fallback (= 既存運用そのまま動く)。★ 1 回だけ warn (いずれファイル 1 本にする、12-04)
  *   3. 両方なし → 空 map
  *
  * @module services/lineGroupMappings
@@ -22,6 +22,10 @@ import { errorText } from '../utils/logFormat.mts';
 import { parseJsonText } from '../utils/jsonConfig.mts';
 
 export const DEFAULT_MAPPINGS_FILE = path.join(import.meta.dirname, '../../config/line-group-mappings.json');
+
+// ★ 環境変数で動いていることは 1 回だけ知らせる (読むのは webhook ごとなので、毎回出すと記録が埋まる。2026-12-04 見直し B-11)
+let envFallbackWarned = false;
+export function resetEnvFallbackWarning(): void { envFallbackWarned = false; }
 
 /** mapping file の object form entry */
 interface GroupMappingObjectForm {
@@ -79,6 +83,10 @@ export function loadGroupToRoomMap(
   if (envValue) {
     try {
       const raw = JSON.parse(envValue) as unknown;
+      if (!envFallbackWarned) {
+        envFallbackWarned = true;
+        logger.warn(`[lineGroupMappings] ★ LINE の部屋の対応表を環境変数 LINE_GROUP_TO_ROOM で動いています。server/config/line-group-mappings.json へ移してください (いずれ環境変数は読まなくなります。docs/setup-line-bridge.md)`);
+      }
       return normalizeMap(raw);
     } catch (e) {
       logger.warn(`[lineGroupMappings] env LINE_GROUP_TO_ROOM JSON parse failed: ${errorText(e)}`);

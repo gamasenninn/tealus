@@ -8,7 +8,8 @@ import path from 'node:path';
 import os from 'node:os';
 
 
-import { loadGroupToRoomMap, normalizeMap, getGroupMappingMeta } from '../../src/services/lineGroupMappings.mts';
+import { loadGroupToRoomMap, normalizeMap, getGroupMappingMeta, resetEnvFallbackWarning } from '../../src/services/lineGroupMappings.mts';
+import { logger } from '../../src/utils/logger.mts';
 
 let tmpDir: string;
 let tmpFile: string;
@@ -109,6 +110,28 @@ describe('loadGroupToRoomMap (= priority: file > env > empty)', () => {
   test('env invalid JSON → 空 object (= silent fallback)', () => {
     const result = loadGroupToRoomMap({ filePath: '/nonexistent', envValue: 'not json' });
     expect(result).toEqual({});
+  });
+});
+
+// ★ 2026-12-04 見直し B-11: 読み元が 2 つ (ファイル・環境変数)。いずれファイル 1 本にするため、環境変数で動いていたら知らせる
+//   (今は止めない。採用者が環境変数で動かしていても LINE は届き続ける)
+describe('環境変数で動いているときの知らせ', () => {
+  const warnSpy = jest.spyOn(logger, 'warn');
+  beforeEach(() => { warnSpy.mockClear(); resetEnvFallbackWarning(); });
+  afterAll(() => warnSpy.mockRestore());
+  const envWarns = () => warnSpy.mock.calls.filter(([m]) => String(m).includes('LINE_GROUP_TO_ROOM で動いています'));
+
+  test('★ 環境変数から読んだら、ファイルへ移すよう 1 回だけ warn (webhook ごとには出さない)', () => {
+    loadGroupToRoomMap({ filePath: '/nonexistent/path.json', envValue: '{"C1":"r1"}' });
+    loadGroupToRoomMap({ filePath: '/nonexistent/path.json', envValue: '{"C1":"r1"}' });
+    expect(envWarns()).toHaveLength(1);
+    expect(String(envWarns()[0][0])).toContain('line-group-mappings.json');
+  });
+
+  test('ファイルで動いていれば出さない', () => {
+    fs.writeFileSync(tmpFile, JSON.stringify({ C1: 'r1' }));
+    loadGroupToRoomMap({ filePath: tmpFile, envValue: '{"C1":"r1"}' });
+    expect(envWarns()).toHaveLength(0);
   });
 });
 

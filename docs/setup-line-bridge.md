@@ -222,10 +222,9 @@ LINE_WEBHOOK_SECRET_PATH=<random 文字列>
 # Step 4 で作成した LINE bot user の id (UUID)
 LINE_BOT_USER_ID=<bot user uuid>
 
-# LINE グループ ID → Tealus ルーム ID mapping (JSON 形式)
-# グループ ID は Step 10 で取得、初回は空 {} で OK、後で追記して再起動
-LINE_GROUP_TO_ROOM={}
 ```
+
+★ LINE グループ → Tealus の部屋の対応表は `.env` には書かず、`server/config/line-group-mappings.json` に書きます (Step 10。再起動は要りません)
 
 設定後、server 再起動:
 
@@ -311,7 +310,7 @@ https://<your-domain>/api/line/webhook/<LINE_WEBHOOK_SECRET_PATH>
 
 - ★ pure string form (= `{ "groupId": "roomId" }`) も accept (= 旧 env LINE_GROUP_TO_ROOM 形式移行 path)
 - ★ file なし + env LINE_GROUP_TO_ROOM あり時は env fallback (= 既存運用そのまま動く)
-- ★ migration path: env → file への移行は ★ user 任意 timing で可能
+- ★ migration path: env → file への移行は ★ user 任意 timing で可能。★ 環境変数で動いていると、起動後の最初の LINE の便で 1 回 warn が出ます (2026-12-04 から。いずれ環境変数は読まなくなります)
 
 ### 旧方式 (= 後方互換、新規採用は file 推奨)
 
@@ -401,9 +400,9 @@ psql -U tealus -d tealus -c "SELECT vt.message_id, vt.status, vt.transcription F
 
 ### unmapped group (= Tealus に投影されない)
 
-- `LINE_GROUP_TO_ROOM` の JSON 形式が正しいか (= `{"group-id":"room-uuid"}`)
+- `server/config/line-group-mappings.json` の JSON 形式が正しいか (= `{"group-id": {"room_id": "room-uuid"}}`)
 - グループ ID が正確にコピーされているか (= 大文字小文字 区別、空白なし)
-- server 再起動済か (= 環境変数は startup 時に load)
+- (旧方式の環境変数 `LINE_GROUP_TO_ROOM` で動かしている場合) server 再起動済か (= 環境変数は startup 時に load)
 
 ### ファイル添付の display 名が `*.bin` になる / 原拡張子失われる (= 6/5 Day 20 fix 済)
 
