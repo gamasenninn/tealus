@@ -195,9 +195,9 @@ describe('投稿経路ごとの付随処理 (docs/07 の表)', () => {
       .attach('voice', Buffer.from('RIFF0000WAVEfmt '), { filename: 'w.wav', contentType: 'audio/wav' }))).toEqual(['cc', 'emit', 'machine', 'webhook']);
   });
 
-  it('#9 REST の新規メッセージ — 4 つとも無し。★ ① は不明 (§3.2、14 日間呼ばれた回数 0)', async () => {
+  it('#9 REST の新規メッセージ (文) — 2026-12-04 から 400 で断る。投稿も付随処理も無し (見直し B-7。以前は 4 つとも無しの「届かない投稿」を作れた)', async () => {
     const res = await request(app).post(`/api/rooms/${roomId}/messages`).set(auth(human.token)).send({ content: URL_TEXT });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(400);
     expect(await run(async () => {})).toEqual([]);
     // ★ run の外で投稿したので、付随処理が後から来ていないかを改めて見る
     expect(calls).toEqual([]);

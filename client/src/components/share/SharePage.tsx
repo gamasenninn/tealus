@@ -170,7 +170,7 @@ function SharePage() {
 
     setSending(true);
     try {
-      // テキスト/URL があれば送信（socket 優先でリンクプレビュー/webhook を有効化、切断時 REST fallback）
+      // テキスト/URL があれば socket で送信 (リンクプレビュー・webhook が付く。切れていればつながり直すのを待つ、#537)
       if (plan.willSendText) {
         await sendRoomMessage({ roomId, content: sharedContent.trim() });
       }

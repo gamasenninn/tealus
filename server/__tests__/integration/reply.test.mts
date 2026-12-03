@@ -4,6 +4,7 @@ import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { pool } from '../../src/db/pool.mts';
 import { fetchReplyMessage } from '../../src/services/messageAttachments.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -32,15 +33,13 @@ describe('Reply Feature', () => {
 
   it('should send a reply to a message', async () => {
     // Send original message
-    const origRes = await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
+    const origRes = await postText(roomId)
       .set('Authorization', `Bearer ${user1.token}`)
       .send({ content: 'こんにちは' });
     const originalId = origRes.body.message.id;
 
     // Send reply
-    const replyRes = await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
+    const replyRes = await postText(roomId)
       .set('Authorization', `Bearer ${user2.token}`)
       .send({ content: 'こんにちは！元気？', reply_to: originalId });
 
@@ -49,14 +48,12 @@ describe('Reply Feature', () => {
   });
 
   it('should include reply_to message info in history', async () => {
-    const origRes = await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
+    const origRes = await postText(roomId)
       .set('Authorization', `Bearer ${user1.token}`)
       .send({ content: '元のメッセージ' });
     const originalId = origRes.body.message.id;
 
-    await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
+    await postText(roomId)
       .set('Authorization', `Bearer ${user2.token}`)
       .send({ content: 'リプライです', reply_to: originalId });
 
@@ -73,19 +70,11 @@ describe('Reply Feature', () => {
     expect(reply.reply_to_message.sender_display_name).toBe('田中太郎');
   });
 
-  it('should handle reply to non-existent message gracefully', async () => {
-    const res = await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
-      .set('Authorization', `Bearer ${user1.token}`)
-      .send({ content: 'リプライ', reply_to: '00000000-0000-0000-0000-000000000000' });
-
-    // ★ #482 (2026-10-02): 入口で確かめて 403 を返す。以前は DB の外部キーで落ちて 500 だった
-    expect(res.status).toBe(403);
-  });
+  // ★ 無い投稿への返信を断る確かめ (#482) は socket/messageRefScope に (socket・スタンプの REST・音声の口ごと)。
+  //   2026-12-04 にこの口で文を送れなくなったので、ここからは外した
 
   it('should work without reply_to (normal message)', async () => {
-    const res = await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
+    const res = await postText(roomId)
       .set('Authorization', `Bearer ${user1.token}`)
       .send({ content: '普通のメッセージ' });
 
@@ -97,8 +86,7 @@ describe('Reply Feature', () => {
   //   ★★ 音声は削除しても voice_transcriptions が残るので、引用が文字起こしに落ちて消した中身が出ていた
   describe('元の投稿を削除したとき (#501)', () => {
     async function replyTo(originalId: string) {
-      await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      await postText(roomId)
         .set('Authorization', `Bearer ${user2.token}`)
         .send({ content: 'リプライです', reply_to: originalId });
     }
@@ -116,8 +104,7 @@ describe('Reply Feature', () => {
     }
 
     it('★ 文字の投稿: 引用は削除済みと分かり、本文を返さない', async () => {
-      const orig = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const orig = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '消す予定の本文' });
       await replyTo(orig.body.message.id);
@@ -152,8 +139,7 @@ describe('Reply Feature', () => {
     });
 
     it('★ 送る瞬間に元が消えていた場合も、配る引用に本文を載せない (fetchReplyMessage)', async () => {
-      const orig = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const orig = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '消す予定の本文' });
       await deleteMsg(orig.body.message.id);

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -35,8 +36,7 @@ describe('Read Status API', () => {
     it('should show unread count in room list', async () => {
       // user1 sends 3 messages
       for (let i = 0; i < 3; i++) {
-        await request(app)
-          .post(`/api/rooms/${roomId}/messages`)
+        await postText(roomId)
           .set('Authorization', `Bearer ${user1.token}`)
           .send({ content: `msg${i}` });
       }
@@ -52,8 +52,7 @@ describe('Read Status API', () => {
     });
 
     it('should show 0 unread for sender', async () => {
-      await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: 'hello' });
 
@@ -73,8 +72,7 @@ describe('Read Status API', () => {
   describe('POST /api/rooms/:id/read', () => {
     it('should mark messages as read and reset unread count', async () => {
       // user1 sends messages
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: 'hello' });
       const messageId = msgRes.body.message.id;
@@ -103,8 +101,7 @@ describe('Read Status API', () => {
   describe('Read count on messages', () => {
     it('should show read count on messages', async () => {
       // user1 sends a message
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: 'hello' });
       const messageId = msgRes.body.message.id;
@@ -125,8 +122,7 @@ describe('Read Status API', () => {
     });
 
     it('should show read_count 0 for unread messages', async () => {
-      await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: 'hello' });
 
@@ -145,8 +141,7 @@ describe('Read Status API', () => {
     it('should mark all unread messages as read', async () => {
       // user1 sends 5 messages
       for (let i = 0; i < 5; i++) {
-        await request(app)
-          .post(`/api/rooms/${roomId}/messages`)
+        await postText(roomId)
           .set('Authorization', `Bearer ${user1.token}`)
           .send({ content: `msg${i}` });
       }
@@ -187,8 +182,7 @@ describe('Read Status API', () => {
     it('should not mark own messages as read', async () => {
       // user1 sends messages
       for (let i = 0; i < 3; i++) {
-        await request(app)
-          .post(`/api/rooms/${roomId}/messages`)
+        await postText(roomId)
           .set('Authorization', `Bearer ${user1.token}`)
           .send({ content: `msg${i}` });
       }
@@ -204,8 +198,7 @@ describe('Read Status API', () => {
 
     it('should update read counts on messages', async () => {
       // user1 sends a message
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: 'hello' });
 

@@ -201,6 +201,12 @@ cd server && npm run migrate      # 053〜055 の 3 本が流れる
 - ★ **本体と agent-server を同じ版で上げてください。** 古い agent-server は `CC_INTAKE=server` が無いと受け箱に書きます (本体は札で書き合いを止め、起動ログに `agent-server がまだ CC ブリッジを受け付けているようです` の warn を出します)
 - 別名 (`cc-aliases.json`) と `CC_*` の設定は本体の側 (`server/config/`・`server/.env`) に置きます。agent-server 側に残っていると本体の起動ログに warn が出ます
 
+#### 4. 外から投稿しているプログラムがあれば (見直し B、2026-12-04)
+
+- ★ **`POST /api/rooms/:id/messages` で文を送れなくなりました (スタンプだけ)。** 文を送ると 400 で `/api/bot/push` を案内します。以前は通りましたが、配信も通知も AI 通知も無く「DB にだけ入って誰にも届かない投稿」になっていました。画面と tealus-mcp はこの口で文を送っていないので影響はありません。自作のボットなどがこの口を使っていたら `POST /api/bot/push` (`{ "room_id": "...", "content": "..." }`、ボットの口座で) に替えてください (見本の `scripts/bot-poll.ts` も替えました)
+- `/light2` は `/light` の別名になりました。どちらも `AGENT_LIGHT_BACKEND` の Light を使います (既定の v2 なら動きは同じ。`v1` にしている所では `/light2` も v1 になります)
+- LINE の部屋の対応表を環境変数 `LINE_GROUP_TO_ROOM` で動かしていると、本体の記録に「ファイルへ移して」の warn が 1 回出ます。`server/config/line-group-mappings.json` へ移してください (今は止まりません)
+
 ### → v0.14.0（タスクの保留と共有 / 音声の通知は文字起こしのあと / AI の道具の口の絞り / リファクタリング）
 
 > **★ 影響範囲**: **全員に作業があります。** DB migration が 2 本 (`051`・`052`)、server の `npm install` のし直し、client の再ビルド、agent-server の再起動 (tealus-mcp v0.22.0 の取り置き)。

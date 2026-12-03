@@ -11,6 +11,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('転送された投稿がある部屋の削除', () => {
   beforeAll(async () => { await setupTestDb(); });
@@ -23,8 +24,8 @@ describe('転送された投稿がある部屋の削除', () => {
     const roomA = (await request(app).post('/api/rooms').set(auth).send({ name: '消す部屋', member_ids: [] })).body.room.id;
     const roomB = (await request(app).post('/api/rooms').set(auth).send({ name: '残る部屋', member_ids: [] })).body.room.id;
 
-    const orig = (await request(app).post(`/api/rooms/${roomA}/messages`).set(auth).send({ content: '元の投稿' })).body.message;
-    const fwd = await request(app).post(`/api/rooms/${roomB}/messages`).set(auth).send({ content: '元の投稿', forwarded_from: orig.id });
+    const orig = (await postText(roomA).set(auth).send({ content: '元の投稿' })).body.message;
+    const fwd = await postText(roomB).set(auth).send({ content: '元の投稿', forwarded_from: orig.id });
     expect(fwd.status).toBe(201);
 
     const del = await request(app).delete(`/api/rooms/${roomA}`).set(auth);
@@ -42,9 +43,11 @@ describe('転送された投稿がある部屋の削除', () => {
     const u = await createTestUser({ login_id: 'EMP602', display_name: '転送する人' });
     const auth = { Authorization: `Bearer ${u.token}` };
     const roomB = (await request(app).post('/api/rooms').set(auth).send({ name: '部屋', member_ids: [] })).body.room.id;
+    // ★ 2026-12-04 から REST の新規投稿はスタンプだけ。転送元の確かめはスタンプでも同じ所 (checkMessageRefs) を通る
+    const pack = (await getTestPool().query<{ id: string }>(`INSERT INTO stamp_packs (name, created_by) VALUES ('束', $1) RETURNING id`, [u.user.id])).rows[0].id;
+    const stampId = (await getTestPool().query<{ id: string }>(`INSERT INTO stamps (pack_id, file_path, label) VALUES ($1, 'stamps/p/0.png', 'a') RETURNING id`, [pack])).rows[0].id;
     const res = await request(app).post(`/api/rooms/${roomB}/messages`).set(auth)
-      .send({ content: 'x', forwarded_from: '00000000-0000-0000-0000-000000000000' });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+      .send({ content: stampId, type: 'stamp', forwarded_from: '00000000-0000-0000-0000-000000000000' });
+    expect(res.status).toBe(403);   // ★ スタンプは確かめを通ったうえで、転送元が無いので断られる (400 だとスタンプの確かめで止まっている)
   });
 });

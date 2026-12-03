@@ -3,6 +3,7 @@ import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { pool } from '../../src/db/pool.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('Messages API', () => {
   let user1: Awaited<ReturnType<typeof createTestUser>>;
@@ -36,42 +37,31 @@ describe('Messages API', () => {
   // POST /api/rooms/:id/messages
   // ============================================
   describe('POST /api/rooms/:id/messages', () => {
-    it('should send a text message', async () => {
-      const res = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
-        .set('Authorization', `Bearer ${user1.token}`)
-        .send({ content: 'こんにちは！' });
+    // ★ 2026-12-04 見直し B-7: この口はスタンプだけ。文は 400 (以前は通ったが、配信も通知も無く誰にも届かなかった)。
+    //   通る形は stamps.test・socket/stampSendPayload、断る種類は socket/messageTypeAllowlist
+    const post = (token: string | null, body: Record<string, unknown>) => {
+      const r = request(app).post(`/api/rooms/${roomId}/messages`);
+      return token ? r.set('Authorization', `Bearer ${token}`).send(body) : r.send(body);
+    };
 
-      expect(res.status).toBe(201);
-      expect(res.body.message.content).toBe('こんにちは！');
-      expect(res.body.message.sender_id).toBe(user1.user.id);
-      expect(res.body.message.room_id).toBe(roomId);
-      expect(res.body.message.type).toBe('text');
+    it('★ 文の投稿は 400 (スタンプだけ)', async () => {
+      const res = await post(user1.token, { content: 'こんにちは！' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/スタンプだけ/);
     });
 
     it('should reject empty message', async () => {
-      const res = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
-        .set('Authorization', `Bearer ${user1.token}`)
-        .send({ content: '' });
-
+      const res = await post(user1.token, { content: '', type: 'stamp' });
       expect(res.status).toBe(400);
     });
 
     it('should reject non-member from sending', async () => {
-      const res = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
-        .set('Authorization', `Bearer ${user3.token}`)
-        .send({ content: '侵入メッセージ' });
-
+      const res = await post(user3.token, { content: '00000000-0000-4000-8000-000000000000', type: 'stamp' });
       expect(res.status).toBe(403);
     });
 
     it('should reject without auth', async () => {
-      const res = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
-        .send({ content: 'no auth' });
-
+      const res = await post(null, { content: 'no auth', type: 'stamp' });
       expect(res.status).toBe(401);
     });
   });
@@ -83,8 +73,7 @@ describe('Messages API', () => {
     beforeEach(async () => {
       // Send multiple messages
       for (let i = 1; i <= 25; i++) {
-        await request(app)
-          .post(`/api/rooms/${roomId}/messages`)
+        await postText(roomId)
           .set('Authorization', `Bearer ${user1.token}`)
           .send({ content: `メッセージ${i}` });
       }

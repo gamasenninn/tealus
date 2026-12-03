@@ -10,6 +10,7 @@ import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { listenOnFreePort, settle, socketClients } from '../helpers/socket.mts';
 import { app, server as appServer } from '../../src/app.mts';
+import { postText } from '../helpers/postText.mts';
 
 type Broadcast = { message_id: string; reactions: Array<Record<string, unknown>> };
 
@@ -38,7 +39,7 @@ describe('Socket.IO — リアクションの知らせ (#488)', () => {
     b = { id: ub.user.id, token: ub.token };
     roomId = (await request(app).post('/api/rooms').set('Authorization', `Bearer ${a.token}`)
       .send({ name: 'リアクションの部屋', member_ids: [b.id] })).body.room.id;
-    msgId = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${a.token}`)
+    msgId = (await postText(roomId).set('Authorization', `Bearer ${a.token}`)
       .send({ content: 'A の投稿' })).body.message.id;
   });
   afterEach(() => { closeAll(); });

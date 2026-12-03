@@ -9,6 +9,7 @@ import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { app, server as appServer } from '../../src/app.mts';
 import { pool } from '../../src/db/pool.mts';
+import { MAX_CONTENT_LENGTH } from '../../src/services/messageTypes.mts';
 
 type Ack = { ok: boolean; id?: string; error?: string };
 
@@ -61,6 +62,16 @@ describe('#593 message:send の受け取りの返事', () => {
     const ack = await send(s, { room_id: roomId, content: 'x', reply_to: '00000000-0000-4000-8000-000000000000' });
     expect(ack.ok).toBe(false);
     expect(ack.error).toBeTruthy();
+  });
+
+  // ★ 本文の長さの上限 (K)。以前はこの確かめが REST の文の投稿 (contentLength.test) にしか無く、画面が使う socket には無かった。
+  //   12-04 に REST の文を止めた (見直し B-7) ので、こちらで見る
+  it('★ 本文は上限までは通り (本番の最長の約 2 万字も)、超えたら ok: false と「長すぎます」', async () => {
+    const s = await connect(a.token);
+    expect((await send(s, { room_id: roomId, content: 'あ'.repeat(25_000) })).ok).toBe(true);
+    const ack = await send(s, { room_id: roomId, content: 'a'.repeat(MAX_CONTENT_LENGTH + 1) });
+    expect(ack.ok).toBe(false);
+    expect(ack.error).toMatch(/長すぎます/);
   });
 
   it('空の本文は ok: false', async () => {

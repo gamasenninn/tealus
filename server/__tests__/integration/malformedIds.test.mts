@@ -10,6 +10,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 const BAD = 'not-a-uuid';
 
@@ -26,7 +27,7 @@ describe('#543 壊れた ID', () => {
     const u = await createTestUser({ login_id: 'EMP001', display_name: '自分' });
     token = u.token;
     roomId = (await request(app).post('/api/rooms').set(auth()).send({ name: '部屋', member_ids: [] })).body.room.id;
-    msgId = (await request(app).post(`/api/rooms/${roomId}/messages`).set(auth()).send({ content: 'タグを付ける投稿' })).body.message.id;
+    msgId = (await postText(roomId).set(auth()).send({ content: 'タグを付ける投稿' })).body.message.id;
   });
 
   it('★★ 壊れた中身のスタンプは 400 で断り、部屋の一覧は読める', async () => {

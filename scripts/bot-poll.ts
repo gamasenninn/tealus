@@ -88,7 +88,9 @@ async function pollAndReply(): Promise<void> {
 
         const reply = generateReply(msg);
         if (reply) {
-          await apiCall('POST', `/api/rooms/${room.id}/messages`, { content: reply });
+          // ★ 返すのはボットの投稿の口 (配信・通知・AI 通知が付く)。2026-12-04 までは /api/rooms/:id/messages で、
+          //   配信も通知も無い「誰にも届かない投稿」になっていた (その口は今はスタンプだけ)
+          await apiCall('POST', '/api/bot/push', { room_id: room.id, content: reply });
           console.log(`🤖 Reply: ${reply}`);
         }
       }

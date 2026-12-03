@@ -10,6 +10,7 @@ import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/d
 import { createTestUser } from '../helpers/auth.mts';
 import { listenOnFreePort, settle, socketClients } from '../helpers/socket.mts';
 import { app, server as appServer } from '../../src/app.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TagsEvent = { message_id: string; room_id: string; tags: Array<{ id: string; name: string; is_todo: boolean; is_done: boolean; priority: number }> };
 
@@ -41,7 +42,7 @@ describe('Socket.IO — タグの知らせ (#496)', () => {
     // A が作る = A が部屋の管理者。B・C は一般のメンバー
     roomId = (await request(app).post('/api/rooms').set(auth(a.token))
       .send({ name: 'タグの部屋', member_ids: [b.id, c.id] })).body.room.id;
-    msgId = (await request(app).post(`/api/rooms/${roomId}/messages`).set(auth(a.token))
+    msgId = (await postText(roomId).set(auth(a.token))
       .send({ content: 'A の投稿' })).body.message.id;
   });
   afterEach(() => { closeAll(); });

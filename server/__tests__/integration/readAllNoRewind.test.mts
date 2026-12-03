@@ -6,6 +6,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 test('★ 既読の位置が最新の投稿より先にあっても、「すべて既読」で戻らない', async () => {
   await setupTestDb();
@@ -15,7 +16,7 @@ test('★ 既読の位置が最新の投稿より先にあっても、「すべ�
     const b = await createTestUser({ login_id: 'EMP5532', display_name: 'B' });
     const roomId = (await request(app).post('/api/rooms/direct').set('Authorization', `Bearer ${a.token}`)
       .send({ partner_id: b.user.id })).body.room.id;
-    await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${a.token}`).send({ content: 'x' });
+    await postText(roomId).set('Authorization', `Bearer ${a.token}`).send({ content: 'x' });
     // 別の端末がより先まで読んだ状態 (「すべて既読」が最新を読んだあと・書く前に入った既読)
     const ahead = new Date(Date.now() + 60_000);
     await getTestPool().query(

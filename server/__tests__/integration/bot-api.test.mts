@@ -6,6 +6,7 @@ import { pool } from '../../src/db/pool.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { MEDIA_ROOT } from '../../src/middleware/upload.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -228,8 +229,7 @@ describe('Bot API', () => {
 
       // Wait a bit then send
       await new Promise(r => setTimeout(r, 100));
-      await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '新着メッセージ' });
 
@@ -244,8 +244,7 @@ describe('Bot API', () => {
 
     it('#485-1 ★ 共有 MCP の get_messages はこの口を使う。各メッセージにサーバーの時間帯の時刻 created_at_local を添える', async () => {
       // ★ 最初は /api/rooms/:id/messages だけに足して、MCP 経由では届いていなかった (MCP はこの口を呼ぶ)
-      await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '時刻の確認' });
 

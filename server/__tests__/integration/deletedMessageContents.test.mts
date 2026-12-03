@@ -9,6 +9,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -26,7 +27,7 @@ describe('削除した本文の退避と、管理者による確認・戻し', (
       .send({ name: '部屋', member_ids: [] })).body.room.id;
   });
 
-  const post = async (content: string) => (await request(app).post(`/api/rooms/${roomId}/messages`)
+  const post = async (content: string) => (await postText(roomId)
     .set('Authorization', `Bearer ${member.token}`).send({ content })).body.message.id as string;
   const del = (id: string) => request(app).delete(`/api/rooms/${roomId}/messages/${id}`).set('Authorization', `Bearer ${member.token}`);
 

@@ -9,6 +9,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('タグの使用回数と消した投稿', () => {
   let token: string;
@@ -31,7 +32,7 @@ describe('タグの使用回数と消した投稿', () => {
     expect((await request(app).post(`/api/rooms/${roomId}/tags`).set('Authorization', `Bearer ${token}`).send({ name: 'やること', is_todo: true })).status).toBe(201);
     const ids: string[] = [];
     for (const c of ['残す', '消す']) {
-      const id = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${token}`).send({ content: c })).body.message.id;
+      const id = (await postText(roomId).set('Authorization', `Bearer ${token}`).send({ content: c })).body.message.id;
       const r = await request(app).post(`/api/messages/${id}/tags`).set('Authorization', `Bearer ${token}`).send({ name: 'やること' });
       expect([200, 201]).toContain(r.status);
       ids.push(id);
@@ -58,7 +59,7 @@ describe('タグの使用回数と消した投稿', () => {
     expect(find((await get('/api/bot/tags', botToken)).body.tags)?.total_usage).toBe(1);
   });
   it('使われていないタグは 0 のまま一覧に出る', async () => {
-    const id = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${token}`).send({ content: 'x' })).body.message.id;
+    const id = (await postText(roomId).set('Authorization', `Bearer ${token}`).send({ content: 'x' })).body.message.id;
     await request(app).post(`/api/messages/${id}/tags`).set('Authorization', `Bearer ${token}`).send({ name: '一度だけ' });
     await request(app).delete(`/api/rooms/${roomId}/messages/${id}`).set('Authorization', `Bearer ${token}`);
     const tag = (await get(`/api/rooms/${roomId}/tags`)).body.tags.find((x: { name: string }) => x.name === '一度だけ');

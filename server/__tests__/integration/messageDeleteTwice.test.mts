@@ -13,6 +13,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('消した投稿をもう一度消す', () => {
   let token: string;
@@ -33,7 +34,7 @@ describe('消した投稿をもう一度消す', () => {
   const del = (id: string) => request(app).delete(`/api/rooms/${roomId}/messages/${id}`).set('Authorization', `Bearer ${token}`);
 
   it('★ 2 回目も 200 だが、webhook は 1 回だけ・更新時刻は 1 回目のまま', async () => {
-    const id = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${token}`)
+    const id = (await postText(roomId).set('Authorization', `Bearer ${token}`)
       .send({ content: '消すもの' })).body.message.id as string;
 
     expect((await del(id)).status).toBe(200);
@@ -52,7 +53,7 @@ describe('消した投稿をもう一度消す', () => {
   });
 
   it('★ 同時に 2 本来ても、webhook は 1 回・退避は 1 行 (見直しの任意)', async () => {
-    const id = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${token}`)
+    const id = (await postText(roomId).set('Authorization', `Bearer ${token}`)
       .send({ content: '同時に消す' })).body.message.id as string;
     const [a, b] = await Promise.all([del(id), del(id)]);
     expect([a.status, b.status]).toEqual([200, 200]);

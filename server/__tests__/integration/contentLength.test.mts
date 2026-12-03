@@ -6,6 +6,7 @@ import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { MAX_CONTENT_LENGTH } from '../../src/services/messageTypes.mts';
+import { postText } from '../helpers/postText.mts';
 
 type T = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -24,16 +25,17 @@ describe('本文の長さの上限', () => {
   const big = 'a'.repeat(MAX_CONTENT_LENGTH + 1);   // ★ 英字で試す (日本語だと受け取りの 100KB で先に 413 になる)
   const ok = 'あ'.repeat(25_000);   // ★ 本番の最長 (約 2 万字) は通る
 
-  it('★ 投稿: 上限までは通り、超えたら 400', async () => {
+  // ★ 2026-12-04 見直し B-7 からこの口はスタンプだけ (文は 400)。長さは種類より先に見るので、超えたら「長すぎます」で断る。
+  //   画面の文の投稿 (socket) の上限は socket/messageSendAck が見る
+  it('★ 投稿: 超えたら 400 (長すぎます)', async () => {
     const post = (content: string) => request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${u.token}`).send({ content });
-    expect((await post(ok)).status).toBe(201);
     const res = await post(big);
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/長すぎます/);
   });
 
   it('★ 編集も同じ上限', async () => {
-    const m = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${u.token}`).send({ content: 'はじめ' })).body.message;
+    const m = (await postText(roomId).set('Authorization', `Bearer ${u.token}`).send({ content: ok })).body.message;   // ★ 本番の最長 (約 2 万字) の投稿を置いて、編集で超えさせる
     const res = await request(app).put(`/api/rooms/${roomId}/messages/${m.id}`).set('Authorization', `Bearer ${u.token}`).send({ content: big });
     expect(res.status).toBe(400);
   });

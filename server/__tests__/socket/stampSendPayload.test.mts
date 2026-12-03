@@ -97,9 +97,9 @@ describe("#9' スタンプを送る: 送る中身", () => {
     expect(emitted[0].reply_to_message).toEqual(expect.objectContaining({ id: target, content: '元の投稿', sender_display_name: 'スタンプの人' }));
   });
 
-  it('★ REST のテキスト (stamp 以外) は今までどおり何も付けない (#9 は触らない)', async () => {
+  it('★ REST のテキスト (stamp 以外) は 400 で断り、何も配らない (2026-12-04 見直し B-7。以前は誰にも届かない投稿を作れた)', async () => {
     const res = await send({ content: 'REST のテキスト https://example.com' });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(400);
     await settle();
     expect(emitted).toEqual([]);
     expect(recorded.push).toEqual([]);

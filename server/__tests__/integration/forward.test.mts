@@ -2,6 +2,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('Message Forward (#166)', () => {
   let user1: Awaited<ReturnType<typeof createTestUser>>;
@@ -39,8 +40,7 @@ describe('Message Forward (#166)', () => {
   describe('POST /api/rooms/:id/messages with forwarded_from', () => {
     it('should create a forwarded message with forwarded_from reference', async () => {
       // Send original message to roomA
-      const origRes = await request(app)
-        .post(`/api/rooms/${roomA}/messages`)
+      const origRes = await postText(roomA)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '元のメッセージです' });
 
@@ -48,8 +48,7 @@ describe('Message Forward (#166)', () => {
       const origId = origRes.body.message.id;
 
       // Forward to roomB
-      const fwdRes = await request(app)
-        .post(`/api/rooms/${roomB}/messages`)
+      const fwdRes = await postText(roomB)
         .set('Authorization', `Bearer ${user2.token}`)
         .send({ content: '元のメッセージです', forwarded_from: origId });
 
@@ -59,8 +58,7 @@ describe('Message Forward (#166)', () => {
     });
 
     it('should accept messages without forwarded_from (backward compatible)', async () => {
-      const res = await request(app)
-        .post(`/api/rooms/${roomA}/messages`)
+      const res = await postText(roomA)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '普通のメッセージ' });
 
@@ -72,15 +70,13 @@ describe('Message Forward (#166)', () => {
   describe('GET /api/rooms/:id/messages attaches forwarded_from_message', () => {
     it('should include forwarded_from_message with room_name and sender info', async () => {
       // Send original to roomA
-      const origRes = await request(app)
-        .post(`/api/rooms/${roomA}/messages`)
+      const origRes = await postText(roomA)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '転送される元メッセージ' });
       const origId = origRes.body.message.id;
 
       // Forward to roomB
-      await request(app)
-        .post(`/api/rooms/${roomB}/messages`)
+      await postText(roomB)
         .set('Authorization', `Bearer ${user2.token}`)
         .send({ content: '転送される元メッセージ', forwarded_from: origId });
 
@@ -100,15 +96,13 @@ describe('Message Forward (#166)', () => {
 
     it('should return forwarded_from_message as null when original is deleted', async () => {
       // Send original
-      const origRes = await request(app)
-        .post(`/api/rooms/${roomA}/messages`)
+      const origRes = await postText(roomA)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '削除される予定の元メッセージ' });
       const origId = origRes.body.message.id;
 
       // Forward
-      await request(app)
-        .post(`/api/rooms/${roomB}/messages`)
+      await postText(roomB)
         .set('Authorization', `Bearer ${user2.token}`)
         .send({ content: '削除される予定の元メッセージ', forwarded_from: origId });
 
@@ -129,8 +123,7 @@ describe('Message Forward (#166)', () => {
     });
 
     it('should not include forwarded_from_message for normal messages', async () => {
-      await request(app)
-        .post(`/api/rooms/${roomA}/messages`)
+      await postText(roomA)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '普通のメッセージ' });
 

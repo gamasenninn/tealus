@@ -2,6 +2,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('Message Delete API', () => {
   let user1: Awaited<ReturnType<typeof createTestUser>>;
@@ -31,8 +32,7 @@ describe('Message Delete API', () => {
   describe('DELETE /api/rooms/:id/messages/:msgId', () => {
     it('should soft-delete own message', async () => {
       // Send a message
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '削除テスト' });
       const msgId = msgRes.body.message.id;
@@ -55,8 +55,7 @@ describe('Message Delete API', () => {
 
     // ★ #522 画像・動画・ファイルも、消したあとに部屋の一覧へファイルの場所を返していた (画面は隠していたが中身は配っていた)
     it('消した投稿には、一覧でファイルを付けない (他のメンバーから見ても)', async () => {
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '添付つき' });
       const msgId = msgRes.body.message.id;
@@ -77,7 +76,7 @@ describe('Message Delete API', () => {
     // ★ 改善ループ 10-13 の 3.: リンクのプレビュー・リアクション・タグは消した投稿にも付いたまま返っていた。
     //   画面は「削除されました」しか出さないので見えないが、AI の道具 (共有 MCP) はこの JSON をそのまま渡す
     it('★ 消した投稿には、リンクのプレビュー・リアクション・タグも付けない', async () => {
-      const msgId = (await request(app).post(`/api/rooms/${roomId}/messages`)
+      const msgId = (await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`).send({ content: 'https://example.com を見て' })).body.message.id;
       const p = getTestPool();
       await p.query(`INSERT INTO link_previews (message_id, url, title, description) VALUES ($1, 'https://example.com', '題名', '説明')`, [msgId]);
@@ -102,8 +101,7 @@ describe('Message Delete API', () => {
 
     it('should reject deleting other users message', async () => {
       // user1 sends
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: '他人のメッセージ' });
 
@@ -125,8 +123,7 @@ describe('Message Delete API', () => {
     it('should reject non-member', async () => {
       const user3 = await createTestUser({ login_id: 'EMP003', display_name: '佐藤次郎' });
 
-      const msgRes = await request(app)
-        .post(`/api/rooms/${roomId}/messages`)
+      const msgRes = await postText(roomId)
         .set('Authorization', `Bearer ${user1.token}`)
         .send({ content: 'テスト' });
 

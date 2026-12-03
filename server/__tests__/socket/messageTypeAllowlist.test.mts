@@ -77,9 +77,18 @@ describe('投稿の種類を口ごとに限る', () => {
   describe('REST の新規メッセージ', () => {
     const send = (body: Record<string, unknown>) => request(app).post(`/api/rooms/${roomId}/messages`)
       .set('Authorization', `Bearer ${human.token}`).send({ content: '本文', ...body });
-    it('text と stamp は通る', async () => {
-      expect((await send({})).status).toBe(201);
+    it('stamp は通る', async () => {
       expect((await send({ content: stampId, type: 'stamp' })).status).toBe(201);
+    });
+    // ★ 2026-12-04 見直し B-7 (小野さん「7、8やってよい」): 以前は text も通ったが、この口は配信も通知も無く、
+    //   「DB にだけ入って誰にも届かない投稿」になった。画面は文を socket で送る。外から文を送るのは /api/bot/push
+    it('★ text (type なしも) は 400 で、投稿は増えない。断る文で別の口を案内する', async () => {
+      const before = await count('text');
+      const res = await send({});
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/\/api\/bot\/push/);
+      expect((await send({ type: 'text' })).status).toBe(400);
+      expect(await count('text')).toBe(before);
     });
     it.each(['system', 'form', 'image', 'x'])('★ %s は 400 で、投稿は増えない', async (type) => {
       const before = await count(type);

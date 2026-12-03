@@ -11,6 +11,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -47,8 +48,7 @@ describe('Prompt History API', () => {
 
   /** メッセージを投稿して id を返す */
   async function send(token: string, room: string, content: string, extra: Record<string, unknown> = {}): Promise<string> {
-    const res = await request(app)
-      .post(`/api/rooms/${room}/messages`)
+    const res = await postText(room)
       .set('Authorization', `Bearer ${token}`)
       .send({ content, ...extra });
     return res.body.message.id;

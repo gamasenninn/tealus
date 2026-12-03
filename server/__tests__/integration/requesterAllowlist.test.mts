@@ -11,6 +11,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 describe('印つきの呼び出しは許した口だけ', () => {
   let bot: { token: string; id: string };
@@ -29,7 +30,7 @@ describe('印つきの呼び出しは許した口だけ', () => {
     human = { token: h.token, id: h.user.id };
     roomId = (await request(app).post('/api/rooms').set('Authorization', `Bearer ${human.token}`)
       .send({ name: '両方いる部屋', member_ids: [bot.id] })).body.room.id;
-    messageId = (await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${bot.token}`)
+    messageId = (await postText(roomId).set('Authorization', `Bearer ${bot.token}`)
       .send({ content: 'bot の投稿' })).body.message.id;
   });
 

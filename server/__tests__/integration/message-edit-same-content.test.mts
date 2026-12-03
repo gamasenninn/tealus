@@ -2,6 +2,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 /**
  * 文字の投稿を同じ文のまま保存しても版を積まない (2026-10-16、改善ループ 7 回目の小さいもの)
@@ -22,7 +23,7 @@ describe('PUT /api/rooms/:id/messages/:msgId — 同じ文', () => {
     const room = await request(app).post('/api/rooms').set('Authorization', `Bearer ${user.token}`)
       .send({ name: 'テスト', member_ids: [other.user.id] });
     roomId = room.body.room.id;
-    const msg = await request(app).post(`/api/rooms/${roomId}/messages`).set('Authorization', `Bearer ${user.token}`)
+    const msg = await postText(roomId).set('Authorization', `Bearer ${user.token}`)
       .send({ content: 'こんにちは' });
     msgId = msg.body.message.id;
   });

@@ -5,7 +5,7 @@
  * ★ 転送元 (`forwarded_from`) は**送り手がメンバーである部屋の投稿**だけ (画面の転送は自分の部屋から)
  * ★ 満たさなければ投稿ごと断る (利用者判断)。参照だけ外すと「返信」が単独の発言に変わるため
  * ★ 無い投稿と、読めない部屋の投稿は同じ扱い (区別して返さない)
- * 口: #1 socket message:send / #9 REST POST /messages / #8 音声 (返信先だけ)
+ * 口: #1 socket message:send / #9 REST POST /messages (12-04 からスタンプだけ) / #8 音声 (返信先だけ)
  * ★ メディアの転送 (#4) は以前から転送元の部屋のメンバーかを確かめている (routes/media.mts)
  */
 import type { AddressInfo } from 'node:net';
@@ -33,6 +33,7 @@ describe('#482 返信先・転送元に指せる投稿', () => {
   let r3: string; // a はメンバーでない
   const msg: Record<'inR1' | 'inR2' | 'inR3', string> = { inR1: '', inR2: '', inR3: '' };
   let sock: ClientSocket;
+  let stampId: string;
 
   const post = async (room: string, sender: string, content: string) => (await getTestPool().query<{ id: string }>(
     `INSERT INTO messages (room_id, sender_id, content, type) VALUES ($1, $2, $3, 'text') RETURNING id`, [room, sender, content])).rows[0].id;
@@ -57,6 +58,8 @@ describe('#482 返信先・転送元に指せる投稿', () => {
     msg.inR1 = await post(r1, ub.user.id, '部屋 1 の投稿');
     msg.inR2 = await post(r2, ub.user.id, '部屋 2 の投稿');
     msg.inR3 = await post(r3, ub.user.id, '部屋 3 の投稿');
+    const pack = (await getTestPool().query<{ id: string }>(`INSERT INTO stamp_packs (name, created_by) VALUES ('束', $1) RETURNING id`, [ua.user.id])).rows[0].id;
+    stampId = (await getTestPool().query<{ id: string }>(`INSERT INTO stamps (pack_id, file_path, label) VALUES ($1, 'stamps/p/0.png', 'a') RETURNING id`, [pack])).rows[0].id;
     sock = await new Promise<ClientSocket>((resolve, reject) => {
       const s = Client(`http://localhost:${port}`, { auth: { token: a.token }, transports: ['websocket'] });
       s.on('connect', () => resolve(s));
@@ -85,9 +88,10 @@ describe('#482 返信先・転送元に指せる投稿', () => {
     it('参照なしは通る', async () => { expect(await viaSocket({})).toBe(1); });
   });
 
-  describe('#9 REST POST /api/rooms/:id/messages', () => {
+  // ★ 2026-12-04 見直し B-7 からこの口はスタンプだけ。返信のスタンプは画面で作れるので、スタンプで確かめる
+  describe('#9 REST POST /api/rooms/:id/messages (スタンプ)', () => {
     const send = (body: Record<string, unknown>) => request(app).post(`/api/rooms/${r1}/messages`)
-      .set('Authorization', `Bearer ${a.token}`).send({ content: '送ります', ...body });
+      .set('Authorization', `Bearer ${a.token}`).send({ content: stampId, type: 'stamp', ...body });
     it('同じ部屋の投稿への返信は 201', async () => { expect((await send({ reply_to: msg.inR1 })).status).toBe(201); });
     it('★ 別の部屋の投稿への返信は 403、投稿は増えない', async () => {
       const before = await count(r1);

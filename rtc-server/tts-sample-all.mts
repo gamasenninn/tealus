@@ -63,8 +63,9 @@ async function sendVoiceMessage(token: string, filePath: string, text?: string):
 
 async function sendTextMessage(token: string, content: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const data = JSON.stringify({ content });
-    const req = http.request(`${TEALUS_API}/api/rooms/${ROOM_ID}/messages`, {
+    // ★ ボットの投稿の口で送る (2026-12-04 から /api/rooms/:id/messages はスタンプだけ)
+    const data = JSON.stringify({ room_id: ROOM_ID, content });
+    const req = http.request(`${TEALUS_API}/api/bot/push`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { postText } from '../helpers/postText.mts';
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -29,8 +30,7 @@ describe('Tags API', () => {
     roomId = roomRes.body.room.id;
 
     // Create message
-    const msgRes = await request(app)
-      .post(`/api/rooms/${roomId}/messages`)
+    const msgRes = await postText(roomId)
       .set('Authorization', `Bearer ${user1.token}`)
       .send({ content: 'テストメッセージ' });
     messageId = msgRes.body.message.id;
