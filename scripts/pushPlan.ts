@@ -18,7 +18,15 @@ export interface PushPlan {
 export function planPush(a: { dry: boolean; headSha: string; remoteMainSha: string | null }): PushPlan {
   if (a.dry) return { pushCi: null, promoteToMain: false, note: 'dry' };
   if (a.remoteMainSha === a.headSha) return { pushCi: null, promoteToMain: false, note: 'up-to-date' };
-  return { pushCi: [`HEAD:refs/heads/${CI_BRANCH}`], promoteToMain: true, note: null };
+  return { pushCi: [`${a.headSha}:refs/heads/${CI_BRANCH}`], promoteToMain: true, note: null };   // ★ sha で送る (HEAD は送る間に動きうる)
+}
+
+/**
+ * main へ送る refspec。★ CI が見た sha そのものを送る (HEAD ではない)。
+ * 2026-12-03: CI を待つ間に手元で次の commit を作ったら、緑のあと HEAD (CI を通っていない commit) を送ろうとして保護に断られた
+ */
+export function promoteRefspec(ciSha: string): string {
+  return `${ciSha}:refs/heads/main`;
 }
 
 /**

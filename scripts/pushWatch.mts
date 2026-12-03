@@ -21,7 +21,7 @@
  *        npm run push -- --dry   (★ push せず、いまの HEAD の CI だけ見る)
  */
 import { execFileSync, execFile } from 'node:child_process';
-import { planPush, CI_BRANCH, isProtectionRace } from './pushPlan.ts';
+import { planPush, CI_BRANCH, isProtectionRace, promoteRefspec } from './pushPlan.ts';
 
 const DRY = process.argv.includes('--dry');
 const sh = (cmd: string, args: string[]): string =>
@@ -93,7 +93,8 @@ if (code === 0) {
     // ★ 12-03: 緑と出た直後は、GitHub がまだ結果を数え終えておらず保護に断られることがある (GH006)。そのときだけ少し待って打ち直す
     for (let attempt = 1; ; attempt++) {
       try {
-        console.log(sh('git', ['push', 'origin', 'HEAD:refs/heads/main']) || '(push 済み)');
+        // ★ CI が見た sha を送る (待っている間に手元で commit を足しても、確かめていない commit を送らない)
+        console.log(sh('git', ['push', 'origin', promoteRefspec(sha)]) || '(push 済み)');
         console.log(`★★★★ main を ${sha.slice(0, 7)} へ進めました`);
         break;
       } catch (e) {
