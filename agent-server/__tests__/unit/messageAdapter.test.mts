@@ -38,7 +38,7 @@ describe('extractPromptFromMessage', () => {
   test('ファイルメッセージ', () => {
     const result = extractPromptFromMessage({
       type: 'file',
-      media: [{ file_name: 'report.pdf' }],
+      media: [{ file_name: 'report.pdf', mime_type: 'application/pdf', file_size: 1024 }],   // ★ 本体が送る形 (webhookMessage) のまま
     });
     expect(result).toContain('report.pdf');
   });

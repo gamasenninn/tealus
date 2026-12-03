@@ -22,8 +22,9 @@ export interface WebhookMessage {
   } | null;
   sender?: WebhookSender;
   transcription?: WebhookTranscription | null;
-  /** media 系 message の添付 (media/messageAdapter が消費) */
-  media?: Array<{ file_path?: string; mime_type?: string; file_name?: string | null }>;
+  /** media 系 message の添付 (media/messageAdapter が消費)。★ 形は本体の services/webhookMessage.mts と同じ (copiesAcrossPackages が突き合わせる)。
+   *  置き場の道 (file_path) は本体が載せない (中身は bot の口で取りに行く。構造レビュー 1 回目の 6) */
+  media?: Array<{ file_name: string | null; mime_type: string | null; file_size: number | null }>;
   /** message.updated イベント: 編集前の本文 (#338 Phase 2 編集トリガーが消費) */
   previous_content?: string | null;
   /** message.updated イベント: 編集者 */

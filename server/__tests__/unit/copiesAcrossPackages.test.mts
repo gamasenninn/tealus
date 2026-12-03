@@ -49,4 +49,15 @@ describe('写しの突き合わせ', () => {
     expect(server).not.toContain('findLastIndex');
     expect(courier).not.toContain('lastIndexOf(cursor)');
   });
+
+  it('★ AI へ渡す便の添付 (media) の形: 送る側 (本体 webhookMessage) と受ける側 (agent-server の型) で同じ項目 (構造レビュー 1 回目の 6)', () => {
+    // 受ける側だけ file_path を当てにし、file_size を知らなかった。送る側は file_path を載せない (置き場の道は AI に渡さない)
+    const mediaFields = (p: string) => {
+      const block = read(p).match(/export interface WebhookMessage \{([\s\S]*?)\n\}/)?.[1] ?? '';
+      const inner = block.match(/media\?: Array<\{ ([^}]*) \}>/)?.[1];
+      expect([p, inner === undefined]).toEqual([p, false]);   // 空振りで「どちらも無い = 一致」にしない
+      return inner!.split(';').map((f) => f.trim().match(/^(\w+)\??:/)?.[1]).filter(Boolean).sort();
+    };
+    expect(mediaFields('agent-server/src/types.mts')).toEqual(mediaFields('server/src/services/webhookMessage.mts'));
+  });
 });
