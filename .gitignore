@@ -99,3 +99,6 @@ report/
 
 # 設定を書き換える前の 1 つ前の版 (agent-server/src/lib/keepPrevious.mts、2026-10-30)
 *.prev
+
+# npm run upgrade-walk の作業場所 (途中で落ちると残る。scripts/upgradeWalk.mts)
+server/.upgrade-walk-*/
