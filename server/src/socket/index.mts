@@ -10,6 +10,7 @@ import { registerReadHandler } from './handlers/read.mts';
 import { registerTypingHandler } from './handlers/typing.mts';
 import { registerCallHandler } from './handlers/call.mts';
 import { setViewing, removeSocket } from './viewingRooms.mts';
+import { addOnlineSocket, removeOnlineSocket, getOnlineUserIds } from './presence.mts';
 import type { SocketUser } from '../types.mts';
 import { errorText } from '../utils/logFormat.mts';
 import { socketAuthRejectLine } from './authReject.mts';
@@ -19,8 +20,9 @@ import { isRoomMember } from '../services/roomMembership.mts';
 
 const GUEST_ROOM = 'role:guest';
 
-// Online users: userId -> Set of socketIds
-const onlineUsers = new Map<string, Set<string>>();
+// ★ オンラインの人の台帳は presence.mts (構造レビュー 1 回目の 5。通話の部品との import の輪を切った)。
+//   getOnlineUserIds は今までどおりここからも取れる (routes/users が使う)
+export { getOnlineUserIds };
 
 // UUID validation (= 6/9 DoS crash fix、client から non-UUID で room:join 送られて
 // pool.query が Postgres 22P02 throw → unhandledRejection で process exit していた)
@@ -34,10 +36,6 @@ export function refreshSocketUser(io: Server, userId: string, patch: Partial<Pic
   for (const s of io.of('/').sockets.values()) {
     if (s.user?.id === userId) Object.assign(s.user, patch);
   }
-}
-
-export function getOnlineUserIds(): string[] {
-  return Array.from(onlineUsers.keys());
 }
 
 export function setupSocketHandlers(io: Server): void {
@@ -98,11 +96,9 @@ export function setupSocketHandlers(io: Server): void {
     }
 
     // Track online status
-    if (!onlineUsers.has(userId)) {
-      onlineUsers.set(userId, new Set());
+    if (addOnlineSocket(userId, socket.id)) {
       socket.broadcast.except(GUEST_ROOM).emit('user:online', { user_id: userId });
     }
-    onlineUsers.get(userId)!.add(socket.id);
 
     // Room join/leave
     socket.on('room:join', async (roomId: unknown) => {
@@ -148,13 +144,8 @@ export function setupSocketHandlers(io: Server): void {
       logger.info(`Client disconnected: ${socket.user.display_name} (${socket.id})`);
       removeSocket(socket.id);   // #475 見ていた部屋も消す
 
-      const sockets = onlineUsers.get(userId);
-      if (sockets) {
-        sockets.delete(socket.id);
-        if (sockets.size === 0) {
-          onlineUsers.delete(userId);
-          socket.broadcast.except(GUEST_ROOM).emit('user:offline', { user_id: userId });
-        }
+      if (removeOnlineSocket(userId, socket.id)) {
+        socket.broadcast.except(GUEST_ROOM).emit('user:offline', { user_id: userId });
       }
     });
   });

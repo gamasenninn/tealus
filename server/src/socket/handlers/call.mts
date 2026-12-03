@@ -4,7 +4,7 @@ import { logger } from '../../utils/logger.mts';
 import { pool } from '../../db/pool.mts';
 import { sendPushToUser } from '../../services/push.mts';
 import * as capabilityWatcher from '../../services/capabilityWatcher.mts';
-import { getOnlineUserIds } from '../index.mts';
+import { getOnlineUserIds } from '../presence.mts';
 import { isRoomMember } from '../../services/roomMembership.mts';
 import { isUuid } from '../../utils/uuid.mts';
 import { insertSystemMessage } from '../../services/systemMessage.mts';
