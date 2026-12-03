@@ -35,6 +35,10 @@ if (!process.env.OPENAI_API_KEY) {
 //   既定の ~/.tealus/cc-queue はこの機械では本番の受け箱そのもので、配達役 (courier) が見ている。
 //   受け付けを本体に移すと、本文に `@cc-` を含むテストの投稿が本番の受け箱に行を足し、**実在の班を起こす**
 //   別名の設定 (cc-aliases.json) も本番の server/config/ を読まないよう、無いファイルを指しておく
+// ★ 12-03 見直し A-3: LINE の失敗の記録も本番の ~/.tealus に書かない
+if (!process.env.LINE_FAILED_DIR) {
+  process.env.LINE_FAILED_DIR = path.join(os.tmpdir(), `tealus-test-line-failed-${process.pid}`);
+}
 if (!process.env.CC_QUEUE_DIR) {
   process.env.CC_QUEUE_DIR = path.join(os.tmpdir(), `tealus-test-cc-queue-${process.pid}`);
 }

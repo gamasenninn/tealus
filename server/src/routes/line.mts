@@ -19,6 +19,7 @@ import path from 'node:path';
 import type { Server } from 'socket.io';
 import { pool } from '../db/pool.mts';
 import { runAsUser } from '../db/userContext.mts';
+import { recordLineFailure } from '../services/lineFailedLog.mts';
 import { verifyLineSignature } from '../services/lineSignature.mts';
 import { fetchLineContent, fetchLineStickerImage, saveLineContentToFile } from '../services/lineBridge.mts';
 import type { FetchLike } from '../services/lineBridge.mts';
@@ -146,13 +147,22 @@ const imageSetBuffer = new ImageSetBuffer({
   flushDelayMs: Number(process.env.LINE_IMAGESET_FLUSH_MS) || DEFAULT_FLUSH_DELAY_MS,
   maxWaitMs: Number(process.env.LINE_IMAGESET_MAX_WAIT_MS) || DEFAULT_MAX_WAIT_MS,
   onFlush: async (ctx, images, meta) => {
-    const { message } = await postImagesToTealus({
+    // ★ 12-03 見直し A-3: 束の投稿が失敗したら、保存済みのファイルの道と部屋を残す (例外は今までどおりバッファの記録へ)
+    const posted = await postImagesToTealus({
       roomId: ctx.roomId,
       sender: ctx.sender,
       mediaInfos: images.map((i) => i.mediaInfo),
       content: imageSetContent(ctx.content, images.length, meta),   // ★ #646 欠けたまま投稿するときは本文で知らせる
       io: ctx.io,
+    }).catch((err) => {
+      recordLineFailure('image-set', err, {
+        roomId: ctx.roomId,
+        content: imageSetContent(ctx.content, images.length, meta),
+        images: images.map((i) => ({ relativePath: i.mediaInfo.relativePath, fileName: i.mediaInfo.fileName, mimeType: i.mediaInfo.mimeType, fileSize: i.mediaInfo.fileSize, lineMessageId: i.lineMessageId })),
+      });
+      throw err;
     });
+    const { message } = posted;
     // ★ #490 束のどの 1 枚が引用されても同じ投稿へ引き当てる
     await linkPosted(images.map((i) => i.lineMessageId).filter((id): id is string => !!id), message?.id, ctx.roomId);
   },
@@ -226,7 +236,12 @@ export function dispatchEvent(
   options: DispatchOptions = {}
 ): Promise<DispatchResult> {
   const botUserId = options.config?.botUserId || BOT_USER_ID;
-  return botUserId ? runAsUser(botUserId, () => dispatchEventInner(event, options)) : dispatchEventInner(event, options);
+  const run = botUserId ? runAsUser(botUserId, () => dispatchEventInner(event, options)) : dispatchEventInner(event, options);
+  // ★ 12-03 見直し A-3: 失敗した便は LINE が再送しないので、event をファイルに残す (あとで流し直せる)。例外は今までどおり呼ぶ側へ
+  return run.catch((err) => {
+    recordLineFailure('event', err, { event });
+    throw err;
+  });
 }
 
 async function dispatchEventInner(
