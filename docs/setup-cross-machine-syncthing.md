@@ -2,6 +2,8 @@
 
 受け箱を書くプロセス (本体。2026-12-02 より前の版は agent-server、`CC_INTAKE=server` なら本体) と Claude Code が **別マシン**で動く構成で、cc-tealus bridge (Tealus → Claude Code wake-up) を成立させるための setup 手順。Syncthing で `~/.tealus/cc-queue/` を P2P sync することで、各機の inotify / `tail -F` が local file として動作する。
 
+> ★★ **2026-12-04: 新しく入れるならこの手順は使わず、HTTP でつなぐ [`setup-cc-remote.md`](setup-cc-remote.md) を使ってください** (どれを選ぶかは [`setup-cc-tealus-bridge.md`](setup-cc-tealus-bridge.md) の「受け取り方は 4 通り」)。この手順は、すでに Syncthing で動いている環境のために残しています。
+>
 > **本ドキュメントの位置付け**: HTTP transport ([#264](https://github.com/gamasenninn/tealus/issues/264)) が構造的な本命解だが、実装着手前の **当面の繋ぎ解**。tealus-mcp が将来 HTTP 化したら本 setup は不要になる。
 
 ---

@@ -11,7 +11,6 @@
 
 両方をセットアップすると、Claude Code session が **Tealus 上の能動的なメンバー**として振る舞えるようになります。「session が Tealus でメッセージを書く」「Tealus でユーザーが session を呼ぶ」が両方 1 つの操作 fabric として機能します。
 
-> ★ **`@cc-` を受け付ける (見つけて受け箱に書く) のは、既定では agent-server です。** `server/.env` と `agent-server/.env` の両方に
 > ★ **2026-12-02 から受け付けは設定によらず本体だけ**です (agent-server の古い受け付けを消した。`CC_INTAKE` は要りません)。agent-server が無くても CC ブリッジが使えます ([#650](https://github.com/gamasenninn/tealus/issues/650)、docs/14)。
 > この文書の「agent-server」は本体と読み替えてください:
 > - `CC_SKIP_SENDER_IDS` などの `CC_*` は `server/.env` に、別名は `server/config/cc-aliases.json` に置く (agent-server 側に残っていると本体の起動ログに warn が出ます)
@@ -570,6 +569,12 @@ agent-server が書くのは `~/.tealus/cc-queue/{project}.jsonl` の 1 行だ�
 | B | `listen-tealus` (http mode) | session 自身の Monitor (接続コマンド) | 別マシン ([`setup-cc-remote.md`](setup-cc-remote.md)) |
 | **C** | **PaneDeck のペイン** + `handle-tealus` | **PaneDeck のトリガー** | PaneDeck でペインを並べて動かしている |
 | **D** | **herdr の中の Claude** + `handle-tealus` | **配達役** (`courier/`、[docs/12](12_配達役設計.md)) | 本体と同じ機械で、画面を開かずに班を動かしたい (2026-11-19〜 LP班・オントロジー本班) |
+
+★★ **どれを選ぶか (2026-12-04)**
+- 本体と**同じ機械**で班を動かす → **D (配達役) が標準**。本体の運用者のところでは全班がこれで動いています。PaneDeck を使っているなら C
+- **別の機械**の Claude Code → **B** ([`setup-cc-remote.md`](setup-cc-remote.md))
+- A は 1 つの session を試しに動かすときだけ (30 分で切れる、下を参照)
+- Syncthing で受け箱を写す手順 ([`setup-cross-machine-syncthing.md`](setup-cross-machine-syncthing.md)) は B ができる前の繋ぎです。新しく入れるなら B を使ってください
 
 ★ **A/B の弱さは「起こす仕組みが session の寿命に預けられている」こと**です。Monitor は最長 30 分で黙って切れ、張り直しを忘れると受け手が黙って耳を失います (2026-09-20 に 7 時間、誰も待っていなかった)。C は起こす仕組みを、ペインと同じだけ生きている PaneDeck の 1 か所に移します。**落ちるときはツールバーに理由が出る** (黙らない)。
 
