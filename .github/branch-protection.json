@@ -9,7 +9,8 @@
       "agent-server-test (24)",
       "courier-test (24)",
       "rtc-server-typecheck (24)",
-      "cli-test (24)"
+      "cli-test (24)",
+      "upgrade-walk"
     ]
   },
   "enforce_admins": true,

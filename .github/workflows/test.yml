@@ -303,7 +303,7 @@ jobs:
 
   # ★ 前のタグの DB から main へ上がるかを毎回なぞる (再評価の 3、2026-12-03。release-checklist §3.5 の npm run upgrade-walk を CI で)。
   #   前のタグの migrate で DB を作り → 行を入れ → main の migrate を 2 回 → 行が残るか → 本体を起動して /api/health。
-  #   ★ まだ必須のチェックには入れていない (安定を見てから .github/branch-protection.json に足す)
+  #   ★ 2026-12-03 18:1x に必須のチェックに入れた (6 回とも緑を見てから。.github/branch-protection.json)
   upgrade-walk:
     runs-on: ubuntu-latest
     steps:
