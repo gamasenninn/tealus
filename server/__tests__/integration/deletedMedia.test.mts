@@ -10,6 +10,9 @@ import { createTestUser } from '../helpers/auth.mts';
 import request from 'supertest';
 import { app } from '../../src/app.mts';
 import { isMediaHidden } from '../../src/services/deletedMedia.mts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runInRequest } from '../../src/db/userContext.mts';
 
 let roomId: string;
 let userId: string;
@@ -113,5 +116,30 @@ describe('部屋を削除したときの添付 (#602)', () => {
     await attach(keep, 'images/602-shared.png');
     await request(app).delete(`/api/rooms/${gone}`).set('Authorization', `Bearer ${token}`);
     expect(await isMediaHidden('images/602-shared.png', getTestPool())).toBe(false);
+  });
+});
+
+/**
+ * ★★ 2026-12-03: RLS (docs/17) を効かせた 12-02 17:21 から、/media の配信は「要求の中・利用者なし」(= 誰でもない) で
+ *   投稿の表を引き、0 行 = 「どの投稿も使っていない」と読んで、消した投稿の添付を隠さなくなっていた (本番の記録で確かめた)。
+ *   上のテストは isMediaHidden を要求の外 (= 素通り) から呼んでいたので気づけなかった。ここは本物の /media を通す
+ */
+describe('/media の配信 (本物の口)', () => {
+  const write = (rel: string) => {
+    const full = path.join(process.env.MEDIA_ROOT!, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, 'x');
+  };
+
+  it('★★ 削除した投稿だけが使っていた添付は 404 (要求の中・利用者なしでも)', async () => {
+    write('images/only-deleted.png');
+    write('images/live.png');
+    expect((await request(app).get('/media/images/only-deleted.png')).status).toBe(404);
+    expect((await request(app).get('/media/images/live.png')).status).toBe(200);
+  });
+
+  it('★ 判定は要求の中から呼ばれても同じ (サービスの中で口座を切り替える)', async () => {
+    expect(await runInRequest(() => isMediaHidden('images/only-deleted.png'))).toBe(true);
+    expect(await runInRequest(() => isMediaHidden('images/live.png'))).toBe(false);
   });
 });

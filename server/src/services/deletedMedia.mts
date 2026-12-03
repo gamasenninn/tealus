@@ -9,6 +9,7 @@
  *   記録にあり、生きている投稿が使っていなければ隠す
  */
 import { pool } from '../db/pool.mts';
+import { runAsSystem } from '../db/userContext.mts';
 import { logger } from '../utils/logger.mts';
 
 interface Queryable {
@@ -18,7 +19,15 @@ interface Queryable {
 /** relPath は /media からの相対パス (例: images/xxx.png)。message_media の file_path / thumbnail_path と同じ形 */
 let warnedNoRemovedMedia = false;
 
-export async function isMediaHidden(relPath: string, db: Queryable = pool): Promise<boolean> {
+/**
+ * ★★ #673 RLS: /media の配信は認証の前の口 (= 要求の中・利用者なし) なので、そのまま引くと「誰でもない」で投稿の表が 0 行に見え、
+ *   消した投稿の添付を隠さなくなる (12-02 17:21〜12-03 に本番で起きていた)。判定は本体自身の仕事なので、人のいない仕事の口座で流す (docs/17 §3.4)
+ */
+export function isMediaHidden(relPath: string, db: Queryable = pool): Promise<boolean> {
+  return runAsSystem(() => isMediaHiddenInner(relPath, db));
+}
+
+async function isMediaHiddenInner(relPath: string, db: Queryable): Promise<boolean> {
   let r: { used: number; live: boolean | null; removed: boolean };
   try {
     ({ rows: [r] } = await db.query<{ used: number; live: boolean | null; removed: boolean }>(
