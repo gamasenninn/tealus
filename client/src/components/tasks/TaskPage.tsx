@@ -14,10 +14,12 @@
  * ★ 共有 (11-30、docs/16 §7.1): 「直す」で「部屋の人に共有する」(部屋なしでは付けられない)。他人が共有したものは
  *   自分の一覧に混ぜず、下に「共有されたもの」として持ち主の名前つきで出す (見るだけ・印刷しない)。
  *   絞りの「共有」を選ぶと共有されたものだけを出し、そのときは印刷にも出る (§8-8 の 4「絞りで選べば出せる」)
+ * ★ 部屋のアプリ (12-05、§5.2): `/tasks?room=<ID>` か `?room=here` で開くと、最初からその部屋で絞る。「戻る」を出さず、
+ *   見出しの数はその部屋の分。枠の中では「元の会話」を外側の画面で開く。見える範囲の決まりは変えない (絞りの初めの値が違うだけ)
  */
 import { useLocalToday, notifyTasksChanged } from '../../hooks/useLocalToday';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Printer, Plus, ChevronsDownUp, ChevronsUpDown, ChevronRight } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Task, TaskSection } from '../../types';
@@ -25,6 +27,7 @@ import { dueState, dueLabel, countOverdue } from '../../utils/taskDue';
 import './TaskPage.css';
 import { roomDisplayName } from '../../utils/roomName';
 import { sourceTarget, type SourceTarget } from '../../utils/taskSource';
+import { roomFromParam, isFramed } from '../../utils/taskRoomParam';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'decide', label: '決める' },
@@ -77,7 +80,10 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [status, setStatus] = useState<string | undefined>(undefined);
-  const [room, setRoom] = useState('');
+  // 部屋のアプリとして開いたときの部屋 (§5.2)。マルチトークの帯 (embedded) は URL を見ない
+  const [params] = useSearchParams();
+  const [appRoom] = useState(() => (embedded ? '' : roomFromParam(params.get('room'))));
+  const [room, setRoom] = useState(appRoom);
   const [roomLabel, setRoomLabel] = useState('');
   const [loading, setLoading] = useState(true);
   // 印刷の「〜時点」は引けた時刻 (改善ループ 141。以前は最後に描き直した時刻で、中身と食い違った)
@@ -128,8 +134,11 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
   const rooms = useMemo(() => {
     const list = groupByRoom(viewShared ? sharedTasks : tasks).map((g) => ({ key: g.key, name: g.name }));
-    return room && !list.some((r) => r.key === room) ? [...list, { key: room, name: roomLabel }] : list;
-  }, [tasks, sharedTasks, viewShared, room, roomLabel]);
+    if (!room || list.some((r) => r.key === room)) return list;
+    // 絞っている部屋が表示に無いとき (済みへ切り替えた・部屋のアプリでまだタスクが無い) も選択肢に残す
+    const name = roomLabel || myRooms?.find((r) => r.id === room)?.name || 'この部屋';
+    return [...list, { key: room, name }];
+  }, [tasks, sharedTasks, viewShared, room, roomLabel, myRooms]);
   // 足す先: 部屋を 1 つに絞っているときはその部屋 (「部屋なし」・全部のときは部屋なし)
   const addRoom = room && room !== NO_ROOM ? rooms.find((r) => r.key === room) ?? null : null;
   const byRoom = useCallback((list: Task[]) => (room ? list.filter((t) => (t.room_id ?? NO_ROOM) === room) : list), [room]);
@@ -162,15 +171,20 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     }
   };
 
+  /** 自分の部屋の一覧 (「直す」の選択肢・部屋のアプリの部屋の名前)。引くのは 1 回だけ */
+  const loadMyRooms = useCallback(() => {
+    api.getRooms()
+      .then((d) => setMyRooms((d.rooms || []).map((r) => ({ id: r.id, name: roomDisplayName(r, '1 対 1') }))))
+      .catch((err) => { setMyRooms([]); setError(err instanceof Error ? err.message : String(err)); });
+  }, []);
+  // 部屋のアプリ: まだタスクの無い部屋でも名前を出せるように、最初に引いておく
+  useEffect(() => { if (appRoom) loadMyRooms(); }, [appRoom, loadMyRooms]);
+
   const startEdit = (t: Task) => {
     setDraft({ title: t.title, note: t.note ?? '', section: t.section, due: t.due_date ?? '', room: t.room_id ?? '', shared: !!t.shared });
     setEditing(t.id);
     // 部屋の選択肢は、はじめて「直す」を開いたときに 1 回だけ引く
-    if (myRooms === null) {
-      api.getRooms()
-        .then((d) => setMyRooms((d.rooms || []).map((r) => ({ id: r.id, name: roomDisplayName(r, '1 対 1') }))))
-        .catch((err) => { setMyRooms([]); setError(err instanceof Error ? err.message : String(err)); });
-    }
+    if (myRooms === null) loadMyRooms();
   };
   /** 「直す」の部屋の選択肢。今の部屋が一覧に無くても (抜けた部屋など) 残す */
   const roomOptions = (t: Task): RoomOption[] => {
@@ -199,13 +213,17 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   };
 
   // 保留は数えない (時間稼ぎが効くように。一覧には出す)
-  const remaining = tasks.filter((t) => t.status !== 'done' && t.section !== 'held').length;
+  // 部屋のアプリでは、いま絞っている部屋の分だけを数える (ふつうの画面は今までどおり全部)
+  const counted = appRoom ? byRoom(tasks) : tasks;
+  const remaining = counted.filter((t) => t.status !== 'done' && t.section !== 'held').length;
   const today = useLocalToday();   // ★ 改善ループ 141: 開きっぱなしで 0 時を越しても印が前の日のままにならない
-  const overdue = countOverdue(tasks, today);
+  const overdue = countOverdue(counted, today);
 
   // 「元の会話」へ飛ぶ。行き先の決まりは utils/taskSource (自分の一覧と共有されたもので同じ)
   const openSource = (src: SourceTarget) => {
     if (embedded && onOpenSource) onOpenSource({ id: src.roomId, name: src.name, msgId: src.msgId });
+    // 部屋のアプリの枠の中で画面を移ると、枠の中に Tealus がもう 1 つ出る。外側の画面で開く
+    else if (isFramed()) window.open(`/rooms/${src.roomId}?msg=${src.msgId}`, '_top');
     else navigate(`/rooms/${src.roomId}?msg=${src.msgId}`);
   };
   /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */
@@ -239,7 +257,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   return (
     <div className={embedded ? 'task-page embedded' : 'task-page'}>
       <header className="task-header no-print">
-        {!embedded && <button className="task-back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/talk'))} aria-label="戻る"><ArrowLeft size={22} /></button>}
+        {!embedded && !appRoom && <button className="task-back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/talk'))} aria-label="戻る"><ArrowLeft size={22} /></button>}
         <h1>タスク{status === undefined && <span className="task-count">{remaining}</span>}
           {overdue > 0 && <span className="task-overdue-count" aria-label={`期限切れ ${overdue} 件`}>{overdue}</span>}
         </h1>

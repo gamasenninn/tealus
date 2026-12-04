@@ -549,4 +549,68 @@ describe('TaskPage', () => {
       expect(document.querySelector('.task-error')).toBeNull();
     });
   });
+
+  describe('部屋のアプリとして開く (docs/16 §5.2、2026-12-05)', () => {
+    const renderAt = (url: string) => render(<MemoryRouter initialEntries={[url]}><TaskPage /></MemoryRouter>);
+
+    it('★ ?room=<ID> で開くと、最初からその部屋のタスクだけ。「戻る」は出さない', async () => {
+      renderAt('/tasks?room=r1');
+      await screen.findByText('ビルドしてよいか');
+      expect(screen.getAllByRole('region').map((g) => g.getAttribute('aria-label'))).toEqual(['開発']);
+      expect(screen.queryByText('返事を待つ')).toBeNull();
+      expect(screen.queryByRole('button', { name: '戻る' })).toBeNull();
+      expect((screen.getByLabelText('部屋') as HTMLSelectElement).value).toBe('r1');
+    });
+
+    it('★ 見出しの数は、その部屋の残りだけを数える', async () => {
+      renderAt('/tasks?room=r1');
+      await screen.findByText('ビルドしてよいか');
+      expect(document.querySelector('.task-count')?.textContent).toBe('2');
+    });
+
+    it('★ 足すと、その部屋に入る', async () => {
+      renderAt('/tasks?room=r1');
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      expect(screen.getByText('# 開発 に足します')).toBeTruthy();
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '新しい用事' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith(expect.objectContaining({ title: '新しい用事', room_id: 'r1' })));
+    });
+
+    it('★ まだタスクの無い部屋でも、部屋の名前を出して、足す先にできる', async () => {
+      renderAt('/tasks?room=r3');
+      await waitFor(() => expect(screen.getByRole('option', { name: '検査' })).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      expect(screen.getByText('# 検査 に足します')).toBeTruthy();
+    });
+
+    it('★ 上の絞りを「すべて」に戻せば、ほかの部屋のタスクも見える', async () => {
+      renderAt('/tasks?room=r1');
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.change(screen.getByLabelText('部屋'), { target: { value: '' } });
+      expect(screen.getByText('返事を待つ')).toBeTruthy();
+    });
+
+    it('room が無ければ今までどおり (全部の部屋・「戻る」あり)', async () => {
+      renderAt('/tasks');
+      await screen.findByText('ビルドしてよいか');
+      expect(screen.getAllByRole('region')).toHaveLength(3);
+      expect(screen.getByRole('button', { name: '戻る' })).toBeTruthy();
+    });
+
+    it('★ 枠の中では、「元の会話」は枠の中でなく外側の画面で開く (枠の中に Tealus がもう 1 つ出ない)', async () => {
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      const top = Object.getOwnPropertyDescriptor(window, 'top');
+      Object.defineProperty(window, 'top', { configurable: true, value: {} });
+      try {
+        renderAt('/tasks?room=r1');
+        fireEvent.click(await screen.findByRole('button', { name: /元の会話/ }));
+        expect(open).toHaveBeenCalledWith('/rooms/r1?msg=m1', '_top');
+        expect(navigate).not.toHaveBeenCalled();
+      } finally {
+        if (top) Object.defineProperty(window, 'top', top);
+      }
+    });
+  });
 });
