@@ -56,3 +56,28 @@ test('部屋の設定のほかの道具は、今までどおり足される', ()
   expect(cfg['dbhub-mysql']).toBeDefined();
   expect(cfg.tealus).toBeDefined();
 });
+
+// ★ 2026-12-04 監査 1 — 12-01 17:00 の社内DB検索で、部屋に足した dbhub-mysql が付かないまま始まり「利用できない」で終わった。
+//   npx の手元の写しが無く、その依頼の最中に初めて取り込まれていた (写しの日付が 12-01 17:00)。
+//   待つ指定 (required + 60 秒) は tealus にしか無く、ほかの道具は codex の既定 (待たずに始める・起動 10 秒) だった
+type Def = { command: string; required?: boolean; startup_timeout_sec?: number };
+
+test('★ 部屋に足した道具も、付くまで待ってから始める (required・待ち 60 秒)', () => {
+  writeRoomMcp({ 'dbhub-mysql': { command: 'npx', args: ['-y', 'dbhub'], env: {} } });
+  const cfg = buildLightV2McpConfig(ws) as Record<string, Def>;
+  expect(cfg['dbhub-mysql'].required).toBe(true);
+  expect(cfg['dbhub-mysql'].startup_timeout_sec).toBe(60);
+});
+
+test('部屋の設定で required: false・待ちの秒数を書いてあれば、それを使う (無くても困らない道具は待たせない)', () => {
+  writeRoomMcp({ extra: { command: 'npx', args: ['-y', 'x'], env: {}, required: false, startup_timeout_sec: 20 } });
+  const cfg = buildLightV2McpConfig(ws) as Record<string, Def>;
+  expect(cfg.extra.required).toBe(false);
+  expect(cfg.extra.startup_timeout_sec).toBe(20);
+});
+
+test('作業場所のファイルの道具 (workspace-fs) は起動の待ちだけ延ばす (付かなくても、ほかの依頼は止めない)', () => {
+  const cfg = buildLightV2McpConfig(ws) as Record<string, Def>;
+  expect(cfg['workspace-fs'].startup_timeout_sec).toBe(60);
+  expect(cfg['workspace-fs'].required).toBeUndefined();
+});

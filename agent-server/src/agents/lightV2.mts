@@ -161,6 +161,25 @@ export function buildLightV2CodexOptions(mcp_servers: Record<string, CodexConfig
   return codexOpts;
 }
 
+/** 道具の起動を待つ秒数の既定。codex の既定は 10 秒で、npx の手元の写しが無いと間に合わない (tealus-mcp で 16.5 秒の実測) */
+const MCP_STARTUP_TIMEOUT_SEC = 60;
+
+/**
+ * ★ 2026-12-04 監査 1: tealus 以外の道具にも、起動の待ちを付ける。
+ *   12-01 17:00 の社内DB検索で、部屋に足した dbhub-mysql が付かないまま始まり、AI は「利用できない」と答えて終わった。
+ *   npx の手元の写しが無く、その依頼の最中に初めて取り込まれていた (10 秒では間に合わない)。記録には失敗の印が残らなかった。
+ * - 起動の待ち (startup_timeout_sec) は、書いていなければ 60 秒
+ * - `waitUntilReady` (部屋に足した道具): 書いていなければ required = 付くまで待ってから始める。付かなければその回は失敗として出る
+ *   (黙って道具なしで始めない)。無くても困らない道具は、部屋の設定に `"required": false` と書けば待たない
+ */
+function withStartupDefaults(def: CodexConfigObject, waitUntilReady: boolean): CodexConfigObject {
+  if (!def || typeof def !== 'object' || Array.isArray(def)) return def;
+  const d = { ...(def as Record<string, unknown>) };
+  if (d.startup_timeout_sec === undefined) d.startup_timeout_sec = MCP_STARTUP_TIMEOUT_SEC;
+  if (waitUntilReady && d.required === undefined) d.required = true;
+  return d as CodexConfigObject;
+}
+
 export function buildLightV2McpConfig(workspacePath: string | undefined): Record<string, CodexConfigObject> {
   const mcp_servers: Record<string, CodexConfigObject> = {};
 
@@ -175,7 +194,7 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
       required: true,
       // ★ required と組で要る。codex の既定の待ちは 10 秒で、npx の手元の写しが無い (版を上げた直後など) と
       //   16.5 秒かかり (roomMcpManager の実測)、その間は全部の回が失敗になる
-      startup_timeout_sec: 60,
+      startup_timeout_sec: MCP_STARTUP_TIMEOUT_SEC,
       env: {
         // ★ #564 依頼した人がいれば中継 (/tealus-scoped/<鍵>) に向ける = 本体がその人の部屋だけに絞る
         TEALUS_API_URL: tealusApiUrlForCurrentRequester(),
@@ -195,7 +214,7 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
       args: ['-y', FILESYSTEM_MCP_PACKAGE, normalizedPath],
       env: {},
     };
-    mcp_servers['workspace-fs'] = fsDef as unknown as CodexConfigObject;
+    mcp_servers['workspace-fs'] = withStartupDefaults(fsDef as unknown as CodexConfigObject, false);
   }
 
   // 3. ルーム固有 MCP (★ G-1 置き場は workspace の外 `_room-configs`。filesystem MCP の root = workspace から読まない)
@@ -212,7 +231,8 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
           logger.warn(`[LightV2] 部屋の mcp_config.json の tealus は使わない (本体班の組み立てを優先): ${roomMcpPath}`);
           delete roomServers.tealus;
         }
-        Object.assign(mcp_servers, roomServers);
+        // ★ 部屋に足した道具は、その部屋の仕事に要るもの。付くまで待つ (監査 1)
+        for (const [name, def] of Object.entries(roomServers)) mcp_servers[name] = withStartupDefaults(def, true);
       } catch (err) {
         const message = errorText(err);
         logger.warn(`[LightV2] Failed to load room MCP config: ${message}`);
@@ -224,7 +244,7 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
   // ★ リファクタリングループ 30: 読み方 (置き場・BOM・${VAR} の実体化 #573・filesystem を外す) は lib/globalMcpConfig の 1 か所
   try {
     for (const [name, def] of Object.entries(loadGlobalMcpServers<CodexConfigObject>())) {
-      if (!mcp_servers[name]) mcp_servers[name] = def;
+      if (!mcp_servers[name]) mcp_servers[name] = withStartupDefaults(def, false);   // 全体の道具 (検索など) は待ちだけ延ばす。付かなくても依頼は止めない
     }
   } catch (err) {
     const message = errorText(err);

@@ -239,7 +239,7 @@ DM ルームで以下のようなメッセージを送ってみる:
 
 > 💡 **3 種類の応答 tier を明示的に指定する prefix も使えます**:
 > - `/light <内容>` — Light v1 (gpt-4o-mini / gpt-5.4-mini、cost 重視、単純会話 / 単 room 要約)
-> - `/light2 <内容>` — Light v2 (codex SDK backed、cross-room 探索 / 多角 tool 操作で v1 より完結率高い、ステップ 9 参照)
+> - `/light2 <内容>` — `/light` の別名 (2026-12-04〜。どの Light が動くかは `AGENT_LIGHT_BACKEND`、ステップ 9.5 参照)
 > - `/deep <内容>` — Deep agent (Claude Code、long-running task / コード生成、Claude MAX 契約必要)
 >
 > prefix なしの場合は **Router LLM** が自動振分 (default)。
@@ -269,6 +269,8 @@ DM ルームで以下のようなメッセージを送ってみる:
 ### 8-2. ルーム単位の MCP 接続
 
 ルーム設定 → **「MCP 設定」** で、そのルームで有効にする MCP server (filesystem / web search / Tealus 自身など) を選べます。`agent-server/mcp_config.json` で利用可能な MCP を定義してから、UI でルームごとに ON/OFF します。
+
+> ★ **部屋に足した MCP は、付くまで待ってから AI が始めます** (2026-12-04〜)。起動を最大 60 秒待ち、付かなければその回は失敗として部屋に出ます (以前は待たずに始まり、AI が「その道具は利用できません」と答えて終わることがありました。npx の手元の写しが無い初回に起きます)。無くても困らない道具は、その MCP の定義に `"required": false` と書くと待ちません。待つ秒数は `"startup_timeout_sec"` で変えられます。
 
 ---
 
@@ -380,7 +382,7 @@ agent-server 再起動。これで `/light` / Router 自動振分は config 指�
 
 ### 9.5-3. `/light2` prefix の扱い
 
-`/light2` prefix は **config と独立**、常に V2 path に流れます (= 既存挙動 retain、ベータ user 互換)。`AGENT_LIGHT_BACKEND=v1` でも `/light2 ...` と書けば V2 が動く、staging 期間中は両立運用。
+`/light2` は **`/light` の別名**です (2026-12-04〜)。どの Light が動くかは `AGENT_LIGHT_BACKEND` で決まります (既定は v2)。以前は設定によらず v2 に流す別の道でしたが、既定が v2 になって同じ動きだったので 1 本にしました。
 
 ### 9.5-4. 自作 backend の plug interface
 
