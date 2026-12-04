@@ -201,6 +201,10 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
         TEALUS_USER_ID: config.TEALUS_BOT_ID,
         TEALUS_PASSWORD: config.TEALUS_BOT_PASS,
         ...tealusMcpToolEnv(),   // ★ #580 画像生成・PDF の vision の鍵 (3 か所で同じ一覧)
+        // ★ 2026-12-04 監査 7 (小野さん判断): 作ったファイル (Excel・PDF・グラフの画像) を部屋に渡せるよう、send_file を出す。
+        //   添付できるのは「この部屋の作業場所」の中だけ (tealus-mcp の lib/fileGuard: フォルダの外・「.」で始まるもの・鍵らしい名前・上限超えは断る)。
+        //   部屋の設定 (_room-configs)・ほかの部屋の作業場所・この機械のほかの場所は対象外。送り先は中継 (#564) が依頼した人の部屋に絞る
+        ...(workspacePath ? { TEALUS_FILE_ROOT: workspacePath.replace(/\\/g, '/') } : {}),
       },
     };
     mcp_servers.tealus = tealusDef as unknown as CodexConfigObject;

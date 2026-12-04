@@ -81,3 +81,16 @@ test('作業場所のファイルの道具 (workspace-fs) は起動の待ちだ�
   expect(cfg['workspace-fs'].startup_timeout_sec).toBe(60);
   expect(cfg['workspace-fs'].required).toBeUndefined();
 });
+
+// ★ 2026-12-04 監査 7 (小野さん「これはつくりたい」) — 作ったファイル (Excel・PDF・グラフの画像) を部屋に渡す。
+//   tealus-mcp の send_file は、添付してよいフォルダ (TEALUS_FILE_ROOT) を渡したときだけ出る。
+//   渡すのは「その部屋の作業場所」だけ (ほかの部屋の作業場所・この機械のほかの場所は添付できない)
+test('★ tealus の道具に、その部屋の作業場所を「添付してよいフォルダ」として渡す (send_file が出る)', () => {
+  const cfg = buildLightV2McpConfig(ws) as Record<string, { env: Record<string, string> }>;
+  expect(path.resolve(cfg.tealus.env.TEALUS_FILE_ROOT)).toBe(path.resolve(ws));
+});
+
+test('作業場所が無い依頼では、添付してよいフォルダを渡さない (send_file は出ない)', () => {
+  const cfg = buildLightV2McpConfig(undefined) as Record<string, { env: Record<string, string> }>;
+  expect(cfg.tealus.env.TEALUS_FILE_ROOT).toBeUndefined();
+});
