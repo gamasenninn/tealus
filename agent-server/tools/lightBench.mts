@@ -17,6 +17,10 @@ import { loadOrganonPolysemeForPrompt } from '../src/lib/organonContext.mts';
 import { loadVocabForPrompt } from '../src/lib/vocabContext.mts';
 import { partsFor } from '../src/lib/promptKnowledge.mts';
 import { todayLine } from '../src/lib/todayLine.mts';
+import { warmTealusMcpLaunch } from '../src/lib/tealusMcpLaunch.mts';
+import * as botApi from '../src/lib/botApi.mts';
+import { loadRecent } from '../src/lib/recentContext.mts';
+import { needsKnowledge } from '../src/lib/knowledgeNeed.mts';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -37,12 +41,26 @@ const workspacePath = path.join(config.WORKSPACE_ROOT ?? 'C:/app/tealus-workspac
 const parts = partsFor('lightV2');
 let systemPrompt = parts.includes('system') ? loadSystemPrompt() : '';
 if (extra) systemPrompt += `\n\n${extra.trim()}`;
-if (parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
-if (parts.includes('vocab')) systemPrompt += loadVocabForPrompt();
+const afterSystem = systemPrompt;   // 言葉の表は、直近を読んでから載せるかを決める (下)
 systemPrompt += `\n\n## ワークスペース\nファイル操作ツールを使う際は、以下のパスを使ってください:\n${workspacePath.replace(/\\/g, '/')}`;
 systemPrompt += `\n\n## 今日\n${todayLine()}`;
-const fullPrompt = `${systemPrompt}\n\n---\n\nユーザーの質問: 現在のルーム ID: ${roomId}\n\nユーザーの質問: ${question}`;
+// 部屋の直近 (本番は dispatcher が載せる)。--no-recent で以前の形
+let recent = '';
+let knowledge = true;
+if (!args.includes('--no-recent')) {
+  await botApi.login();
+  const r = await loadRecent(roomId, flag('--request-id'));
+  recent = r.block;
+  // 部屋に足した道具の有無は見ていない (bench は道具を足していない部屋で使う)
+  if (!args.includes('--knowledge')) knowledge = needsKnowledge({ hasRoomTools: false, recentTypes: r.types, isReply: false, requestHasMedia: false, text: question });
+}
+if (knowledge) {
+  const k = (parts.includes('organon') ? loadOrganonPolysemeForPrompt() : '') + (parts.includes('vocab') ? loadVocabForPrompt() : '');
+  systemPrompt = afterSystem + k + systemPrompt.slice(afterSystem.length);
+}
+const fullPrompt = `${systemPrompt}\n\n---\n\nユーザーの質問: 現在のルーム ID: ${roomId}${recent}\n\nユーザーの質問: ${question}`;
 
+if (!args.includes('--npx')) await warmTealusMcpLaunch();   // 本番は起動時に 1 回調べてある。--npx で以前の起こし方
 const mcp = buildLightV2McpConfig(workspacePath);
 const opts = buildLightV2CodexOptions(mcp);
 opts.config = { ...(opts.config as Record<string, unknown>), ...extraConfig } as typeof opts.config;
@@ -74,7 +92,7 @@ for await (const ev of events as AsyncGenerator<{ type: string; item?: Record<st
 console.log(JSON.stringify({
   label, total_sec: Number(sec()), first_tool_sec: Number(firstTool || 0), tools: tools.length,
   input: usage.input_tokens, cached: usage.cached_input_tokens, output: usage.output_tokens,
-  prompt_chars: fullPrompt.length, thread: thread.id,
+  prompt_chars: fullPrompt.length, knowledge, thread: thread.id,
 }));
 console.log(tools.join('\n'));
 console.log(`--- answer ---\n${answer}`);

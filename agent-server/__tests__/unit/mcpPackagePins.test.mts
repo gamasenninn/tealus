@@ -36,9 +36,11 @@ test('★★ 3 か所 (Light v2・Deep・ルームごと) とも TEALUS_MCP_PACK
   // ★ 設定を組み立てて見ない: Light v2 は bot のログイン情報が無いと tealus を入れないので、
   //   CI (.env 無し) では tealus が無く落ちた (2026-10-15)。ソースで確かめる (機械に依存しない)
   const root = path.join(__dirname, '../../src');
-  for (const f of ['agents/lightV2.mts', 'agents/deep.mts', 'mcp/roomMcpManager.mts']) {
+  for (const f of ['lib/tealusMcpLaunch.mts', 'agents/deep.mts', 'mcp/roomMcpManager.mts']) {
     expect(fs.readFileSync(path.join(root, f), 'utf8')).toMatch(/args: \['-y', TEALUS_MCP_PACKAGE\]/);
   }
+  // ★ 2026-12-04: Light v2 (Deep の codex も同じ組み立て) は起こし方を lib/tealusMcpLaunch.mts に聞く (手元の写しを直接起こす。無ければ npx)
+  expect(fs.readFileSync(path.join(root, 'agents/lightV2.mts'), 'utf8')).toMatch(/\.\.\.tealusMcpLaunch\(\)/);
 });
 
 test('★★ src の中に tealus-mcp の版を直書きしない (mcpPackages.mts の 1 か所だけ)', () => {

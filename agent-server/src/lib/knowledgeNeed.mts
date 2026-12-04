@@ -1,0 +1,35 @@
+/**
+ * 組織の言葉の表 (organon と語彙) を、この依頼に載せるかを決める (2026-12-04 性能の改善ループ 2 周目 C、小野さん判断)。
+ *
+ * ★ 以前はどの依頼にも毎回 約 1.1 万トークン載っていた (私たちの指示文の 75%。「今日は何日?」にも載る)。
+ *   効くのは、社内 DB を引くとき (言葉 ↔ 列の値) と、音声・画像・帳票から名前を読むとき (別名 → 正規名)。
+ * ★ 部屋ごとに人が設定する形にしない (設定し忘れた部屋で黙って精度が落ちる)。依頼ごとに、見えている事実で決める。
+ * ★ 迷う形は載せる側に倒す。載せ過ぎは遅くなるだけだが、載せ忘れは名前の読み違いになる。
+ * ★ ここで決めるのは通常の依頼 (dispatcher の Light / Deep) だけ。委譲・統合・声の会話は今までどおり毎回載せる。
+ */
+
+/** 中身に名前や業務の言葉が出やすい投稿の種類 */
+const MEDIA_TYPES = new Set(['voice', 'video', 'image', 'file']);
+/** 依頼文に出たら載せる語 */
+const HINT = /議事録|文字起こし|書き起こし|読み取|名刺|帳票|伝票|OCR|音声|動画|録音|DB|データベース|検索して|調べて/i;
+
+export interface KnowledgeNeedInput {
+  /** 部屋に道具 (社内 DB など) が足してあるか */
+  hasRoomTools: boolean;
+  /** 直近の投稿の種類。読めなかったときは null */
+  recentTypes: string[] | null;
+  /** 依頼が返信の形か */
+  isReply: boolean;
+  /** 依頼の投稿に添付があるか */
+  requestHasMedia: boolean;
+  /** 依頼文 */
+  text: string;
+}
+
+export function needsKnowledge(input: KnowledgeNeedInput): boolean {
+  if (process.env.AGENT_KNOWLEDGE_ALWAYS === '1' || process.env.AGENT_KNOWLEDGE_ALWAYS === 'true') return true;
+  if (input.hasRoomTools || input.isReply || input.requestHasMedia) return true;
+  if (input.recentTypes === null) return true;
+  if (input.recentTypes.some((t) => MEDIA_TYPES.has(t))) return true;
+  return HINT.test(input.text);
+}

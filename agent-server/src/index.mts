@@ -7,6 +7,7 @@
 import * as config from './config.mts';
 import { logger } from './lib/logger.mts';
 import { app } from './app.mts';
+import { warmTealusMcpLaunch } from './lib/tealusMcpLaunch.mts';
 import { initializeAgentWithRetry } from './setup/register.mts';
 import { closeAllRoomMcp } from './mcp/roomMcpManager.mts';
 import { pendingRooms, setPendingObserver } from './webhook/dispatcher.mts';
@@ -59,6 +60,9 @@ const server = app.listen(config.PORT, async () => {
 
   // ★ 会話の逐語を 1 週間で消す (#389)。会話モードが使われない間も効かせる (書き込み時だけでは残っていた)
   startVoiceLogJanitor();
+
+  // ★ 2026-12-04: tealus の道具の手元の写しの場所を調べておく (次の依頼から node で直接起こす。待たない・失敗しても npx のまま)
+  void warmTealusMcpLaunch();
 
   // エージェント初期化（Bot APIログイン、ルーム取得、MCP接続）
   // ★ #581 つながるまで試し直す (本体より先に起きても、本体が上がれば AI が返事をする)

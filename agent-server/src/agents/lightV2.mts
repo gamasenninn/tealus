@@ -39,7 +39,8 @@ import * as lightRegistry from './lightRegistry.mts';
 import { briefError } from '../lib/briefError.mts';
 import { tealusApiUrlForCurrentRequester } from '../lib/requesterContext.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
-import { FILESYSTEM_MCP_PACKAGE, TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.mts';
+import { FILESYSTEM_MCP_PACKAGE } from '../lib/mcpPackages.mts';
+import { tealusMcpLaunch } from '../lib/tealusMcpLaunch.mts';
 import { readRoomConfig, readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
 import { todayLine } from '../lib/todayLine.mts';
 import { moveCodexRollout, codexHomePath } from '../lib/codexRollout.mts';
@@ -186,8 +187,8 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
   // 1. Tealus MCP
   if (config.TEALUS_BOT_ID && config.TEALUS_BOT_PASS) {
     const tealusDef: McpServerDef = {
-      command: 'npx',
-      args: ['-y', TEALUS_MCP_PACKAGE],
+      // ★ 2026-12-04: 手元の写しの場所が分かっていれば node で直接起こす (npx を通すだけで毎回 約 3.3 秒かかっていた)。分からなければ npx
+      ...tealusMcpLaunch(),
       // ★ 2026-10-18 codex 0.162.1 は MCP を裏で遅れて付ける。tealus-mcp (npx github:) は起動に 3〜4 秒かかり、
       //   AI が最初に見た一覧に tealus が無いと「接続できない」で諦める (10-17・10-18 の朝礼の議事録)。
       //   required にすると codex は付くまで待ってから始める (付かなければその回は失敗として出る)
@@ -303,12 +304,14 @@ export interface ProcessLightV2Args {
   prompt: string;
   workspacePath: string;
   suppressAutoPost?: boolean;
+  /** 言葉の表 (organon と語彙) を載せるか。書かなければ載せる (lib/knowledgeNeed.mts。2026-12-04 性能 2 周目 C) */
+  knowledge?: boolean;
 }
 
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true }: ProcessLightV2Args): Promise<string | null> {
   let lastAgentMessage: string | null = null;
   // ★★★ #431 stream の途中で原因が分かったら覚えておく。**最後の例外より確かなことがある** ——
   //   2026-09-11 の採用者環境では、断定的な 400 本文が先に来て、両義な codex の落ち跡が後に来た。
@@ -362,9 +365,9 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
       if (memory) systemPrompt += `\n\n## 記憶\n${memory}`;
     }
     // #276 follow-up: organon polyseme.sql_mapping を DB 検索精度向上のため inject
-    if (parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
+    if (knowledge && parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
     // vocab inject: STT vocab (別名→正規名) を OCR/文章読みの正規化用に inject (opt-in)
-    if (parts.includes('vocab')) systemPrompt += loadVocabForPrompt();
+    if (knowledge && parts.includes('vocab')) systemPrompt += loadVocabForPrompt();
     if (workspacePath) {
       const normalizedPath = workspacePath.replace(/\\/g, '/');
       systemPrompt += `\n\n## ワークスペース\nファイル操作ツールを使う際は、以下のパスを使ってください:\n${normalizedPath}`;

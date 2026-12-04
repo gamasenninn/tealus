@@ -53,6 +53,12 @@ describe('#439 Step 0 — buildLightPrompt の特性化', () => {
     );
   });
 
+  it('★ 部屋の直近は、返信先のあと・質問の前に入る (2026-12-04 性能 2 周目 B)', () => {
+    expect(buildLightPrompt('R1', 'Q1', ' / 返信先: X', '', '\n\n## この部屋の直近\n- [a] b')).toBe(
+      '現在のルーム ID: R1 / 返信先: X\n\n## この部屋の直近\n- [a] b\n\nユーザーの質問: Q1',
+    );
+  });
+
   it('★ Light には organon / 語彙が入らない (★★ agent 側が自分で読むため)', () => {
     const out = buildLightPrompt('R1', 'Q1');
     expect(out).not.toContain('<<ORG>>');
@@ -69,6 +75,17 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
     expect(buildDeepPrompt('R1', 'Q1', '', '\n依頼した人: 小野哲')).toContain('現在のルーム ID: R1\n依頼した人: 小野哲\n');
   });
 
+  it('★ Deep にも部屋の直近が入る (ルーム ID の行の続き)', () => {
+    expect(buildDeepPrompt('R1', 'Q1', '', '', '\n\n## この部屋の直近\n- [a] b')).toContain('現在のルーム ID: R1\n\n## この部屋の直近\n- [a] b\n\n## 文脈は Tealus から読む');
+  });
+
+  it('★ 言葉の表が要らない依頼では、organon も語彙も付けない (2026-12-04 性能 2 周目 C。決めるのは lib/knowledgeNeed.mts)', () => {
+    const out = buildDeepPrompt('R1', 'Q1', '', '', '', false);
+    expect(out.endsWith('ユーザーの質問: Q1')).toBe(true);
+    expect(out).not.toContain('<<ORG>>');
+    expect(out).not.toContain('<<VOC>>');
+  });
+
   it('★ 末尾は「質問 → organon → 語彙」の順 (★★ 並べ方は経路ごとに違うので固定する)', () => {
     const out = buildDeepPrompt('R1', 'Q1');
     expect(out.endsWith('ユーザーの質問: Q1<<ORG>><<VOC>>')).toBe(true);
@@ -83,7 +100,7 @@ Tealus MCP ツール（tealus サーバー）を使って情報を取得し、�
 
 ## 文脈は Tealus から読む
 あなたは Tealus というコンテキスト空間の中で動いています。記憶や推測に頼らず、答える前に Tealus を読みに行ってください:
-1. まず get_messages でこのルームの直近の会話を確認する (limit=10〜20)
+1. このルームの直近は、上に「この部屋の直近」として載っていればそれを読む。載っていない・足りないときは get_messages で確認する (limit=10〜20)
 2. 添付 (画像・動画・音声・PDF・ファイル) があれば get_message_media で中身を見る。動画・音声の話している内容は transcribe_media
 3. もっと前の話・別の部屋の話は search_messages (q / since / until / room_id) で探す。別の部屋は list_rooms で ID を引く
 「あなたが覚えていること」ではなく「Tealus 上で今起きていること」を真実として扱ってください。

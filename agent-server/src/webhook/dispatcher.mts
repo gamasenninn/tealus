@@ -2,6 +2,8 @@
  * Dispatcher
  * DM/グループ判定 → メンション検知 → Router → Light/Deep 振り分け
  */
+import { loadRecent } from '../lib/recentContext.mts';
+import { needsKnowledge } from '../lib/knowledgeNeed.mts';
 import { logger } from '../lib/logger.mts';
 import * as config from '../config.mts';
 import * as botApi from '../lib/botApi.mts';
@@ -228,7 +230,20 @@ export function stripAutoPostMark(content: string | null | undefined): string {
  *
  * ★★ Light 系は agent が自分で読むので、ここを通さない (通すと二重に入る)。
  */
-function knowledgeSuffix(route: RouteId): string {
+/** この依頼に言葉の表 (organon と語彙) を載せるか。部屋に道具が足してある・添付や返信がある・それらしい語がある、のどれかで載せる */
+function knowledgeFor(workspacePath: string | undefined, recentTypes: string[] | null, message: WebhookMessage, text: string): boolean {
+  const roomMcp = workspacePath ? readRoomConfigJson<{ mcpServers?: Record<string, unknown> }>(workspacePath, 'mcp_config.json') : null;
+  return needsKnowledge({
+    hasRoomTools: Object.keys(roomMcp?.mcpServers ?? {}).length > 0,
+    recentTypes,
+    isReply: !!message.reply_to,
+    requestHasMedia: (message.media?.length ?? 0) > 0,
+    text,
+  });
+}
+
+function knowledgeSuffix(route: RouteId, knowledge = true): string {
+  if (!knowledge) return '';   // ★ この依頼には言葉の表が要らない (lib/knowledgeNeed.mts。2026-12-04 性能 2 周目 C)
   const parts = partsFor(route);
   return (
     (parts.includes('organon') ? loadOrganonPolysemeForPrompt() : '') +
@@ -242,8 +257,8 @@ function knowledgeSuffix(route: RouteId): string {
  * ★ #439 Step 0: 特性化テストから呼ぶため export した。**組み立ては 1 byte も変えていない。**
  *   一本化 (promptKnowledge) へ移す前に、現在の出力を固定するのが唯一の防壁。
  */
-export function buildLightPrompt(roomId: string, userPrompt: string, replyHint = '', requester = ''): string {
-  return `現在のルーム ID: ${roomId}${requester}${replyHint}
+export function buildLightPrompt(roomId: string, userPrompt: string, replyHint = '', requester = '', recent = ''): string {
+  return `現在のルーム ID: ${roomId}${requester}${replyHint}${recent}
 
 ユーザーの質問: ${userPrompt}`;
 }
@@ -255,15 +270,15 @@ export function buildLightPrompt(roomId: string, userPrompt: string, replyHint =
  *   ★★ この関数を通らない経路が 1 つある (`synthesize` の Deep Codex 分岐)。
  *     意図か忘れかは #439 Step 1 で判定する。ここでは触らない。
  */
-export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = '', requester = ''): string {
+export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = '', requester = '', recent = '', knowledge = true): string {
   return `あなたは Tealus メッセンジャーの AI アシスタントです。
 Tealus MCP ツール（tealus サーバー）を使って情報を取得し、ユーザーの質問に回答してください。
 
-現在のルーム ID: ${roomId}${requester}${replyHint}
+現在のルーム ID: ${roomId}${requester}${replyHint}${recent}
 
 ## 文脈は Tealus から読む
 あなたは Tealus というコンテキスト空間の中で動いています。記憶や推測に頼らず、答える前に Tealus を読みに行ってください:
-1. まず get_messages でこのルームの直近の会話を確認する (limit=10〜20)
+1. このルームの直近は、上に「この部屋の直近」として載っていればそれを読む。載っていない・足りないときは get_messages で確認する (limit=10〜20)
 2. 添付 (画像・動画・音声・PDF・ファイル) があれば get_message_media で中身を見る。動画・音声の話している内容は transcribe_media
 3. もっと前の話・別の部屋の話は search_messages (q / since / until / room_id) で探す。別の部屋は list_rooms で ID を引く
 「あなたが覚えていること」ではなく「Tealus 上で今起きていること」を真実として扱ってください。
@@ -277,7 +292,7 @@ ${coreRulesBlock()}
 3. **未登録 / 確信度低**: 本文に **[要確認: 音声上「元音声」]** marker のみ (= 推測なし)。
 4. **末尾 section 必須**: 本文に [要確認] が 1 つでもあれば、議事録末尾に **「## organon 記法 注意事項」** section を **必ず** 追加してください。各 [要確認] 項目の reasoning (= 該当 organon entry / alias family / sub-family pattern / 揺らぎ pattern / 推測根拠 等) を集約。[要確認] が 0 件なら section 省略 OK。
 
-ユーザーの質問: ${userPrompt}${knowledgeSuffix('deep')}`;
+ユーザーの質問: ${userPrompt}${knowledgeSuffix('deep', knowledge)}`;
 }
 
 /**
@@ -537,7 +552,10 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           : undefined;
         // Deep pattern を Light でも踏襲: room_id を user prompt に embed
         const userPrompt = result.prompt || prompt;
-        const lightPrompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message));   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)
+        // ★ 部屋の直近を先に載せる (B)・言葉の表は要る依頼にだけ (C)。2026-12-04 性能 2 周目
+        const recent = await loadRecent(roomId, message.id);
+        const knowledge = knowledgeFor(context.workspace_path, recent.types, message, userPrompt);
+        const lightPrompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block);   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)
 
         await backend.processLight({
           roomId,
@@ -545,6 +563,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           workspacePath: context.workspace_path,
           agentId,
           mcpServers,
+          knowledge,
         });
       } finally {
         await updateStatus(agentId, roomId, 'idle');
@@ -559,7 +578,8 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
       await updateStatus(agentId, roomId, 'processing');
       try {
         const userPrompt = result.prompt || prompt;
-        const deepPrompt = buildDeepPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message));
+        const recent = await loadRecent(roomId, message.id);
+        const deepPrompt = buildDeepPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block, knowledgeFor(context.workspace_path, recent.types, message, userPrompt));   // ★ 部屋の直近を先に載せる (2026-12-04 性能 2 周目 B)
 
         if (config.DEEP_AGENT_PROVIDER === 'codex') {
           // MCP servers は deepCodex 内部で Light v2 同型 builder で構築 (= mcpServers 未指定)
