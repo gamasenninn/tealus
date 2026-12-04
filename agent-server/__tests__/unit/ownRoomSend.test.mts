@@ -32,8 +32,49 @@ describe('sentToOwnRoom', () => {
   it('★ Light と Deep はこの関数で決める (判定を手で写さない)', () => {
     for (const rel of ['agents/lightV2.mts', 'agents/deepCodex.mts']) {
       const text = fs.readFileSync(path.join(import.meta.dirname, '../../src', rel), 'utf8');
-      expect([rel, /sentToOwnRoom\(/.test(text)]).toEqual([rel, true]);
+      expect([rel, /sentToOwnRoom\(|ownRoomSentText\(/.test(text)]).toEqual([rel, true]);
+      expect([rel, /finalAlreadyDelivered\(/.test(text)]).toEqual([rel, true]);   // ★ 飛ばすかは中身で決める (2026-12-04 監査 4)
       expect([rel, /parsed\?\.message\?\.room_id/.test(text)]).toEqual([rel, false]);
     }
+  });
+});
+
+import { ownRoomSentText, finalAlreadyDelivered } from '../../src/lib/ownRoomSend.mts';
+
+describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨てるかどうか (2026-12-04 監査 4)', () => {
+  const sent = (roomId: string, content: string) => ({ tool: 'send_message', status: 'completed', result: { content: [{ type: 'text', text: JSON.stringify({ message: { id: 'm1', room_id: roomId, content } }) }] } });
+
+  it('ownRoomSentText: 自分の部屋へ送った本文を返す。別の部屋・別の道具・失敗は null', () => {
+    expect(ownRoomSentText(sent(ROOM, '調べます'), ROOM)).toBe('調べます');
+    expect(ownRoomSentText(sent('other', '調べます'), ROOM)).toBeNull();
+    expect(ownRoomSentText({ tool: 'get_messages', status: 'completed', result: result(ROOM) }, ROOM)).toBeNull();
+    expect(ownRoomSentText({ ...sent(ROOM, 'x'), status: 'failed' }, ROOM)).toBeNull();
+    expect(ownRoomSentText(null, ROOM)).toBeNull();
+  });
+
+  it('★ 途中経過だけを送り、最後の答えが本体のとき: 答えを捨てない (以前は 1 回でも送ると中身を見ずに捨てた)', () => {
+    const answer = '昨日の売上は 12 件、合計 345,000 円でした。内訳は次のとおりです。\n' + '・A 社 120,000 円\n'.repeat(5);
+    expect(finalAlreadyDelivered(answer, ['いま調べています。少しお待ちください'])).toBe(false);
+  });
+
+  it('答えそのものを自分で送り、最後が短い一言のとき: 送らない (2 通返さない。本番で 26 回中 8 回がこの形)', () => {
+    const answer = '読み取った内容は次のとおりです。\n' + '1 行目の文字起こし\n'.repeat(30);
+    expect(finalAlreadyDelivered('部屋に投稿しました。', [answer])).toBe(true);
+    expect(finalAlreadyDelivered('3 通に分けて投稿しました。', [answer, answer, answer])).toBe(true);
+  });
+
+  it('最後の答えが、送った文と同じ・送った文に含まれているとき: 送らない', () => {
+    const answer = '在庫は 3 台です。' + 'あ'.repeat(200);
+    expect(finalAlreadyDelivered(answer, [answer])).toBe(true);
+    expect(finalAlreadyDelivered('  ' + answer + '\n', ['前置き\n' + answer])).toBe(true);
+  });
+
+  it('最後の答えが送った文とほぼ同じ長さの言い直しのとき: 送らない (二重を避ける側に倒す)', () => {
+    const a = 'あ'.repeat(300);
+    expect(finalAlreadyDelivered('い'.repeat(330), [a])).toBe(true);
+  });
+
+  it('何も送っていなければ、届いていない', () => {
+    expect(finalAlreadyDelivered('答え', [])).toBe(false);
   });
 });

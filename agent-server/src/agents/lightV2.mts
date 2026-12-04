@@ -21,7 +21,7 @@ import type {
 } from '@openai/codex-sdk';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
-import { sentToOwnRoom } from '../lib/ownRoomSend.mts';
+import { ownRoomSentText, finalAlreadyDelivered } from '../lib/ownRoomSend.mts';
 import { expandEnvRefs } from '../lib/envRefs.mts';
 import * as botApi from '../lib/botApi.mts';
 import { loadMemoryForPrompt } from '../memory/fileMemory.mts';
@@ -293,6 +293,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
   // 最終 response auto-post を skip (= cross-room delegation の「2 件返信」防止、
   // 6/13 12:40 業務メモ dogfood で観察)
   let llmSentToOwnRoom = false;
+  const ownRoomSent: string[] = [];
   // 中断 (#250 の Light 版): /agent/cancel が isCancelled を立てて codex を sweep kill する。
   // 後始末は必ず finally で行う (loop 内 return もあるため)。
   lightRegistry.register(roomId, { workspacePath });
@@ -421,9 +422,14 @@ ${todayLine()}`;
               // #292 follow-up: LLM が send_message tool で自 room へ投函していたら、
               // 最終 response auto-post の重複を skip するため flag を立てる
               // ★ 判定は sentToOwnRoom 1 つ (改善ループ 70、#649 B-4。Deep と同じ関数・テストあり)
-              if (!llmSentToOwnRoom && sentToOwnRoom(mcpItem, roomId)) {
-                llmSentToOwnRoom = true;
-                logger.info(`[LightV2] LLM sent_message to own room ${roomId} (= 2 件返信防止 flag、最終 auto-post skip)`);
+              // ★ 送った本文も控える (2026-12-04 監査 4)。最後の答えがもう届いているかを中身で決めるため (finalAlreadyDelivered)
+              const ownSent = ownRoomSentText(mcpItem, roomId);
+              if (ownSent !== null) {
+                ownRoomSent.push(ownSent);
+                if (!llmSentToOwnRoom) {
+                  llmSentToOwnRoom = true;
+                  logger.info(`[LightV2] LLM sent_message to own room ${roomId} (= 2 件返信防止 flag)`);
+                }
               }
               await botApi.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
             } else {
@@ -489,8 +495,9 @@ ${todayLine()}`;
       //       デリゲーターが委譲元へ機械配送する (委譲先には残さない)。
       if (suppressAutoPost) {
         logger.info(`[LightV2] suppressAutoPost: return ${lastAgentMessage.length} chars without posting to room ${roomId} (delegation)`);
-      } else if (llmSentToOwnRoom) {
+      } else if (llmSentToOwnRoom && finalAlreadyDelivered(lastAgentMessage, ownRoomSent)) {
         // #292 follow-up: LLM が tool で自 room へ既に投函済の場合 auto-post を skip (= 2 件返信防止)
+        // ★ 送ったのが途中経過だけで、最後の答えが本体のときは飛ばさない (2026-12-04 監査 4)
         logger.info(`[LightV2] skip auto-post: LLM already sent_message to own room ${roomId} (final response ${lastAgentMessage.length} chars skipped)`);
       } else {
         const content = lastAgentMessage;
