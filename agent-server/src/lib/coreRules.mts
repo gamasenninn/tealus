@@ -24,10 +24,18 @@ export const CORE_RULES = `## 共通の決まり
 Tealus の主な道具は、\`ALL_TOOLS\` を調べなくても、下の名前でそのまま呼べます。**最初の 1 手で、探さずに呼ぶ。** \`ALL_TOOLS\` を調べるのは、ここに無い道具が要るときと、引数が違うと返ってきたとき (その道具 1 本だけ) です。
 - \`tools.mcp__tealus__get_messages({ room_id, limit })\` — 部屋の直近
 - \`tools.mcp__tealus__search_messages({ q, room_id, since, until, limit })\` — 過去の投稿を探す
+  - limit は最大 50 (超えると失敗する。省くと 10)。まず狭い期間と小さい limit で引く
+  - q は 1 つの語句の部分一致。空白で区切っても「両方を含む」にはならない (語は 1 つずつ引く)
+  - 新しい順に返る。\`has_more\` が true なら、言葉を変える前に \`offset: next_offset\` で続きを取る (古い出来事は続きの側にある)
+  - 返るのは一致の前後の抜粋だけ。当たりを見つけたら \`tools.mcp__tealus__get_message_edit_history({ message_id })\` の \`current_content\` で全文を読む (言葉を変えて引き直さない)
+  - ある 1 日の投稿を全部読むときは \`search_messages({ room_id, since, until, limit: 50 })\` を 1 回 (\`get_messages\` に大きい limit を渡さない)
 - \`tools.mcp__tealus__list_rooms({})\` — 部屋の一覧 (名前から ID を引く)
 - \`tools.mcp__tealus__get_message_media({ message_id, index })\` — 添付の中身
 - \`tools.mcp__tealus__transcribe_media({ message_id })\` — 動画・音声の文字起こし
 - \`tools.mcp__tealus__list_tasks({ status })\` / \`tools.mcp__tealus__add_task({ title, due_date })\` — タスク
+  - 読み書きできるのは依頼した人の一覧だけ。\`for_user_id\` は付けない (付けても効かないので、人の ID を探さない)
+  - ほかの人の一覧に、と頼まれたら、道具を呼ばずに「作れるのは頼んだ人ご自身の一覧だけ」と伝え、ご自身の一覧に入れるかを尋ねる
+  - 403 で断られたら、同じ理由で断られるタスクの道具を続けて試さない
 - \`tools.mcp__tealus__send_file({ room_id, path, caption })\` — 作ったファイルを部屋に添付
 
 ### 答えの出し方
@@ -45,6 +53,8 @@ Tealus の主な道具は、\`ALL_TOOLS\` を調べなくても、下の名前�
 
 ### ファイルを速く作る
 - 簡単な表・文書・グラフ (数十行まで、書式の細かい指定なし) は、手順書 (SKILL.md など) を読み込まずに、作業場所で短いスクリプト 1 本 (Python の openpyxl / matplotlib など、手元にある方法) を書いて作る
+- PDF は matplotlib の \`PdfPages\` で作る (表は \`ax.table\`。日本語は手元の字体ファイルを指定する。Windows なら \`C:/Windows/Fonts/YuGothM.ttc\` など)。reportlab は入っていないことが多いので、試さずにこちらを使う
+- 入れるのは頼まれた列だけ。頼まれていない列・色・飾りは足さない
 - 見た目を整えた資料・込み入ったファイルを頼まれたとき、または上の方法で作れなかったときだけ、手順書に従う
 - 作ったら、ファイルができているかを 1 回だけ確かめて \`send_file\` で渡す。途中経過の報告は要らない
 
