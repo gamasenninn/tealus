@@ -28,6 +28,11 @@ jest.mock('../../src/lib/organonContext.mts', () => ({
 jest.mock('../../src/lib/vocabContext.mts', () => ({
   loadVocabForPrompt: () => '<<VOC>>',
 }));
+// ★ 共通の決まり (lib/coreRules.mts) も固定する。中身は coreRules.test.mts が見る。ここで見るのは「どこに入るか」
+jest.mock('../../src/lib/coreRules.mts', () => ({
+  coreRulesBlock: () => '<<CORE>>',
+  requesterLine: () => '',
+}));
 
 import { buildLightPrompt, buildDeepPrompt } from '../../src/webhook/dispatcher.mts';
 
@@ -42,6 +47,12 @@ describe('#439 Step 0 — buildLightPrompt の特性化', () => {
     );
   });
 
+  it('★ 依頼した人の行は、ルーム ID の直後・返信先の前に入る (2026-12-04 監査 3)', () => {
+    expect(buildLightPrompt('R1', 'Q1', ' / 返信先: X', '\n依頼した人: 小野哲')).toBe(
+      '現在のルーム ID: R1\n依頼した人: 小野哲 / 返信先: X\n\nユーザーの質問: Q1',
+    );
+  });
+
   it('★ Light には organon / 語彙が入らない (★★ agent 側が自分で読むため)', () => {
     const out = buildLightPrompt('R1', 'Q1');
     expect(out).not.toContain('<<ORG>>');
@@ -50,6 +61,14 @@ describe('#439 Step 0 — buildLightPrompt の特性化', () => {
 });
 
 describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
+  it('★ Deep にも共通の決まりと今日の日付が入る (2026-12-04 監査 6。以前は 1 つも渡っていなかった)', () => {
+    expect(buildDeepPrompt('R1', 'Q1')).toContain('<<CORE>>');
+  });
+
+  it('★ Deep にも依頼した人の行が入る', () => {
+    expect(buildDeepPrompt('R1', 'Q1', '', '\n依頼した人: 小野哲')).toContain('現在のルーム ID: R1\n依頼した人: 小野哲\n');
+  });
+
   it('★ 末尾は「質問 → organon → 語彙」の順 (★★ 並べ方は経路ごとに違うので固定する)', () => {
     const out = buildDeepPrompt('R1', 'Q1');
     expect(out.endsWith('ユーザーの質問: Q1<<ORG>><<VOC>>')).toBe(true);
@@ -61,7 +80,15 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
 Tealus MCP ツール（tealus サーバー）を使って情報を取得し、ユーザーの質問に回答してください。
 
 現在のルーム ID: ROOM-ID / HINT
-まず get_messages ツールでこのルームの直近の会話を確認してから回答してください。
+
+## 文脈は Tealus から読む
+あなたは Tealus というコンテキスト空間の中で動いています。記憶や推測に頼らず、答える前に Tealus を読みに行ってください:
+1. まず get_messages でこのルームの直近の会話を確認する (limit=10〜20)
+2. 添付 (画像・動画・音声・PDF・ファイル) があれば get_message_media で中身を見る。動画・音声の話している内容は transcribe_media
+3. もっと前の話・別の部屋の話は search_messages (q / since / until / room_id) で探す。別の部屋は list_rooms で ID を引く
+「あなたが覚えていること」ではなく「Tealus 上で今起きていること」を真実として扱ってください。
+
+<<CORE>>
 
 議事録 / 業務記録 生成時は、後述する organon polyseme entries (= 業務語彙 + alias + mapping) を参照し、以下の方針で **必ず** 出力してください:
 

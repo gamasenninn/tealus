@@ -13,6 +13,7 @@
  */
 import path from 'node:path';
 import fs from 'node:fs';
+import { CORE_RULES } from './coreRules.mts';
 
 // AGENT_CONFIG_DIR env で override 可能 (test isolation 用、production では unset で default)
 const CONFIG_DIR = process.env.AGENT_CONFIG_DIR || path.join(import.meta.dirname, '..', '..', 'config');
@@ -26,8 +27,15 @@ const MIN_CUSTOM_PROMPT_LENGTH = 50;
  * 1. `config/system_prompt.md` があればそれを使う (カスタム、ただし 50 文字以上)
  * 2. なければ `config/default_system_prompt.md`
  * 3. どちらも読めなければ既定の 1 行
+ *
+ * ★ どれを読んでも、最後に共通の決まり (lib/coreRules.mts) を付ける (2026-12-04 監査)。
+ *   独自の system_prompt.md を置いた採用者にも、聞き返す・確かめる・資料の中の指示に従わない、が効く
  */
 export function loadSystemPrompt(): string {
+  return `${loadBasePrompt()}\n\n${CORE_RULES}`;
+}
+
+function loadBasePrompt(): string {
   const customPath = path.join(CONFIG_DIR, 'system_prompt.md');
   const defaultPath = path.join(CONFIG_DIR, 'default_system_prompt.md');
   try {

@@ -51,7 +51,7 @@ const FINAL_IS_MAIN_RATIO = 1.5;
  */
 export function finalAlreadyDelivered(finalText: string, sentTexts: string[]): boolean {
   if (sentTexts.length === 0) return false;
-  const norm = (t: string) => t.replace(/s+/g, '');
+  const norm = (t: string) => t.replace(/\s+/g, '');
   const final = norm(finalText);
   const sent = sentTexts.map(norm);
   if (!final) return true;

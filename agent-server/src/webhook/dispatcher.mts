@@ -24,6 +24,7 @@ import { decideResponse, isAddressed } from './responseDecision.mts';
 import type { WebhookMessage, DispatchParams } from '../types.mts';
 import { beginWait, endWait } from './delegationWait.mts';
 import { runAsRequester, withCurrentRequester } from '../lib/requesterContext.mts';
+import { coreRulesBlock, requesterLine } from '../lib/coreRules.mts';
 import { readRoomConfigJson } from '../lib/roomConfigPaths.mts';
 import { errorText } from '../lib/logFormat.mts';
 
@@ -241,8 +242,8 @@ function knowledgeSuffix(route: RouteId): string {
  * ★ #439 Step 0: 特性化テストから呼ぶため export した。**組み立ては 1 byte も変えていない。**
  *   一本化 (promptKnowledge) へ移す前に、現在の出力を固定するのが唯一の防壁。
  */
-export function buildLightPrompt(roomId: string, userPrompt: string, replyHint = ''): string {
-  return `現在のルーム ID: ${roomId}${replyHint}
+export function buildLightPrompt(roomId: string, userPrompt: string, replyHint = '', requester = ''): string {
+  return `現在のルーム ID: ${roomId}${requester}${replyHint}
 
 ユーザーの質問: ${userPrompt}`;
 }
@@ -254,12 +255,20 @@ export function buildLightPrompt(roomId: string, userPrompt: string, replyHint =
  *   ★★ この関数を通らない経路が 1 つある (`synthesize` の Deep Codex 分岐)。
  *     意図か忘れかは #439 Step 1 で判定する。ここでは触らない。
  */
-export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = ''): string {
+export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = '', requester = ''): string {
   return `あなたは Tealus メッセンジャーの AI アシスタントです。
 Tealus MCP ツール（tealus サーバー）を使って情報を取得し、ユーザーの質問に回答してください。
 
-現在のルーム ID: ${roomId}${replyHint}
-まず get_messages ツールでこのルームの直近の会話を確認してから回答してください。
+現在のルーム ID: ${roomId}${requester}${replyHint}
+
+## 文脈は Tealus から読む
+あなたは Tealus というコンテキスト空間の中で動いています。記憶や推測に頼らず、答える前に Tealus を読みに行ってください:
+1. まず get_messages でこのルームの直近の会話を確認する (limit=10〜20)
+2. 添付 (画像・動画・音声・PDF・ファイル) があれば get_message_media で中身を見る。動画・音声の話している内容は transcribe_media
+3. もっと前の話・別の部屋の話は search_messages (q / since / until / room_id) で探す。別の部屋は list_rooms で ID を引く
+「あなたが覚えていること」ではなく「Tealus 上で今起きていること」を真実として扱ってください。
+
+${coreRulesBlock()}
 
 議事録 / 業務記録 生成時は、後述する organon polyseme entries (= 業務語彙 + alias + mapping) を参照し、以下の方針で **必ず** 出力してください:
 
@@ -528,7 +537,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           : undefined;
         // Deep pattern を Light でも踏襲: room_id を user prompt に embed
         const userPrompt = result.prompt || prompt;
-        const lightPrompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message));
+        const lightPrompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message));   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)
 
         await backend.processLight({
           roomId,
@@ -550,7 +559,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
       await updateStatus(agentId, roomId, 'processing');
       try {
         const userPrompt = result.prompt || prompt;
-        const deepPrompt = buildDeepPrompt(roomId, userPrompt, buildReplyToHint(message));
+        const deepPrompt = buildDeepPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message));
 
         if (config.DEEP_AGENT_PROVIDER === 'codex') {
           // MCP servers は deepCodex 内部で Light v2 同型 builder で構築 (= mcpServers 未指定)

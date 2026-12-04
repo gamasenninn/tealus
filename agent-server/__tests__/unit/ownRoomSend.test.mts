@@ -74,6 +74,17 @@ describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨て
     expect(finalAlreadyDelivered('い'.repeat(330), [a])).toBe(true);
   });
 
+  it('★ 含まれているかは空白と改行だけを無視して比べる (英字は落とさない)', () => {
+    // 2 通に分けて送った長い答えの 1 通目と同じ文を、改行の位置だけ変えて最後に返した → 届いている
+    const part = 'sales summary: ' + 'x'.repeat(100);
+    expect(finalAlreadyDelivered('sales  summary:\n' + 'x'.repeat(100), [part])).toBe(true);
+    // 「s」を落として比べると同じに見えてしまう別の文 (長さの決まりでは「届いていない」側) は、届いていない
+    const short = 'ok';
+    const long = 'results: ' + 'すべての結果です。'.repeat(10);
+    expect(finalAlreadyDelivered(long, [short])).toBe(false);
+    expect(finalAlreadyDelivered('assess', ['ae' + 'え'.repeat(0)])).toBe(false);
+  });
+
   it('何も送っていなければ、届いていない', () => {
     expect(finalAlreadyDelivered('答え', [])).toBe(false);
   });

@@ -65,8 +65,10 @@ const LIGHT_V2: Profile = {
 
 const DEEP: Profile = {
   // ★ Deep は自前の前置き (MCP ツールの使い方 + organon 記法の指示) を持つ。
-  //   共通の system prompt を重ねると指示が二重になる。
-  system: { use: false, reason: 'Deep は自前の前置きを持つ。重ねると指示が二重になる' },
+  //   Light の指示文 (道具の細かい使い方) を重ねると指示が二重になるので、`system` は使わない。
+  //   ★★ ただし「どの経路にも共通の決まり」と今日の日付は Deep にも要る。それは部品の表の外で、
+  //     `buildDeepPrompt` が `lib/coreRules.mts` から必ず入れる (2026-12-04 監査 6。以前は Deep に 1 つも渡っていなかった)
+  system: { use: false, reason: 'Deep は自前の前置きを持つ。Light の道具の使い方を重ねると二重になる (共通の決まりは coreRules から別に入る)' },
   roomPrompt: { use: false, reason: 'ルーム固有 prompt は Light 系の仕組み。Deep は未対応' },
   // ★ 意図的に外している。Deep は get_messages で自分で履歴を取りに行く前提。
   memory: { use: false, reason: 'Deep は get_messages で自分で履歴を取る (#295 以来の設計)' },

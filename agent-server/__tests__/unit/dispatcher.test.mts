@@ -413,6 +413,25 @@ describe('Dispatcher', () => {
       expect(prompt).toContain('room1');
     });
 
+    test('★ 依頼文に「誰が頼んだか・どの投稿が依頼か」が入る (2026-12-04 監査 3。以前は部屋の ID と本文だけで、「私のタスク」の「私」が分からなかった)', async () => {
+      route.mockResolvedValueOnce({ tier: 'light', prompt: '私のタスクを見せて' });
+      const { processLight } = require('../../src/agents/light');
+      processLight.mockClear();
+      processLight.mockResolvedValueOnce();
+
+      await dispatch({
+        message: { id: 'msg-req-1', content: '私のタスクを見せて', created_at: '2026-12-04T03:37:39.541Z', sender: { id: 'user1', display_name: '小野哲' } },
+        room: { id: 'room1', name: null, member_count: 2 },
+        agentId: 'agent1',
+        agentName: 'アシスタント',
+      });
+
+      const prompt = processLight.mock.calls[0][0].prompt;
+      expect(prompt).toContain('依頼した人: 小野哲');
+      expect(prompt).toContain('msg-req-1');
+      expect(prompt).toContain('ユーザーの質問: 私のタスクを見せて');
+    });
+
     test('B4: reply_to ありで deep path に dispatch される時、deep prompt にも hint embed', async () => {
       route.mockResolvedValueOnce({ tier: 'deep', prompt: 'この議事録の TODO' });
       const { processDeep } = require('../../src/agents/deep');
