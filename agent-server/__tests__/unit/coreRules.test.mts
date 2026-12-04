@@ -22,6 +22,25 @@ describe('CORE_RULES — 共通の決まり', () => {
     expect(CORE_RULES).toMatch(re);
   });
 
+  // ★ 2026-12-04 性能の改善ループ 1 周目。測った数字は report/internal-agent-perf-loop-20261204.md
+  it('★ 主な道具は、探さずにそのまま呼べる名前で書いてある (以前は毎回、最初の 1 手が道具さがしだった)', () => {
+    for (const tool of ['get_messages', 'search_messages', 'list_rooms', 'get_message_media', 'transcribe_media', 'list_tasks', 'add_task', 'send_file']) {
+      expect([tool, CORE_RULES.includes(`tools.mcp__tealus__${tool}(`)]).toEqual([tool, true]);
+    }
+    expect(CORE_RULES).toMatch(/ALL_TOOLS/);   // 探すのは、ここに無い道具が要るときだけ
+  });
+
+  it('★ 探し物にぴったりの記述が無いときは、近いものを答えにしない (11-24 の起こし直しを「切り替えた日」と答えた)', () => {
+    expect(CORE_RULES).toMatch(/見つかりません/);
+    expect(CORE_RULES).toMatch(/近い/);
+  });
+
+  it('★ 簡単な表・文書は、手順書を読み込まずに短いスクリプト 1 本で作る (Excel 1 枚に 2〜3 分かかっていた)', () => {
+    expect(CORE_RULES).toMatch(/手順書/);
+    expect(CORE_RULES).toMatch(/スクリプト 1 本/);
+    expect(CORE_RULES).toMatch(/send_file/);
+  });
+
   it('coreRulesBlock は決まりのあとに今日の日付 (内部の時計・日本時間) を付ける', () => {
     const out = coreRulesBlock(new Date('2026-12-04T03:00:00Z'));
     expect(out).toContain(CORE_RULES);
