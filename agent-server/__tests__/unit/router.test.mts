@@ -70,6 +70,47 @@ describe('Router', () => {
       }
     });
 
+    test.each([
+      'お疲れ様です！', 'おはようございます。', 'ありがとうございます', 'ありがとうございました！', 'お疲れさまでした〜', 'こんにちは ',
+    ])('あいさつだけの文は語尾や記号が付いていても Router 直接応答: %s', (text) => {
+      expect(classifyByRules(text)!.tier).toBe('router');
+    });
+
+    test.each([
+      'お疲れ様です。昨日の売上を教えて',
+      'おはようございます、在庫を調べて',
+      'ありがとう、ついでに来週の予定も教えて',
+      '@アシスタント こんにちは。この部屋の今日の話をまとめて',
+      'おつかれさまです\n山田さんの電話番号わかりますか',
+    ])('★ あいさつで始まる依頼は定型のあいさつで終わらせない (2026-12-04 監査 2。先頭一致だけで見て、後ろの依頼を捨てていた): %s', (text) => {
+      const result = classifyByRules(text);
+      expect(result?.tier).not.toBe('router');
+    });
+
+    test.each([
+      '商品コード 123 の在庫は？',
+      'QRコードを作って',
+      '郵便番号と顧客コードを教えて',
+      '設計事務所の電話番号を教えて',
+      'お客様のレビューを見て',
+      '実装済みの機能はどれ？',
+      'SPRING セールの件',
+    ])('★ 語の一部が Deep の語に当たるだけの依頼は、規則では Deep にしない (2026-12-04 監査 8): %s', (text) => {
+      expect(classifyByRules(text)?.tier).not.toBe('deep');
+    });
+
+    test.each([
+      'このコードをレビューして',
+      'このコードを直して',
+      'ソースコードを書いて',
+      'この関数を実装して',
+      'PR を作って',
+      '新しい画面を設計して',
+      'プルリクエストを見て',
+    ])('プログラムの仕事は今までどおり Deep: %s', (text) => {
+      expect(classifyByRules(text)!.tier).toBe('deep');
+    });
+
     test('Deep キーワードを含む場合は Deep ヒント', () => {
       const result = classifyByRules('このコードをリファクタリングして')!;
       expect(result.tier).toBe('deep');

@@ -19,19 +19,31 @@ interface RouteResult {
 const openai = new OpenAI({ apiKey: config.OPENAI_API_KEY, timeout: 30_000, maxRetries: 1 });
 
 // 挨拶パターン
+// ★ あいさつ「だけ」の文に限る (文末まで一致)。以前は先頭一致だけで見ていて、
+//   「お疲れ様です。昨日の売上を教えて」のような、あいさつで始まる依頼を定型文だけ返して捨てていた (2026-12-04 監査 2)
+const GREETING_TAIL = '[!！。、〜~ーっ\\s]*$';
 const GREETING_PATTERNS: Array<{ pattern: RegExp; response: string }> = [
-  { pattern: /^(こんにちは|こんばんは|おはよう|おはようございます)/i, response: 'こんにちは！何かお手伝いできることはありますか？' },
-  { pattern: /^(おつかれ|お疲れ)/i, response: 'お疲れ様です！何かありましたら聞いてください。' },
-  { pattern: /^(ありがとう|ありがと)/i, response: 'どういたしまして！他にも何かあればお気軽にどうぞ。' },
+  { pattern: new RegExp('^(こんにちは|こんばんは|おはよう(ございます)?)' + GREETING_TAIL, 'i'), response: 'こんにちは！何かお手伝いできることはありますか？' },
+  { pattern: new RegExp('^(おつかれ|お疲れ)(さま|様)?(です|でした|っす)?' + GREETING_TAIL, 'i'), response: 'お疲れ様です！何かありましたら聞いてください。' },
+  { pattern: new RegExp('^(ありがとう|ありがと)(ございます|ございました|です|ね)?' + GREETING_TAIL, 'i'), response: 'どういたしまして！他にも何かあればお気軽にどうぞ。' },
   { pattern: /^(やあ|ヤッホー|よう|ハロー)$/i, response: 'こんにちは！今日はどんなお手伝いをしましょうか？' },
   { pattern: /^(hello|hi)$/i, response: 'こんにちは！今日はどんなお手伝いをしましょうか？' },
 ];
 
-// Deep キーワード（複雑なタスクのみ。ファイル操作はLightのMCPで対応）
-const DEEP_KEYWORDS: string[] = [
-  'コード', 'リファクタ', 'デバッグ', 'レビュー', '実装',
-  'PR', 'プルリクエスト',
-  'レポート作成', '戦略', '設計',
+// Deep に回す規則（複雑なタスクのみ。ファイル操作はLightのMCPで対応）
+// ★ 語の一部一致 (includes) をやめ、「プログラムの仕事を頼んでいる形」だけを拾う (2026-12-04 監査 8)。
+//   以前は「商品コード 123 の在庫は？」「QRコードを作って」「設計事務所の電話番号」「お客様のレビューを見て」が Deep に回った
+//   (Deep は遅く、その部屋の次の依頼を待たせる)。ここで拾わなかった依頼は次の段 (LLM の分類) が決める
+const DEEP_PATTERNS: RegExp[] = [
+  /(?<!QR|バー|商品|顧客|品番|郵便|社員|部品|型式)コード[^。\n]{0,8}(書|直|修正|生成|作成|実装|レビュー|リファクタ|デバッグ)/i,
+  /リファクタ/,
+  /デバッグ/,
+  /プルリクエスト/,
+  /(?<![A-Za-z])PR(?![A-Za-z])/,
+  /レビュー(して|を?お願い|を?頼)/,
+  /(実装|設計)(して|を?お願い|を?頼|する)/,
+  /レポート作成/,
+  /戦略/,
 ];
 
 // ★ #567 読んでまとめる依頼は light (Deep より速く、道具で部屋を読めば足りる)
@@ -51,7 +63,7 @@ const LIGHT_IMAGE_GEN_PATTERN = /(画像|イラスト|スタンプ|アイコン|
  * LLM 振り分けに fallback して v1 に流れてしまう (実機 #258 dogfood で発覚)。
  *
  * 1 個以上の `@<word> ` を strip して実 content に対して prefix /
- * 挨拶 / DEEP_KEYWORDS 判定を行う。
+ * 挨拶 / DEEP_PATTERNS 判定を行う。
  *
  * 例:
  *   "@アシスタント /light2 hello"        → "/light2 hello"
@@ -98,8 +110,8 @@ function classifyByRules(content: string): RouteResult | null {
   }
 
   // Deep キーワード
-  for (const keyword of DEEP_KEYWORDS) {
-    if (trimmed.includes(keyword)) {
+  for (const pattern of DEEP_PATTERNS) {
+    if (pattern.test(trimmed)) {
       return { tier: 'deep', prompt: trimmed };
     }
   }
