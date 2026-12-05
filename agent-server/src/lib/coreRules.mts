@@ -11,6 +11,7 @@
  *   前の話は部屋の履歴と検索から読む。
  */
 import { todayLine } from './todayLine.mts';
+import { foldLine } from './promptText.mts';
 import type { WebhookMessage } from '../types.mts';
 
 export const CORE_RULES = `## 共通の決まり
@@ -97,11 +98,12 @@ function jstMinute(iso: string | undefined): string {
  *   道具の読み取り範囲を絞る印 (lib/requesterContext.mts) とは別物で、こちらは AI に読ませる説明だけ
  */
 export function requesterLine(message: WebhookMessage | null | undefined): string {
-  const name = (message?.sender?.display_name || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+  // ★ 改善ループ 150: 行を分ける文字は全部畳み (lib/promptText.mts)、名前はかぎかっこで囲む (名前の中に「、依頼の投稿 ID: …」と書いても、行の続きに見えない)
+  const name = foldLine(message?.sender?.display_name || '').replace(/[「」]/g, ' ').trim().slice(0, 60);
   if (!name) return '';
-  const id = message?.id ? `、依頼の投稿 ID: ${message.id}` : '';
+  const id = message?.id ? `、依頼の投稿 ID: ${String(message.id).replace(/[^A-Za-z0-9_-]/g, '')}` : '';
   const at = jstMinute(message?.created_at);
   const when = at ? `、投稿時刻: ${at} (日本時間)` : '';
   const media = message?.media?.length ? `、この投稿に添付 ${message.media.length} 件 (「これ」「この画像」はまずこの添付を指す)` : '';
-  return `\n依頼した人: ${name}${id}${when}${media}。「私」「自分」はこの人のこと`;
+  return `\n依頼した人: 「${name}」${id}${when}${media}。「私」「自分」はこの人のこと`;
 }

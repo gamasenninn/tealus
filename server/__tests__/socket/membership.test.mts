@@ -12,6 +12,7 @@ import { createTestUser } from '../helpers/auth.mts';
 import { app, server as appServer } from '../../src/app.mts';
 import * as capabilityWatcher from '../../src/services/capabilityWatcher.mts';
 import { activeCalls } from '../../src/socket/handlers/call.mts';
+import { logger } from '../../src/utils/logger.mts';
 
 describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
   let port: number;
@@ -268,6 +269,28 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       await settle();
       expect(typing).toHaveLength(0);
       expect(stop).toHaveLength(0);
+    });
+  });
+
+  describe('room:join の入り直し (改善ループ 150)', () => {
+    it('★ もう入っている部屋への room:join は、確かめ直しも記録もしない (接続のたびの入り直しで 1 日 1.3 万行と同じ数の問い合わせが出ていた)', async () => {
+      const debug = jest.spyOn(logger, 'debug');
+      try {
+        const sa = await connect(a.token, [dmId]);
+        const joins = () => debug.mock.calls.filter((x) => String(x[0]).startsWith('room:join user=') && String(x[0]).includes(dmId)).length;
+        const first = joins();
+        expect(first).toBeGreaterThanOrEqual(1);
+        sa.emit('room:join', dmId);
+        sa.emit('room:join', dmId);
+        await settle();
+        expect(joins()).toBe(first);
+        // 入ったままなので、部屋の配信は届く
+        const typing = events(sa, 'typing:start');
+        const sb = await connect(b.token, [dmId]);
+        sb.emit('typing:start', dmId);
+        await settle();
+        expect(typing).toHaveLength(1);
+      } finally { debug.mockRestore(); }
     });
   });
 });

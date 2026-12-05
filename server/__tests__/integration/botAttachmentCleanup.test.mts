@@ -48,6 +48,7 @@ describe('bot の画像・ファイルの投稿: 断ったときの後始末', (
   for (const c of cases) {
     it(`★ ${c.route}: メンバーでない部屋は 403、接続を 2 回返さず、受け取ったファイルも残さない`, async () => {
       const errorSpy = jest.spyOn(logger, 'error');
+      errorSpy.mockClear();   // 前のテストの行が残っていると、ここの「出ていない」が誤って落ちる (改善ループ 150)
       const before = filesIn(c.sub);
       const res = await request(app).post(c.route).set('Authorization', `Bearer ${outsider.token}`)
         .field('room_id', roomId).attach(c.field, png, { filename: 'a.png', contentType: 'image/png' });

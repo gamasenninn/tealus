@@ -32,7 +32,14 @@ let roomsChannel: BroadcastChannel | null = null;
 /** 一覧に入れた結果の「取りに行った時刻」。これより古い結果では上書きしない */
 let roomsAppliedStartedAt = 0;
 
+/** 他のタブが「取りに行き始めた」と言った時刻のうち、いちばん新しいもの (改善ループ 150) */
+let roomsPeerFetchingSince = 0;
+/** 結果が届くのを待っている人たち (届いたら起こす) */
+const roomsAppliedWaiters = new Set<() => void>();
+
 interface SharedRooms { startedAt: number; rooms: Room[] }
+/** 取りに行き始めた知らせ。古い版の画面は rooms が無い便を捨てるので、混ざっても害が無い */
+interface SharedFetching { fetchingSince: number }
 
 function applyRooms(rooms: Room[], startedAt: number): boolean {
   if (startedAt < roomsAppliedStartedAt) return false;
@@ -40,6 +47,7 @@ function applyRooms(rooms: Room[], startedAt: number): boolean {
   useRoomStore.setState({ rooms, error: null });
   // PWA App Badge を foreground でも自動 sync (#badge SPIKE、5/12)
   syncBadgeFromRooms(rooms);
+  for (const wake of [...roomsAppliedWaiters]) wake();
   return true;
 }
 
@@ -50,8 +58,9 @@ export function bindRoomsChannel(userId: string): void {
   if (roomsChannel?.name === name) return;
   roomsChannel?.close();
   roomsChannel = new BroadcastChannel(name);
-  roomsChannel.onmessage = (e: MessageEvent<SharedRooms>) => {
+  roomsChannel.onmessage = (e: MessageEvent<SharedRooms & Partial<SharedFetching>>) => {
     const d = e.data;
+    if (d && typeof d.fetchingSince === 'number') { roomsPeerFetchingSince = Math.max(roomsPeerFetchingSince, d.fetchingSince); return; }
     if (!d || !Array.isArray(d.rooms) || typeof d.startedAt !== 'number') return;
     applyRooms(d.rooms, d.startedAt);
   };
@@ -61,19 +70,33 @@ function unbindRoomsChannel(): void {
   roomsChannel?.close();
   roomsChannel = null;
   roomsAppliedStartedAt = 0;
+  roomsPeerFetchingSince = 0;
 }
 
 /**
  * socket の知らせで一覧を取り直す (2026-11-01)。少しだけ (0〜maxJitterMs) 待ち、その間に
  * 「知らせより後に取りに行った」結果が他のタブから届いていれば、自分は取りに行かない
  */
-export function fetchRoomsFromEvent(maxJitterMs = 300): Promise<void> {
+export function fetchRoomsFromEvent(maxJitterMs = 300, peerWaitMs = 3000): Promise<void> {
   const eventAt = Date.now();
   if (!roomsChannel) return useRoomStore.getState().fetchRooms();
   return new Promise<void>((resolve) => {
+    const fetchSelf = () => { void Promise.resolve(useRoomStore.getState().fetchRooms()).finally(resolve); };
     setTimeout(() => {
       if (roomsAppliedStartedAt >= eventAt) { resolve(); return; }
-      void Promise.resolve(useRoomStore.getState().fetchRooms()).finally(resolve);
+      // ★ 改善ループ 150: 知らせより後に他のタブが取りに行き始めていたら、その結果を待つ。
+      //   裏のタブはタイマーが 1 秒刻みに揃うので、ずらして待っても全タブが同じ刻みで起き、先のタブの結果が届く前に
+      //   それぞれ取りに行っていた (出来事 1 つにつき窓の数だけ GET /api/rooms)。
+      //   結果が届かなければ (そのタブが失敗した・閉じた)、待ったあと自分で取りに行く
+      if (roomsPeerFetchingSince < eventAt) { fetchSelf(); return; }
+      const settle = (viaPeer: boolean) => {
+        clearTimeout(timer);
+        roomsAppliedWaiters.delete(onApplied);
+        if (viaPeer) resolve(); else fetchSelf();
+      };
+      const onApplied = () => { if (roomsAppliedStartedAt >= eventAt) settle(true); };
+      const timer = setTimeout(() => settle(false), peerWaitMs);
+      roomsAppliedWaiters.add(onApplied);
     }, Math.random() * maxJitterMs);
   });
 }
@@ -110,6 +133,7 @@ export const useRoomStore = create<RoomState>()((set, get) => ({
         roomsAgain = false;
         const gen = roomsGeneration;
         const startedAt = Date.now();
+        roomsChannel?.postMessage({ fetchingSince: startedAt } satisfies SharedFetching);   // ★ 取りに行き始めたことも配る (改善ループ 150)
         try {
           const data = await api.getRooms();
           if (gen !== roomsGeneration) return;   // ★ 途中でログアウトした = 前の人の一覧なので捨てる

@@ -73,7 +73,8 @@ git add CHANGELOG.md docs/upgrade-guide.md
 git diff --cached --stat        # ★ 意図しないファイルの相乗りを確認
 git commit -m "リリース vX.Y.Z: CHANGELOG 更新"
 git tag -a vX.Y.Z -F -          # テーマ + 主要 issue の箇条書き
-git push origin main && git push origin vX.Y.Z
+npm run push                    # ci の枝 → CI が緑 → main (main への直 push は GitHub が断る)
+git push origin vX.Y.Z          # main に入ったのを見てから
 ```
 
 ### 5. GitHub Release を作成

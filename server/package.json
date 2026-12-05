@@ -14,6 +14,7 @@
     "migrate:demo": "node --env-file=.env.demo src/db/migrate.mts",
     "seed:demo": "node --env-file=.env.demo scripts/seed-demo.mts --confirm",
     "test": "jest --runInBand --forceExit",
+    "test:rls": "node scripts/test-rls.mjs",
     "test:watch": "jest --runInBand --watch",
     "migrate": "node src/db/migrate.mts",
     "license-check": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary",

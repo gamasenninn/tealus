@@ -10,6 +10,7 @@
  */
 import * as botApi from './botApi.mts';
 import { logger } from './logger.mts';
+import { foldLine, headerName, isEmojiReaction } from './promptText.mts';
 
 /** 載せる件数 */
 export const RECENT_LIMIT = 10;
@@ -28,14 +29,20 @@ interface RecentMessage {
   transcription?: { formatted_text?: string | null; raw_text?: string | null } | null;
 }
 
+/** ID・種類など、英数字と - _ だけの値。ほかの文字は落とす。空なら ? */
+function token(value: unknown): string {
+  return String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || '?';
+}
+
 /** `2026-12-04 14:03 (Asia/Tokyo)` → `12-04 14:03` */
 function shortTime(local: string | undefined): string {
   const m = /^\d{4}-(\d{2}-\d{2} \d{2}:\d{2})/.exec(local ?? '');
-  return m ? m[1] : (local ?? '').slice(0, 16);
+  return m ? m[1] : (local ?? '').replace(/[^0-9: -]/g, '').slice(0, 16);
 }
 
 function oneLine(text: string): string {
-  const flat = text.replace(/\s*\r?\n\s*/g, ' / ').trim();
+  // ★ 改善ループ 150: 行の切れ目は LF だけでなく全部畳む (lib/promptText.mts)。先に「改行 → 区切り」を作ってから、残りの行を分ける文字を落とす
+  const flat = foldLine(text.replace(/\s*\r?\n\s*/g, ' / '));
   return flat.length > BODY_CHARS ? `${flat.slice(0, BODY_CHARS)}…(続きあり)` : flat;
 }
 
@@ -43,10 +50,12 @@ function oneLine(text: string): string {
 export function formatRecentMessages(messages: unknown, requestMessageId: string | undefined): string {
   if (!Array.isArray(messages) || messages.length === 0) return '';
   const lines = (messages as RecentMessage[]).slice(0, RECENT_LIMIT).map((m) => {
-    const head = [shortTime(m.created_at_local), (m.sender_display_name ?? '不明').replace(/[\r\n\]]+/g, ' ').slice(0, 40), `id=${m.id ?? '?'}`];
-    if (m.type && m.type !== 'text') head.push(m.type);
-    if (m.reply_to) head.push(`返信先=${m.reply_to}`);
-    for (const r of m.reactions ?? []) head.push(`${r.emoji}${r.count}`);
+    // ★ 改善ループ 150: 見出しに載せるのは、形の決まった値だけ。名前は行と角かっこを落とす・ID と種類は英数字だけ・
+    //   リアクションは絵文字と数だけ (本体は「空でない 10 字まで」しか見ていないので、文や印と同じ並びも入りうる)
+    const head = [shortTime(m.created_at_local), headerName(m.sender_display_name, 40), `id=${token(m.id)}`];
+    if (m.type && m.type !== 'text') head.push(token(m.type));
+    if (m.reply_to) head.push(`返信先=${token(m.reply_to)}`);
+    for (const r of m.reactions ?? []) if (isEmojiReaction(r?.emoji)) head.push(`${r.emoji}${Number(r.count) || 0}`);
     if (m.id && m.id === requestMessageId) head.push('★今回の依頼');
     const raw = m.is_deleted ? '' : (m.content || m.transcription?.formatted_text || m.transcription?.raw_text || '');
     const body = m.is_deleted ? '(消された投稿)' : (raw ? oneLine(raw) : '(本文なし)');

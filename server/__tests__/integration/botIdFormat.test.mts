@@ -75,6 +75,22 @@ describe('bot の API — ID の形を確かめる', () => {
     expect(res.body.error).toContain(BAD);
   });
 
+  test.each([
+    ['/api/bot/push-image', 'image', 'a.png'],
+    ['/api/bot/push-file', 'file', 'a.txt'],
+  ])('★ 改善ループ 150: %s で room_id の欄を重ねた (文字でない room_id) も 400 (以前は形の確かめを通り抜けていた)', async (url, field, name) => {
+    const ok = '00000000-0000-4000-8000-000000000001';
+    const res = await request(app).post(url).set('Authorization', `Bearer ${botToken}`)
+      .field('room_id', ok).field('room_id', ok).attach(field, Buffer.from('x'), name);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('room_id');
+  });
+
+  test('★ 改善ループ 150: JSON の room_id が文字でないときも 400', async () => {
+    const res = await request(app).post('/api/bot/push').set('Authorization', `Bearer ${botToken}`).send({ room_id: ['x'], content: 'a' });
+    expect(res.status).toBe(400);
+  });
+
   test('★ 画面側の API の部屋の入口 (requireMember) も、崩れた部屋の ID は 400', async () => {
     const user = await createTestUser({ login_id: 'EMP001', display_name: '田中太郎' });
     const res = await request(app).get(`/api/rooms/${BAD}/messages`).set('Authorization', `Bearer ${user.token}`);

@@ -427,7 +427,7 @@ describe('Dispatcher', () => {
       });
 
       const prompt = processLight.mock.calls[0][0].prompt;
-      expect(prompt).toContain('依頼した人: 小野哲');
+      expect(prompt).toContain('依頼した人: 「小野哲」');
       expect(prompt).toContain('msg-req-1');
       expect(prompt).toContain('ユーザーの質問: 私のタスクを見せて');
     });

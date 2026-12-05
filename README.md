@@ -88,7 +88,7 @@ cd dashboard && npm install
 
 Tealus の核心機能。AI がチャットメンバーとして参加し、自然言語で対話・作業する。
 
-- **3 層エージェント構造**: Router → Light v1 (`/light`、OpenAI Agents SDK) / Light v2 (`/light2`、codex SDK backed、cross-room 探索強化) / Deep (`/deep`、Claude Code CLI)
+- **3 層エージェント構造**: Router → Light (`/light`。既定は v2 = codex SDK、`AGENT_LIGHT_BACKEND=v1` で OpenAI Agents SDK) / Deep (`/deep`。Claude Code CLI か codex)。`/light2` は `/light` の別名
 - **MCP プロトコル対応**: Tealus Bot API を MCP ツールとして公開、AI が自律的にメッセージ送受信。stdio / HTTP の 2 transport 対応 (HTTP は cross-machine 用、tealus-mcp v0.12.0+、[#264](https://github.com/gamasenninn/tealus/issues/264))
 - **ルーム単位の MCP 接続**: ルームごとに異なる MCP server を構成可能
 - **`@Claude` mention で Claude Code 連携**: `cc-aliases.json` 設定ファイルで `@<別名>` も登録可能、code 変更不要で alias 追加 ([#263](https://github.com/gamasenninn/tealus/issues/263))
@@ -246,7 +246,7 @@ client は起動時に `GET /api/config` で resolved な provider を runtime �
 
 #### エージェント構成（Light v1 / Light v2 / Deep）
 
-Tealus は **Router + 3 つの応答 tier** を採用。利用可能なリソースに応じて自動で振り分けます。user は `/light` `/light2` `/deep` prefix で明示指定も可。
+Tealus は **Router + 3 つの応答 tier** を採用。利用可能なリソースに応じて自動で振り分けます。user は `/light` `/deep` prefix で明示指定も可 (`/light2` は `/light` の別名。Light の v1 / v2 は `AGENT_LIGHT_BACKEND` で選ぶ)。
 
 | 構成 | 必要なもの | できること |
 |------|----------|----------|
@@ -583,7 +583,7 @@ tealus/
 | メソッド | パス | 説明 |
 |----------|------|------|
 | GET | /api/rooms/:id/messages | メッセージ履歴（ページネーション） |
-| POST | /api/rooms/:id/messages | メッセージ送信 |
+| POST | /api/rooms/:id/messages | スタンプの送信 (文は 400。画面は socket、外のプログラムは `/api/bot/push`) |
 | PUT | /api/rooms/:id/messages/:msgId | メッセージ編集（編集履歴を保存） |
 | GET | /api/rooms/:id/messages/:msgId/edits | 編集履歴取得 |
 | PATCH | /api/rooms/:id/messages/:msgId/publish | 下書き公開（is_published=true） |

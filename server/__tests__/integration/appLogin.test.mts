@@ -122,8 +122,12 @@ describe('POST /api/sso/app-login', () => {
 
   it('★ 断った記録に aud の改行を持ち込ませない (偽の行を作らせない。Fable の点検 低-3)', async () => {
     const spy = jest.spyOn(logger, 'info');
+    // ★ 改善ループ 150: 記録の道具は 1 ファイルに 1 つの見張りで、前のテストの行が残っている。消さないと、前のテストのきれいな行を拾って
+    //   このテストは必ず通っていた (改行つぶしを消しても落ちなかった)
+    spy.mockClear();
     expectNoLogin(await post(user, { aud: 'https://evil.example.com\n[app-login] 出した: aud=x', state: STATE }));
-    const line = spy.mock.calls.map((c) => String(c[0])).find((l) => l.includes('出さない'))!;
+    const line = spy.mock.calls.map((c) => String(c[0])).find((l) => l.includes('出さない') && l.includes('evil.example.com'))!;
+    expect(line).toBeDefined();
     expect(line).not.toMatch(/[\r\n]/);
     spy.mockRestore();
   });

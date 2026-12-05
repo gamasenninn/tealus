@@ -250,6 +250,8 @@ function requireUuidId(req: Request, res: Response, next: NextFunction): void {
 function requireUuidRoomId(req: Request, res: Response, next: NextFunction): void {
   for (const v of [req.query.room_id, (req.body as { room_id?: unknown } | undefined)?.room_id]) {
     if (typeof v === 'string' && !isUuid(v)) { res.status(400).json({ error: badIdMessage(v) }); return; }
+    // ★ 改善ループ 150: 文字でない room_id (同じ欄を重ねると配列になる) も 400。以前は形の確かめを通り抜け、後ろの処理の失敗 (500) で止まっていた
+    if (v !== undefined && v !== null && typeof v !== 'string') { res.status(400).json({ error: 'room_id は 1 つの文字列で指定してください' }); return; }
   }
   next();
 }

@@ -107,6 +107,9 @@ export function setupSocketHandlers(io: Server): void {
         logger.debug(`room:join reject: invalid uuid '${roomId}' from user=${socket.user.display_name}`);
         return;
       }
+      // ★ 改善ループ 150: もう入っている部屋なら何もしない。画面はつなぎ直しのたびに全部屋へ入り直し、管理者は本体が先に全部屋へ入れているので、
+      //   入っている部屋の確かめ直し (DB) と debug の行が 1 日 1.3 万回出ていた。外された人は本体がその場で部屋から出すので、ここには残らない
+      if (socket.rooms.has(roomId)) return;
       try {
         if (await isRoomMember(roomId, socket.user.id)) {
           socket.join(roomId);

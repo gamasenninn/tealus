@@ -65,7 +65,45 @@ describe('部屋の一覧をタブどうしで分け合う', () => {
     otherTab.onmessage = (e) => got.push(e.data);
     await useRoomStore.getState().fetchRooms();
     await wait(20);
-    expect(got).toEqual([expect.objectContaining({ rooms: [{ id: 'mine' }] })]);
+    expect(got.filter((d) => Array.isArray((d as { rooms?: unknown }).rooms))).toEqual([expect.objectContaining({ rooms: [{ id: 'mine' }] })]);
+  });
+
+  describe('取りに行き始めたことも配る (改善ループ 150)', () => {
+    // 本番で、出来事 1 つにつき開いている窓の数だけ GET /api/rooms が走っていた (12-04 は約 960 の出来事に 2,959 回)。
+    // 裏のタブはタイマーが 1 秒刻みに揃うので「ずらして待つ」が効かず、先のタブの結果が届く前に全タブが取りに行っていた
+    it('★ 取りに行き始めたら、結果より先に「始めた」を他のタブへ配る', async () => {
+      const got: Array<{ fetchingSince?: number; rooms?: unknown }> = [];
+      otherTab.onmessage = (e) => got.push(e.data);
+      await useRoomStore.getState().fetchRooms();
+      await wait(20);
+      expect(typeof got[0]?.fetchingSince).toBe('number');
+      expect(got[0]?.rooms).toBeUndefined();
+    });
+
+    it('★★ 知らせより後に他のタブが取りに行き始めていたら、自分は取りに行かず、その結果を待つ', async () => {
+      const done = fetchRoomsFromEvent(30);
+      otherTab.postMessage({ fetchingSince: Date.now() + 1 });
+      await wait(80);                                   // ずらしの待ちは過ぎた。結果はまだ届いていない
+      expect(getRooms).not.toHaveBeenCalled();
+      otherTab.postMessage({ startedAt: Date.now() + 1, rooms: [{ id: 'fresh' }] });
+      await done;
+      expect(getRooms).not.toHaveBeenCalled();
+      expect(useRoomStore.getState().rooms).toEqual([{ id: 'fresh' }]);
+    });
+
+    it('★ 「始めた」と言ったタブから結果が届かなければ (失敗・閉じた)、待ったあと自分で取りに行く', async () => {
+      const done = fetchRoomsFromEvent(10, 60);
+      otherTab.postMessage({ fetchingSince: Date.now() + 1 });
+      await done;
+      expect(getRooms).toHaveBeenCalledTimes(1);
+    });
+
+    it('知らせより前に始まった取り直しでは、待たない (知らせの中身を含まないかもしれない)', async () => {
+      otherTab.postMessage({ fetchingSince: Date.now() - 1000 });
+      await wait(20);
+      await fetchRoomsFromEvent(10);
+      expect(getRooms).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('★ 古い結果で新しい一覧を上書きしない', async () => {
