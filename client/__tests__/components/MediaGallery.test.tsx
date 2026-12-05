@@ -45,6 +45,104 @@ describe('MediaGallery — 古い応答で新しい結果を上書きしない',
   });
 });
 
+// ★ 2026-12-05 小野さん判断「案のまま」: 「選ぶ」で何件も選び、まとめて別の部屋へ転送する・移す
+describe('MediaGallery — 選んでまとめて転送する・移す', () => {
+  const photo = (id: string, messageId: string, senderId: string, at: string) => ({
+    id, file_name: `${id}.jpg`, file_path: `${id}.jpg`, thumbnail_path: null, mime_type: 'image/jpeg',
+    message_id: messageId, sender_id: senderId, message_created_at: at,
+  });
+  const open = async () => {
+    getMediaGallery.mockReset();
+    getMediaGallery.mockResolvedValue({ media: [
+      photo('p3', 'm-3', 'other', '2026-12-05T03:00:00Z'),
+      photo('p2b', 'm-2', 'me', '2026-12-05T02:00:00Z'),   // m-2 は 2 枚入りの束
+      photo('p2a', 'm-2', 'me', '2026-12-05T02:00:00Z'),
+      photo('p1', 'm-1', 'me', '2026-12-05T01:00:00Z'),
+    ], has_more: false });
+    const { useAuthStore } = await import('../../src/stores/authStore');
+    const { useRoomStore } = await import('../../src/stores/roomStore');
+    const { useConfirmStore } = await import('../../src/stores/confirmStore');
+    useAuthStore.setState({ user: { id: 'me', role: 'user', display_name: '私' } } as never);
+    useRoomStore.setState({ rooms: [{ id: 'R1', type: 'group', name: '通話履歴' }, { id: 'R2', type: 'group', name: '出品' }], fetchRooms: vi.fn() } as never);
+    render(
+      <MemoryRouter initialEntries={['/rooms/R1/media']}>
+        <Routes><Route path="/rooms/:roomId/media" element={<MediaGallery />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByAltText('p1.jpg');
+    return { answer: async (ok: boolean) => {
+      await vi.waitFor(() => expect(useConfirmStore.getState().state).not.toBeNull());
+      const body = useConfirmStore.getState().state!.body;
+      useConfirmStore.getState()._resolve(ok);
+      return body;
+    } };
+  };
+
+  it('ふだんは今までどおり (帯は出ない)。「選ぶ」を押すと、写真を押しても開かずに印が付く', async () => {
+    await open();
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByAltText('p1.jpg'));
+    expect(screen.getByText('1 件を選択中')).toBeTruthy();
+    expect(screen.getByAltText('p1.jpg').closest('.gallery-item')!.className).toContain('selected');
+  });
+
+  it('★ 束 (1 つの投稿に何枚も) は、1 枚を押すと全部に印が付き、数は 1 件', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByAltText('p2a.jpg'));
+    expect(screen.getByAltText('p2b.jpg').closest('.gallery-item')!.className).toContain('selected');
+    expect(screen.getByText('1 件を選択中')).toBeTruthy();
+  });
+
+  it('★ 「移す」: 送り先を選んで確かめに答えると、古い順に転送して元を消す。自分の投稿でないものは元を残し、結果に書く', async () => {
+    const { api } = await import('../../src/services/api');
+    const forwardMedia = vi.fn(async () => ({})); const deleteMessage = vi.fn(async () => ({}));
+    Object.assign(api, { forwardMedia, deleteMessage });
+    const { answer } = await open();
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    for (const alt of ['p3.jpg', 'p2a.jpg', 'p1.jpg']) fireEvent.click(screen.getByAltText(alt));
+    expect(screen.getByText('3 件を選択中')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '移す' }));
+    fireEvent.click(screen.getByText('出品'));
+    const body = await answer(true);
+    expect(body).toContain('3 件を「出品」へ移しますか');
+    expect(body).toContain('自分の投稿でない 1 件');
+    expect(await screen.findByText(/3 件を「出品」へ移しました/)).toBeTruthy();
+    expect(forwardMedia.mock.calls).toEqual([['R2', 'm-1'], ['R2', 'm-2'], ['R2', 'm-3']]);
+    expect(deleteMessage.mock.calls).toEqual([['R1', 'm-1'], ['R1', 'm-2']]);
+    expect(screen.getByText(/うち 1 件は、自分の投稿でないので元を残しています/)).toBeTruthy();
+    expect(screen.queryByRole('toolbar')).toBeNull();   // 終わったら選ぶのをやめる
+  });
+
+  it('★ 「転送」は元を消さない。確かめで「やめる」なら何も送らない', async () => {
+    const { api } = await import('../../src/services/api');
+    const forwardMedia = vi.fn(async () => ({})); const deleteMessage = vi.fn(async () => ({}));
+    Object.assign(api, { forwardMedia, deleteMessage });
+    const { answer } = await open();
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByAltText('p1.jpg'));
+    fireEvent.click(screen.getByRole('button', { name: '転送' }));
+    fireEvent.click(screen.getByText('出品'));
+    await answer(false);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(forwardMedia).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('出品'));
+    await answer(true);
+    expect(await screen.findByText(/1 件を「出品」へ転送しました/)).toBeTruthy();
+    expect(deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it('送り先の一覧に、いまの部屋は出さない', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByAltText('p1.jpg'));
+    fireEvent.click(screen.getByRole('button', { name: '転送' }));
+    expect(screen.getByText('出品')).toBeTruthy();
+    expect(screen.queryByText('通話履歴')).toBeNull();
+  });
+});
+
 // ★ 2026-10-23 小野さん判断 (改善ループ 12 回目の B6): 読み込みの失敗を「メディアはまだありません」と同じ画面にしない
 describe('MediaGallery — 読み込みの失敗', () => {
   it('★ 失敗したら「読み込めませんでした: 理由」を出し、「まだありません」は出さない', async () => {

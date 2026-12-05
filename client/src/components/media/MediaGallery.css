@@ -271,3 +271,14 @@
   cursor: pointer;
   font-size: 14px;
 }
+
+/* 「選ぶ」: まとめて転送する・移す (12-05) */
+.gallery-select-toggle { background: rgba(255, 255, 255, 0.2); color: #fff; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 6px; padding: 4px 12px; font-size: 14px; cursor: pointer; }
+.gallery-item.selected { outline: 3px solid var(--primary); outline-offset: -3px; }
+.gallery-item.selected::after { content: '✓'; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; line-height: 22px; text-align: center; }
+.gallery-bulk-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #fff; border-top: 1px solid #ddd; box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.08); }
+.gallery-bulk-bar button { min-height: 40px; padding: 6px 18px; border-radius: 6px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font-size: 15px; cursor: pointer; }
+.gallery-bulk-bar button:disabled { opacity: 0.5; cursor: default; }
+.gallery-bulk-count { flex: 1; font-size: 14px; }
+.gallery-bulk-progress { font-size: 13px; color: #555; }
+.gallery-bulk-result { margin: 8px 16px; padding: 8px 12px; border-radius: 6px; background: #f0f7f4; border: 1px solid #b7d9cb; font-size: 14px; white-space: pre-wrap; }

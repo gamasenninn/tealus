@@ -88,4 +88,35 @@ describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨て
   it('何も送っていなければ、届いていない', () => {
     expect(finalAlreadyDelivered('答え', [])).toBe(false);
   });
+
+  describe('送ったのが途中経過だけのとき (12-05 小野さん判断)', () => {
+    // 長さの決まりだけだと、答えが途中経過より短いときに必ず「届いている」になり、答えが投稿されず「調べます」で止まって見えた
+    it('★ 短い答えでも捨てない', () => {
+      expect(finalAlreadyDelivered('在庫は 3 台です。', ['いま調べています。少々お待ちください。'])).toBe(false);
+      expect(finalAlreadyDelivered('はい、届いています。', ['確認します'])).toBe(false);
+      expect(finalAlreadyDelivered('3 件です。', ['調べます', 'もう少しお待ちください'])).toBe(false);
+    });
+
+    it('★ 途中経過のあと、答えも自分で送って最後が締めの一言なら、今までどおり捨てる (2 通返さない)', () => {
+      const answer = '読み取った内容は次のとおりです。\n' + '1 行目の文字起こし\n'.repeat(30);
+      expect(finalAlreadyDelivered('部屋に投稿しました。', ['確認します', answer])).toBe(true);
+    });
+
+    it('★ 途中経過だけを送り、最後が「送りました」の締めなら捨てる (答えは別の形 = ファイルなどで届いている)', () => {
+      expect(finalAlreadyDelivered('PDF を添付しました。', ['作成します。少々お待ちください。'])).toBe(true);
+      expect(finalAlreadyDelivered('部屋に投稿しました。', ['確認します'])).toBe(true);
+    });
+
+    it('★ 途中経過のあとの長い答えは、中に「送りました」があっても捨てない (締めとみなすのは短い文だけ)', () => {
+      const answer = '山田さんは昨日、見積もりをメールで送りました。内容は次のとおりです。' + 'あ'.repeat(100);
+      expect(finalAlreadyDelivered(answer, ['確認します'])).toBe(false);
+    });
+
+    it('送った文が答えそのもの (途中経過の語を含まない・長い) なら、今までの決まりのまま', () => {
+      const answer = '在庫は 3 台です。' + 'あ'.repeat(200);
+      expect(finalAlreadyDelivered('以上です。', [answer])).toBe(true);
+      // 「調べ」を含んでいても、長い文は答えとして扱う (途中経過は 80 字まで)
+      expect(finalAlreadyDelivered('以上です。', ['調べた結果は次のとおりです。' + 'あ'.repeat(200)])).toBe(true);
+    });
+  });
 });

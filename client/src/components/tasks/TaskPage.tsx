@@ -95,6 +95,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [newNote, setNewNote] = useState('');
+  const [newDue, setNewDue] = useState('');
+  const [addMore, setAddMore] = useState(false);
   const addingRef = useRef(false);
   const fetchSeq = useRef(0);
   const [newSection, setNewSection] = useState<TaskSection>('do');
@@ -189,6 +192,8 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     }
   };
 
+  /** 足す欄を閉じて、中身を空に戻す (次に開いたとき、前のひとこと・期限が残らない) */
+  const closeAdd = () => { setNewTitle(''); setNewNote(''); setNewDue(''); setAddMore(false); setAdding(false); };
   const add = async () => {
     const title = newTitle.trim();
     if (!title) return;
@@ -196,8 +201,10 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     if (addingRef.current) return;
     addingRef.current = true;
     try {
-      await api.addTask({ title, section: newSection, room_id: addRoom ? addRoom.key : null });
-      setNewTitle(''); setAdding(false);
+      // ひとことと期限は、入れたときだけ送る (「くわしく」を開かなければ今までと同じ中身)
+      const note = newNote.trim();
+      await api.addTask({ title, section: newSection, room_id: addRoom ? addRoom.key : null, ...(note ? { note } : {}), ...(newDue ? { due_date: newDue } : {}) });
+      closeAdd();
       notifyTasksChanged();
       fetchWith(status, setLoading);
     } catch (err) {
@@ -461,7 +468,16 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
               {SECTIONS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
             <button className="task-add-ok" onClick={add}>追加</button>
-            <button className="task-add-cancel" onClick={() => setAdding(false)}>やめる</button>
+            <button className="task-add-cancel" onClick={closeAdd}>やめる</button>
+            {/* ★ 12-05 小野さん判断: 足すときに、ひとことと期限も入れられる。ふだんは 1 行のまま、「くわしく」を押したときだけ出す */}
+            {addMore ? (
+              <div className="task-add-more">
+                <input placeholder="ひとこと (メモ)" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
+                <label>期限<input type="date" aria-label="期限" value={newDue} onChange={(e) => setNewDue(e.target.value)} /></label>
+              </div>
+            ) : (
+              <button type="button" className="task-add-more-open" onClick={() => setAddMore(true)}>くわしく</button>
+            )}
           </div>
         ) : (
           <button className="task-add-open" onClick={() => setAdding(true)}><Plus size={18} /> 足す</button>

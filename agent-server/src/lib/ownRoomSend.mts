@@ -33,6 +33,15 @@ export function sentToOwnRoom(item: ToolCallItemLike | null | undefined, roomId:
   return ownRoomSentText(item, roomId) !== null;
 }
 
+/** 途中経過らしい語。短い文 (空白を除いて 80 字まで) にこれがあれば、途中経過とみなす */
+const PROGRESS = /調べ|確認し|お待ち|少々|しばらく|取りかか|探し|検索し|読み取り中|読み込み中|作業中|処理中|作成します|進めます|始めます|開始します|見てみ/;
+/** 最後の答えが「もう別の形で届けた」ことを言う締め */
+const DONE_NOTE = /投稿しました|送りました|送信しました|お送りしました|添付しました|共有しました|回答しました/;
+/** 空白を除いた文が、途中経過か */
+function isProgressNote(textWithoutSpaces: string): boolean {
+  return textWithoutSpaces.length > 0 && textWithoutSpaces.length <= 80 && PROGRESS.test(textWithoutSpaces);
+}
+
 /** 最後の答えが、送った文の合計のこの倍より長ければ「答えの本体はまだ届いていない」とみなす */
 const FINAL_IS_MAIN_RATIO = 1.5;
 
@@ -56,6 +65,11 @@ export function finalAlreadyDelivered(finalText: string, sentTexts: string[]): b
   const sent = sentTexts.map(norm);
   if (!final) return true;
   if (sent.some((t) => t.includes(final))) return true;
+  // ★ 12-05 小野さん判断: 送ったのが途中経過だけ (どれも短く「調べます」「お待ちください」の類) なら、答えは短くても届いていない。
+  //   下の長さの決まりだけだと、答えが途中経過より短いとき (「在庫は 3 台です」) に必ず「届いている」になり、答えが捨てられた。
+  //   最後が「投稿しました」「添付しました」の締めなら、答えは別の形 (ファイルなど) で届いているので、今までどおり飛ばす
+  //   (締めとみなすのは短い文だけ。長い答えの中にたまたま「送りました」があっても、答えとして投稿する)
+  if (sent.every(isProgressNote)) return final.length <= 60 && DONE_NOTE.test(finalText);
   const sentTotal = sent.reduce((n, t) => n + t.length, 0);
   return final.length <= sentTotal * FINAL_IS_MAIN_RATIO;
 }

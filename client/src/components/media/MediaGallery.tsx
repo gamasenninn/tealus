@@ -6,6 +6,10 @@ import { ArrowLeft } from 'lucide-react';
 import type { Tag } from '../../types';
 import './MediaGallery.css';
 import { errorText } from '../../utils/errorText';
+import GalleryBulkBar from './GalleryBulkBar';
+import { useAuthStore } from '../../stores/authStore';
+import type { BulkItem } from '../../utils/bulkForward';
+import '../chat/ForwardModal.css';
 
 // gallery API はフラットな media 行 (api.ts MediaGalleryResponse.media と整合)
 interface GalleryMediaItem {
@@ -15,6 +19,8 @@ interface GalleryMediaItem {
   thumbnail_path?: string | null;
   file_name?: string | null;
   message_created_at?: string;
+  message_id?: string;
+  sender_id?: string;
 }
 
 interface ViewerState {
@@ -36,6 +42,20 @@ function MediaGallery() {
   const [viewerState, setViewerState] = useState<ViewerState | null>(null);
   const [videoPlayer, setVideoPlayer] = useState<GalleryMediaItem | null>(null);
   const [roomName, setRoomName] = useState('');
+  // ★ 12-05 小野さん判断: 「選ぶ」で何件も選び、まとめて別の部屋へ転送する・移す (中身は utils/bulkForward.ts)。
+  //   単位は投稿。1 つの投稿に何枚も入っている束は、どれか 1 枚を押すと全部に印が付く
+  const myId = useAuthStore((s) => s.user?.id);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkResult, setBulkResult] = useState<string | null>(null);
+  const toggleSelected = (messageId: string | undefined) => {
+    if (!messageId) return;
+    setSelected((cur) => { const n = new Set(cur); if (n.has(messageId)) n.delete(messageId); else n.add(messageId); return n; });
+  };
+  const stopSelecting = () => { setSelecting(false); setSelected(new Set()); };
+  const selectedItems: BulkItem[] = media
+    .filter((m) => m.message_id && selected.has(m.message_id))
+    .map((m) => ({ messageId: m.message_id as string, createdAt: m.message_created_at ?? '', own: !!myId && m.sender_id === myId }));
 
   // ★ 2026-09-27 (#461 と同じ形): 応答を返ってきた順に入れていたので、タグ・種類を切り替えた直後に
   //   切り替える前の遅い応答が届くと、違う条件の写真で上書きした。最新の要求の応答だけを反映する
@@ -132,7 +152,10 @@ function MediaGallery() {
       <header className="gallery-header">
         <button className="icon-button" onClick={() => navigate(-1)}><ArrowLeft size={22} /></button>
         <h1>{roomName} — ファイル</h1>
+        <button className="gallery-select-toggle" onClick={() => (selecting ? stopSelecting() : (setBulkResult(null), setSelecting(true)))}>{selecting ? 'やめる' : '選ぶ'}</button>
       </header>
+
+      {bulkResult && <div className="gallery-bulk-result" role="status">{bulkResult}</div>}
 
       <div className="gallery-category-filter">
         {[
@@ -185,8 +208,10 @@ function MediaGallery() {
           return (
             <div
               key={item.id || index}
-              className="gallery-item"
+              className={selecting && item.message_id && selected.has(item.message_id) ? 'gallery-item selected' : 'gallery-item'}
+              aria-pressed={selecting ? !!(item.message_id && selected.has(item.message_id)) : undefined}
               onClick={() => {
+                if (selecting) { toggleSelected(item.message_id); return; }   // 選んでいる間は、開かずに印を付け外しする
                 if (isImage) handleImageClick(imageIndex);
                 else if (isVideo) setVideoPlayer(item);
                 else if (isAudio) setVideoPlayer(item);
@@ -239,6 +264,11 @@ function MediaGallery() {
             {loading ? '読み込み中...' : 'もっと見る'}
           </button>
         </div>
+      )}
+
+      {selecting && (
+        <GalleryBulkBar roomId={roomId} items={selectedItems}
+          onDone={(text) => { setBulkResult(text); stopSelecting(); void loadMedia(0); }} />
       )}
 
       {viewerState && (

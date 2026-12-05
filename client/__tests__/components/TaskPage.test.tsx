@@ -551,6 +551,48 @@ describe('TaskPage', () => {
     });
   });
 
+  describe('足すときに期限とメモも (12-05 小野さん判断「案のまま」、docs/16 §5)', () => {
+    const openAdd = async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+    };
+
+    it('ふだんは今までどおり 1 行 (題と区分だけ)。「くわしく」を押すまで、ひとことと期限の欄は出ない', async () => {
+      await openAdd();
+      expect(screen.queryByPlaceholderText('ひとこと (メモ)')).toBeNull();
+      expect(screen.queryByLabelText('期限')).toBeNull();
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: 'ふつうに足す' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: 'ふつうに足す', section: 'do', room_id: null }));
+    });
+
+    it('★ 「くわしく」を開いて、ひとことと期限を入れて足せる (足してから「直す」を開く 2 手だった)', async () => {
+      await openAdd();
+      fireEvent.click(screen.getByRole('button', { name: 'くわしく' }));
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '見積もりを送る' } });
+      fireEvent.change(screen.getByPlaceholderText('ひとこと (メモ)'), { target: { value: 'A 社あて' } });
+      fireEvent.change(screen.getByLabelText('期限'), { target: { value: '2026-12-08' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: '見積もりを送る', section: 'do', room_id: null, note: 'A 社あて', due_date: '2026-12-08' }));
+    });
+
+    it('★ 足したあと・やめたあとは、欄を空に戻す (次に足すとき、前の期限とメモが残らない)', async () => {
+      await openAdd();
+      fireEvent.click(screen.getByRole('button', { name: 'くわしく' }));
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '1 つ目' } });
+      fireEvent.change(screen.getByPlaceholderText('ひとこと (メモ)'), { target: { value: 'メモ' } });
+      fireEvent.change(screen.getByLabelText('期限'), { target: { value: '2026-12-08' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      await waitFor(() => expect(screen.queryByPlaceholderText('やること')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      expect(screen.queryByPlaceholderText('ひとこと (メモ)')).toBeNull();
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '2 つ目' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      await waitFor(() => expect(api.addTask).toHaveBeenLastCalledWith({ title: '2 つ目', section: 'do', room_id: null }));
+    });
+  });
+
   describe('消す (12-05 小野さん判断、docs/16 §4.1)', () => {
     const answer = async (ok: boolean) => {
       const { useConfirmStore } = await import('../../src/stores/confirmStore');
