@@ -3,7 +3,7 @@
  * DM/グループ判定 → メンション検知 → Router → Light/Deep 振り分け
  */
 import { loadRecent } from '../lib/recentContext.mts';
-import { needsKnowledge } from '../lib/knowledgeNeed.mts';
+import { needsKnowledge, needsDbKnowledge } from '../lib/knowledgeNeed.mts';
 import { logger } from '../lib/logger.mts';
 import * as config from '../config.mts';
 import * as botApi from '../lib/botApi.mts';
@@ -238,22 +238,27 @@ export function stripAutoPostMark(content: string | null | undefined): string {
  * ★★ Light 系は agent が自分で読むので、ここを通さない (通すと二重に入る)。
  */
 /** この依頼に言葉の表 (organon と語彙) を載せるか。部屋に道具が足してある・添付や返信がある・それらしい語がある、のどれかで載せる */
-function knowledgeFor(workspacePath: string | undefined, recentTypes: string[] | null, message: WebhookMessage, text: string): boolean {
+/** knowledge: 言葉の表を載せるか / db: そのうち社内 DB 用の表 (organon) も載せるか (12-05。DB の話のときだけ) */
+interface KnowledgeChoice { knowledge: boolean; db: boolean }
+function knowledgeFor(workspacePath: string | undefined, recentTypes: string[] | null, message: WebhookMessage, text: string): KnowledgeChoice {
   const roomMcp = workspacePath ? readRoomConfigJson<{ mcpServers?: Record<string, unknown> }>(workspacePath, 'mcp_config.json') : null;
-  return needsKnowledge({
+  const input = {
     hasRoomTools: Object.keys(roomMcp?.mcpServers ?? {}).length > 0,
     recentTypes,
     isReply: !!message.reply_to,
     requestHasMedia: (message.media?.length ?? 0) > 0,
     text,
-  });
+  };
+  const knowledge = needsKnowledge(input);
+  return { knowledge, db: knowledge && needsDbKnowledge(input) };
 }
 
-function knowledgeSuffix(route: RouteId, knowledge = true): string {
+function knowledgeSuffix(route: RouteId, knowledge = true, dbKnowledge = true): string {
   if (!knowledge) return '';   // ★ この依頼には言葉の表が要らない (lib/knowledgeNeed.mts。2026-12-04 性能 2 周目 C)
   const parts = partsFor(route);
   return (
-    (parts.includes('organon') ? loadOrganonPolysemeForPrompt() : '') +
+    // ★ 社内 DB 用の表は DB の話のときだけ (12-05 小野さん判断。約 1.4 万字が議事録や画像の文字おこしにも毎往復載っていた)
+    (dbKnowledge && parts.includes('organon') ? loadOrganonPolysemeForPrompt() : '') +
     (parts.includes('vocab') ? loadVocabForPrompt() : '')
   );
 }
@@ -277,7 +282,7 @@ export function buildLightPrompt(roomId: string, userPrompt: string, replyHint =
  *   ★★ この関数を通らない経路が 1 つある (`synthesize` の Deep Codex 分岐)。
  *     意図か忘れかは #439 Step 1 で判定する。ここでは触らない。
  */
-export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = '', requester = '', recent = '', knowledge = true): string {
+export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = '', requester = '', recent = '', knowledge = true, dbKnowledge = true): string {
   // ★ 改善ループ 148: 言葉の表を付けない依頼では、表を指す「議事録の決まり」も付けない (「後述する」表が無いのに「必ず参照」と書いていた)
   const minutesRule = knowledge ? `
 
@@ -296,7 +301,7 @@ Tealus MCP ツール（tealus サーバー）を使って情報を取得し、�
 
 ${coreRulesBlock()}${minutesRule}
 
-ユーザーの質問: ${userPrompt}${knowledgeSuffix('deep', knowledge)}`;
+ユーザーの質問: ${userPrompt}${knowledgeSuffix('deep', knowledge, dbKnowledge)}`;
 }
 
 /** 議事録の決まり (言葉の表の使い方)。言葉の表を付けるときだけ載せる */
@@ -348,8 +353,8 @@ export function buildSynthDeepPrompt(synthPrompt: string): string {
 }
 
 /** 依頼ごとに 1 行: どの道で・直近を何件載せ・言葉の表を載せたか (改善ループ 148。記録から測れなかった) */
-function logAssembly(routeName: string, recentCount: number, recentRead: boolean, knowledge: boolean): void {
-  logger.info(`[dispatch] route=${routeName} recent=${recentRead ? recentCount : '読めず'} knowledge=${knowledge ? 'あり' : 'なし'}`);
+function logAssembly(routeName: string, recentCount: number, recentRead: boolean, k: KnowledgeChoice): void {
+  logger.info(`[dispatch] route=${routeName} recent=${recentRead ? recentCount : '読めず'} knowledge=${k.knowledge ? 'あり' : 'なし'} db=${k.db ? 'あり' : 'なし'}`);
 }
 
 async function _dispatch({ message, room, agentId, agentName }: DispatchParams): Promise<void> {
@@ -591,7 +596,8 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           workspacePath: context.workspace_path,
           agentId,
           mcpServers,
-          knowledge,
+          knowledge: knowledge.knowledge,
+          dbKnowledge: knowledge.db,
         });
       } finally {
         await updateStatus(agentId, roomId, 'idle');
@@ -609,7 +615,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
         const recent = await loadRecent(roomId, message.id);
         const deepKnowledge = knowledgeFor(context.workspace_path, recent.types, message, userPrompt);
         logAssembly('deep', recent.count, recent.types !== null, deepKnowledge);
-        const deepPrompt = buildDeepPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block, deepKnowledge);   // ★ 部屋の直近を先に載せる (2026-12-04 性能 2 周目 B)
+        const deepPrompt = buildDeepPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block, deepKnowledge.knowledge, deepKnowledge.db);   // ★ 部屋の直近を先に載せる (2026-12-04 性能 2 周目 B)
 
         if (config.DEEP_AGENT_PROVIDER === 'codex') {
           // MCP servers は deepCodex 内部で Light v2 同型 builder で構築 (= mcpServers 未指定)

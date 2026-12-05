@@ -57,6 +57,27 @@ describe('RoomList — タスクの期限切れの数', () => {
     await waitFor(() => expect(screen.queryByLabelText(/期限切れ/)).toBeNull());
   });
 
+  it('★ 残りの件数も出す (12-05 小野さん判断。docs/16 §5 の「open の件数」)。済みと保留は数えない', async () => {
+    api.listTasks.mockResolvedValue({ tasks: [
+      { id: 'a', status: 'open', section: 'do', due_date: '2026-11-29' },
+      { id: 'b', status: 'open', section: 'held', due_date: null },
+      { id: 'c', status: 'open', section: 'decide', due_date: null },
+      { id: 'd', status: 'done', section: 'do', due_date: null },
+    ] });
+    renderList();
+    const badge = await screen.findByLabelText('残り 2 件');
+    expect(badge.textContent).toBe('2');
+    expect(badge.closest('button')?.getAttribute('title')).toBe('タスク');
+    expect(screen.getByLabelText('期限切れ 1 件')).toBeTruthy();   // 期限切れの赤い数字は今までどおり
+  });
+
+  it('残りが 0 件なら、件数は出さない', async () => {
+    api.listTasks.mockResolvedValue({ tasks: [{ id: 'd', status: 'done', section: 'do', due_date: null }] });
+    renderList();
+    await waitFor(() => expect(api.listTasks).toHaveBeenCalled());
+    expect(screen.queryByLabelText(/残り/)).toBeNull();
+  });
+
   it('期限切れが無ければ出さない', async () => {
     api.listTasks.mockResolvedValue({ tasks: [{ id: 'c', status: 'open', due_date: '2026-11-30' }] });
     renderList();

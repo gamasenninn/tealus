@@ -62,6 +62,25 @@
   box-sizing: border-box;
 }
 
+/* 「タスク」のボタンの残りの件数 (12-05、docs/16 §5)。期限切れの赤 (右上) と重ならないよう右下に、目立たない色で */
+.icon-badge-count {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f2937;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 14px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
 .icon-button:hover {
   background: rgba(255, 255, 255, 0.3);
 }

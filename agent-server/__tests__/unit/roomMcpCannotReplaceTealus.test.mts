@@ -85,9 +85,16 @@ test('作業場所のファイルの道具 (workspace-fs) は起動の待ちだ�
 // ★ 2026-12-04 監査 7 (小野さん「これはつくりたい」) — 作ったファイル (Excel・PDF・グラフの画像) を部屋に渡す。
 //   tealus-mcp の send_file は、添付してよいフォルダ (TEALUS_FILE_ROOT) を渡したときだけ出る。
 //   渡すのは「その部屋の作業場所」だけ (ほかの部屋の作業場所・この機械のほかの場所は添付できない)
-test('★ tealus の道具に、その部屋の作業場所を「添付してよいフォルダ」として渡す (send_file が出る)', () => {
-  const cfg = buildLightV2McpConfig(ws) as Record<string, { env: Record<string, string> }>;
+const { runAsRequester } = require('../../src/lib/requesterContext.mts') as typeof import('../../src/lib/requesterContext.mts');
+
+test('★ 人に頼まれた便では、tealus の道具にその部屋の作業場所を「添付してよいフォルダ」として渡す (send_file が出る)', () => {
+  const cfg = runAsRequester('11111111-1111-4111-8111-111111111111', () => buildLightV2McpConfig(ws)) as Record<string, { env: Record<string, string> }>;
   expect(path.resolve(cfg.tealus.env.TEALUS_FILE_ROOT)).toBe(path.resolve(ws));
+});
+
+test('★ 12-05: 依頼した人が分からない便 (トリガーなど) では渡さない (その便は送り先が頼んだ人の部屋に絞られないため)', () => {
+  const cfg = buildLightV2McpConfig(ws) as Record<string, { env: Record<string, string> }>;
+  expect(cfg.tealus.env.TEALUS_FILE_ROOT).toBeUndefined();
 });
 
 test('作業場所が無い依頼では、添付してよいフォルダを渡さない (send_file は出ない)', () => {

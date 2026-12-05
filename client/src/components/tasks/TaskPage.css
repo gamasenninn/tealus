@@ -108,3 +108,6 @@
   .task-due { color: #000; font-size: 10px; }
   .task-due-flag { background: none !important; color: #000; border: 1px solid #000; font-size: 9px; }
 }
+
+/* 「直す」の中の「消す」(12-05、docs/16 §4.1)。保存・やめるから離して右端に、赤い字で */
+.task-edit-delete { margin-left: auto; color: #dc2626 !important; border-color: #dc2626 !important; background: transparent !important; }

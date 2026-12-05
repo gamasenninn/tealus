@@ -20,7 +20,7 @@ import { todayLine } from '../src/lib/todayLine.mts';
 import { warmTealusMcpLaunch } from '../src/lib/tealusMcpLaunch.mts';
 import * as botApi from '../src/lib/botApi.mts';
 import { loadRecent } from '../src/lib/recentContext.mts';
-import { needsKnowledge } from '../src/lib/knowledgeNeed.mts';
+import { needsKnowledge, needsDbKnowledge } from '../src/lib/knowledgeNeed.mts';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -47,15 +47,20 @@ systemPrompt += `\n\n## 今日\n${todayLine()}`;
 // 部屋の直近 (本番は dispatcher が載せる)。--no-recent で以前の形
 let recent = '';
 let knowledge = true;
+let dbKnowledge = true;
 if (!args.includes('--no-recent')) {
   await botApi.login();
   const r = await loadRecent(roomId, flag('--request-id'));
   recent = r.block;
   // 部屋に足した道具の有無は見ていない (bench は道具を足していない部屋で使う)
-  if (!args.includes('--knowledge')) knowledge = needsKnowledge({ hasRoomTools: false, recentTypes: r.types, isReply: false, requestHasMedia: false, text: question });
+  if (!args.includes('--knowledge')) {
+    const input = { hasRoomTools: false, recentTypes: r.types, isReply: false, requestHasMedia: false, text: question };
+    knowledge = needsKnowledge(input);
+    dbKnowledge = knowledge && needsDbKnowledge(input);   // 社内 DB 用の表は DB の話のときだけ (12-05。本番の dispatcher と同じ)
+  }
 }
 if (knowledge) {
-  const k = (parts.includes('organon') ? loadOrganonPolysemeForPrompt() : '') + (parts.includes('vocab') ? loadVocabForPrompt() : '');
+  const k = (dbKnowledge && parts.includes('organon') ? loadOrganonPolysemeForPrompt() : '') + (parts.includes('vocab') ? loadVocabForPrompt() : '');
   systemPrompt = afterSystem + k + systemPrompt.slice(afterSystem.length);
 }
 const fullPrompt = `${systemPrompt}\n\n---\n\nユーザーの質問: 現在のルーム ID: ${roomId}${recent}\n\nユーザーの質問: ${question}`;
@@ -92,7 +97,7 @@ for await (const ev of events as AsyncGenerator<{ type: string; item?: Record<st
 console.log(JSON.stringify({
   label, total_sec: Number(sec()), first_tool_sec: Number(firstTool || 0), tools: tools.length,
   input: usage.input_tokens, cached: usage.cached_input_tokens, output: usage.output_tokens,
-  prompt_chars: fullPrompt.length, knowledge, thread: thread.id,
+  prompt_chars: fullPrompt.length, knowledge, dbKnowledge, thread: thread.id,
 }));
 console.log(tools.join('\n'));
 console.log(`--- answer ---\n${answer}`);

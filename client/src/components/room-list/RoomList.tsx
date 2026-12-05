@@ -52,6 +52,7 @@ function RoomList() {
 
   // ★ タスク 33: 「タスク」のボタンに期限切れの件数 (docs/16 §5)。一覧を開くたびに 1 回引く。引けなければ出さない
   const [overdueTasks, setOverdueTasks] = useState(0);
+  const [openTasks, setOpenTasks] = useState(0);
   const guest = isGuest(user);
   // ★ 改善ループ 141: 最初の 1 回しか引かず、PC で一覧を出しっぱなしだと日付が変わっても・タスクを済みにしても数字が古いままだった。
   //   日付が変わったとき・タスクの画面で直したとき (合図) に引き直す
@@ -68,7 +69,11 @@ function RoomList() {
     (async () => {
       try {
         const data = await api.listTasks();
-        if (alive) setOverdueTasks(countOverdue(data.tasks || [], today));
+        if (alive) {
+          setOverdueTasks(countOverdue(data.tasks || [], today));
+          // ★ 残りの件数 (12-05 小野さん判断、docs/16 §5)。タスクの画面の見出しと同じ数え方 (済みと保留は数えない)
+          setOpenTasks((data.tasks || []).filter((t) => t.status !== 'done' && t.section !== 'held').length);
+        }
       } catch { /* 数字が出ないだけ。一覧の画面は邪魔しない */ }
     })();
     return () => { alive = false; };
@@ -140,6 +145,7 @@ function RoomList() {
               onClick={() => (onMulti ? useMultiTalkStore.getState().toggleTasks() : navigate('/tasks'))} title="タスク"
               aria-pressed={onMulti ? tasksOpen : undefined}>
               <ListChecks size={20} />
+              {openTasks > 0 && <span className="icon-badge-count" aria-label={`残り ${openTasks} 件`}>{openTasks > 99 ? '99+' : openTasks}</span>}
               {overdueTasks > 0 && <span className="icon-badge-overdue" aria-label={`期限切れ ${overdueTasks} 件`}>{overdueTasks}</span>}
             </button>
           )}

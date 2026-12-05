@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   listTasks: vi.fn(),
   listSharedTasks: vi.fn(),
   updateTask: vi.fn(async () => ({ task: {} })),
+  deleteTask: vi.fn(async () => ({})),
   addTask: vi.fn(async () => ({ task: {} })),
   getRooms: vi.fn(async () => ({ rooms: [
     { id: 'r1', type: 'group', name: '開発' }, { id: 'r2', type: 'group', name: '業務' }, { id: 'r3', type: 'group', name: '検査' },
@@ -547,6 +548,48 @@ describe('TaskPage', () => {
       renderPage();
       expect(await screen.findByText('ビルドしてよいか')).toBeTruthy();
       expect(document.querySelector('.task-error')).toBeNull();
+    });
+  });
+
+  describe('消す (12-05 小野さん判断、docs/16 §4.1)', () => {
+    const answer = async (ok: boolean) => {
+      const { useConfirmStore } = await import('../../src/stores/confirmStore');
+      await waitFor(() => expect(useConfirmStore.getState().state).not.toBeNull());
+      expect(useConfirmStore.getState().state!.body).toContain('ビルドしてよいか');
+      useConfirmStore.getState()._resolve(ok);
+    };
+    const openEdit = async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getAllByRole('button', { name: '直す' })[0]);
+    };
+    beforeEach(() => api.deleteTask.mockClear());
+
+    it('★ 「直す」の中の「消す」→ 確かめに「消す」と答えると、本体から消して一覧からも外す', async () => {
+      await openEdit();
+      fireEvent.click(screen.getByRole('button', { name: '消す' }));
+      await answer(true);
+      await waitFor(() => expect(api.deleteTask).toHaveBeenCalledWith('t1'));
+      await waitFor(() => expect(screen.queryByText('ビルドしてよいか')).toBeNull());
+      expect(screen.getByText('タスクを登録')).toBeTruthy();
+    });
+
+    it('★ 確かめで「やめる」なら、何も送らない', async () => {
+      await openEdit();
+      fireEvent.click(screen.getByRole('button', { name: '消す' }));
+      await answer(false);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(api.deleteTask).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue('ビルドしてよいか')).toBeTruthy();
+    });
+
+    it('消せなかったら、理由を出して一覧はそのまま', async () => {
+      api.deleteTask.mockRejectedValueOnce(new Error('消せませんでした'));
+      await openEdit();
+      fireEvent.click(screen.getByRole('button', { name: '消す' }));
+      await answer(true);
+      expect(await screen.findByText('消せませんでした')).toBeTruthy();
+      expect(screen.getByDisplayValue('ビルドしてよいか')).toBeTruthy();
     });
   });
 

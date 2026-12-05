@@ -29,6 +29,7 @@ import { announceRoomJoined } from '../services/roomJoined.mts';
 import { recordHeartbeat, validateHeartbeatBody } from '../services/heartbeats.mts';
 import { emitAgentStatus } from '../services/agentStatus.mts';
 import { readRequester, requesterOf, scopeByRoom, scopeByMessage, requesterRoomCondition } from '../services/requesterScope.mts';
+import { isDeliverableName, notDeliverableMessage } from '../services/deliverableFile.mts';
 import { markReadAndBroadcast } from '../services/readCounts.mts';
 import { announceUnreadChanged } from '../services/unreadChanged.mts';
 import { buildSnippet, escapeLike } from '../services/searchSnippet.mts';
@@ -399,6 +400,11 @@ function postBotAttachment(kind: BotAttachmentKind) {
 
     if (!room_id) return res.status(400).json({ error: 'room_id は必須です' });
     if (!file) return res.status(400).json({ error: kind.missingFile });
+    // ★ 12-05 小野さん判断: 人に頼まれたアシスタント (依頼した人の印つき) が渡せるのは成果物の種類だけ (services/deliverableFile.mts)。
+    //   ほかの機械の添付は今までどおり。断ったファイルは discardUploadOnFailure が消す
+    if (kind.name === 'push-file' && requesterOf(res) && !isDeliverableName(decodeFileName(file.originalname))) {
+      return res.status(400).json({ error: notDeliverableMessage(decodeFileName(file.originalname)) });
+    }
     if (await rejectLongCaption(content, file, res)) return;
     if (kind.checkImage(file) && await rejectUnreadableImage(file, res)) return;
 

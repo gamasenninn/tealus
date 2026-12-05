@@ -37,7 +37,7 @@ import {
 } from '../lib/codexAuthError.mts';
 import * as lightRegistry from './lightRegistry.mts';
 import { briefError } from '../lib/briefError.mts';
-import { tealusApiUrlForCurrentRequester } from '../lib/requesterContext.mts';
+import { tealusApiUrlForCurrentRequester, currentRequester } from '../lib/requesterContext.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import { FILESYSTEM_MCP_PACKAGE } from '../lib/mcpPackages.mts';
 import { tealusMcpLaunch } from '../lib/tealusMcpLaunch.mts';
@@ -205,7 +205,10 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
         // ★ 2026-12-04 監査 7 (小野さん判断): 作ったファイル (Excel・PDF・グラフの画像) を部屋に渡せるよう、send_file を出す。
         //   添付できるのは「この部屋の作業場所」の中だけ (tealus-mcp の lib/fileGuard: フォルダの外・「.」で始まるもの・鍵らしい名前・上限超えは断る)。
         //   部屋の設定 (_room-configs)・ほかの部屋の作業場所・この機械のほかの場所は対象外。送り先は中継 (#564) が依頼した人の部屋に絞る
-        ...(workspacePath ? { TEALUS_FILE_ROOT: workspacePath.replace(/\\/g, '/') } : {}),
+        // ★ 12-05 小野さん判断: 依頼した人が分からない便 (トリガー・古い本体・印の無い便) では渡さない = send_file を出さない。
+        //   その便は中継を通らず、送り先が「bot が入っている全部の部屋」まで広がるため (人に頼まれた便は、頼んだ人の部屋に絞られる)。
+        //   渡せる種類は本体が成果物に限る (server/src/services/deliverableFile.mts)
+        ...(workspacePath && currentRequester() ? { TEALUS_FILE_ROOT: workspacePath.replace(/\\/g, '/') } : {}),
       },
     };
     mcp_servers.tealus = tealusDef as unknown as CodexConfigObject;
@@ -306,12 +309,14 @@ export interface ProcessLightV2Args {
   suppressAutoPost?: boolean;
   /** 言葉の表 (organon と語彙) を載せるか。書かなければ載せる (lib/knowledgeNeed.mts。2026-12-04 性能 2 周目 C) */
   knowledge?: boolean;
+  /** そのうち社内 DB 用の表 (organon) も載せるか。書かなければ載せる (12-05。DB の話のときだけ載せる) */
+  dbKnowledge?: boolean;
 }
 
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true }: ProcessLightV2Args): Promise<string | null> {
   let lastAgentMessage: string | null = null;
   // ★★★ #431 stream の途中で原因が分かったら覚えておく。**最後の例外より確かなことがある** ——
   //   2026-09-11 の採用者環境では、断定的な 400 本文が先に来て、両義な codex の落ち跡が後に来た。
@@ -365,7 +370,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
       if (memory) systemPrompt += `\n\n## 記憶\n${memory}`;
     }
     // #276 follow-up: organon polyseme.sql_mapping を DB 検索精度向上のため inject
-    if (knowledge && parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
+    if (knowledge && dbKnowledge && parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
     // vocab inject: STT vocab (別名→正規名) を OCR/文章読みの正規化用に inject (opt-in)
     if (knowledge && parts.includes('vocab')) systemPrompt += loadVocabForPrompt();
     if (workspacePath) {

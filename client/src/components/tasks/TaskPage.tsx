@@ -28,6 +28,7 @@ import './TaskPage.css';
 import { roomDisplayName } from '../../utils/roomName';
 import { sourceTarget, type SourceTarget } from '../../utils/taskSource';
 import { roomFromParam, isFramed, sourceUrlForParent } from '../../utils/taskRoomParam';
+import { useConfirm } from '../../stores/confirmStore';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'decide', label: '決める' },
@@ -248,6 +249,24 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     }
   };
 
+  // ★ 消す (12-05 小野さん判断、docs/16 §4.1)。「直す」の中から、確かめてから。間違えて足したもの・重なったものを片づける手段が無かった
+  //   (済みにするしかなかった)。消せるのは自分のタスクだけ (本体が確かめる)。AI は消せない (§4.2)
+  const confirm = useConfirm();
+  const remove = async (t: Task) => {
+    const ok = await confirm({ body: `「${t.title}」を消しますか? 元には戻せません。`, okLabel: '消す', danger: true });
+    if (!ok) return;
+    try {
+      await api.deleteTask(t.id);
+      fetchSeq.current++; setLoading(false); setReloading(false);
+      setTasks((ts) => ts.filter((x) => x.id !== t.id));
+      setEditing(null);
+      setError('');
+      notifyTasksChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   // 保留は数えない (時間稼ぎが効くように。一覧には出す)
   // 部屋のアプリでは、いま絞っている部屋の分だけを数える (ふつうの画面は今までどおり全部)
   const counted = appRoom ? byRoom(tasks) : tasks;
@@ -377,6 +396,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                       <div className="task-edit-row">
                         <button type="submit" className="task-edit-save" disabled={!draft.title.trim()}>保存</button>
                         <button type="button" className="task-edit-cancel" onClick={() => setEditing(null)}>やめる</button>
+                        <button type="button" className="task-edit-delete" onClick={() => remove(t)}>消す</button>
                       </div>
                     </form>
                     ) : (

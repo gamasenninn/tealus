@@ -877,6 +877,11 @@ class ApiClient {
     return this.request<{ task: Task }>('PATCH', `/tasks/${id}`, fields);
   }
 
+  // 消す (docs/16 §4.1)。画面の「直す」の中の「消す」から (12-05 小野さん判断。12-04 に「使っていない口」として外していた)
+  deleteTask(id: string) {
+    return this.request<unknown>('DELETE', `/tasks/${id}`);
+  }
+
   getAdminDeletedMessages() {
     return this.request<{ messages: DeletedMessageEntry[] }>('GET', '/admin/deleted-messages');
   }

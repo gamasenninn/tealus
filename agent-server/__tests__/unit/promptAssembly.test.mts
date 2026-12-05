@@ -133,6 +133,13 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
     expect(out).toContain('<<CORE>>\n\nユーザーの質問: Q1');
   });
 
+  it('★ 12-05: DB の話でない依頼では、社内 DB 用の表 (organon) だけ付けない。別名の表 (語彙) と議事録の決まりは付ける', () => {
+    const out = buildDeepPrompt('R1', 'Q1', '', '', '', true, false);
+    expect(out.endsWith('ユーザーの質問: Q1<<VOC>>')).toBe(true);
+    expect(out).not.toContain('<<ORG>>');
+    expect(out).toContain('要確認');
+  });
+
   it('★ 末尾は「質問 → organon → 語彙」の順 (★★ 並べ方は経路ごとに違うので固定する)', () => {
     const out = buildDeepPrompt('R1', 'Q1');
     expect(out.endsWith('ユーザーの質問: Q1<<ORG>><<VOC>>')).toBe(true);

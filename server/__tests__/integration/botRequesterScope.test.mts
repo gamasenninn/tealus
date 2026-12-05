@@ -117,6 +117,16 @@ describe('bot の書き込みも依頼した人の部屋に絞る (C)', () => {
     expect((await auth(request(app).post('/api/bot/push')).send({ room_id: roomB, content: 'お知らせ' })).status).not.toBe(403);
   });
 
+  it('★ 12-05: 人に頼まれたアシスタント (依頼した人の印つき) が渡せるのは成果物の種類だけ。ほかの機械 (印なし) は今までどおり', async () => {
+    const post = (requester: string | undefined, name: string) =>
+      auth(request(app).post('/api/bot/push-file'), requester).field('room_id', roomA).attach('file', Buffer.from('x'), name);
+    const refused = await post(u.user.id, 'setup.exe');
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toContain('.exe');
+    expect((await post(u.user.id, 'report.txt')).status).toBe(201);     // 成果物は通る
+    expect((await post(undefined, 'setup.exe')).status).toBe(201);      // 印の無い機械は今までどおり
+  });
+
   it('★★ 画像・ファイル・読み上げの音も、部屋 B は 403', async () => {
     expect((await auth(request(app).post('/api/bot/push-image'), u.user.id).field('room_id', roomB).attach('image', PNG, 'a.png')).status).toBe(403);
     expect((await auth(request(app).post('/api/bot/push-file'), u.user.id).field('room_id', roomB).attach('file', Buffer.from('x'), 'a.txt')).status).toBe(403);

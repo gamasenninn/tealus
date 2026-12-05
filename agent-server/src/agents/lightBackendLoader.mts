@@ -49,6 +49,8 @@ export interface LightBackendArgs {
   suppressAutoPost?: boolean;
   /** 言葉の表 (organon と語彙) を載せるか。書かなければ載せる。v2 だけが見る (lib/knowledgeNeed.mts) */
   knowledge?: boolean;
+  /** そのうち社内 DB 用の表 (organon) も載せるか。書かなければ載せる。v2 だけが見る */
+  dbKnowledge?: boolean;
 }
 
 // method シグネチャとして定義し、抽出することで bivariant な引数チェックにする

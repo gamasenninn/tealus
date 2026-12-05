@@ -31,5 +31,23 @@ export function needsKnowledge(input: KnowledgeNeedInput): boolean {
   if (input.hasRoomTools || input.isReply || input.requestHasMedia) return true;
   if (input.recentTypes === null) return true;
   if (input.recentTypes.some((t) => MEDIA_TYPES.has(t))) return true;
-  return HINT.test(input.text);
+  // DB の話なら (DB 用の表を載せるので) 言葉の表は載せる
+  return HINT.test(input.text) || DB_HINT.test(input.text);
+}
+
+/** 依頼文に出たら、社内 DB 用の表も載せる語 (DB そのものと、表に載っている業務の数字の語) */
+const DB_HINT = /DB|データベース|SQL|売上|売約|仕切|粗利|買取|納品|在庫|仕入|集計/i;
+
+/**
+ * 社内 DB 用の表 (organon: 業務の語 ↔ 列の値。約 1.4 万字) も載せるか (2026-12-05 小野さん判断)。
+ *
+ * ★ 言葉の表は 2 つある。別名 → 正規名 (人名・メーカー名) は名前を読むときに要るので needsKnowledge が決める。
+ *   社内 DB 用の表が効くのは DB を引くときだけなのに、朝礼の議事録や画像の文字おこしにも毎往復載っていた (読む量の約 24%)。
+ * ★ needsKnowledge が false なら、こちらも見ない (言葉の表ごと載せない)。呼ぶ側は「needsKnowledge かつ needsDbKnowledge」で載せる。
+ * ★ 部屋に道具が足してあれば載せる (社内 DB の道具かどうかまでは見ない = 載せる側に倒す)。
+ */
+export function needsDbKnowledge(input: KnowledgeNeedInput): boolean {
+  if (process.env.AGENT_KNOWLEDGE_ALWAYS === '1' || process.env.AGENT_KNOWLEDGE_ALWAYS === 'true') return true;
+  if (input.hasRoomTools) return true;
+  return DB_HINT.test(input.text);
 }
