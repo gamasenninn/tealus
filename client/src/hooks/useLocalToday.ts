@@ -22,4 +22,10 @@ export function useLocalToday(): string {
 export const TASKS_CHANGED = 'tasks:changed';
 export function notifyTasksChanged(): void {
   window.dispatchEvent(new Event(TASKS_CHANGED));
+  // ★ 改善ループ 151: 部屋のアプリの枠の中 (docs/16 §5.2) で済みにしたときは、外側の画面にも合図する。
+  //   枠は別の window なので、以前は外側のメニューの期限切れの数が、日付が変わるか読み込み直すまで減らなかった。
+  //   外側が別のサイトなら触れない (例外になる) ので、そのときは何もしない
+  try {
+    if (window.parent && window.parent !== window) window.parent.dispatchEvent(new Event(TASKS_CHANGED));
+  } catch { /* 外側が別のサイト */ }
 }

@@ -21,6 +21,20 @@ export function headerName(name: string | null | undefined, max: number, fallbac
   return s || fallback;
 }
 
+/** 言葉の表 (organon・語彙) の見出し。依頼文の末尾に付く (lib/organonContext.mts・vocabContext.mts) */
+const KNOWLEDGE_HEADS = ['## 業務 DB 検索時の参考', '## 業務語彙の正規化'];
+
+/**
+ * 記録に残す依頼文。末尾の言葉の表は字数だけにする (改善ループ 151)。
+ * ★ 重い側は依頼文の全文を debug に残していて、1 行 2.4〜3.0 万字・うち 2.2 万字は毎回同じ言葉の表だった (記録の約 6 割)。
+ *   表より前 (決まり・部屋の直近・質問) は調べるときに要るので、そのまま残す
+ */
+export function promptForLog(prompt: string): string {
+  const at = KNOWLEDGE_HEADS.map((h) => prompt.indexOf(h)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+  if (at === undefined) return prompt;
+  return `${prompt.slice(0, at).trimEnd()}\n…(言葉の表 ${prompt.length - at} 字は省略)`;
+}
+
 /** 絵文字 1 つぶんに見える短い記号だけ (文字・数字・かっこ・空白・こちらの印に使う ★ を含まない) */
 const EMOJI_LIKE = /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️]{1,16}$/u;
 const LETTERS = /[\p{L}\p{N}]/u;

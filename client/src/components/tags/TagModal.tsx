@@ -75,7 +75,8 @@ function TagModal({ messageId, onClose, onTagsChanged }: TagModalProps) {
 
     try {
       const res = await api.addMessageTag(messageId, tagId ? { tag_id: tagId } : { name: trimmed });
-      setMessageTags(prev => [...prev, res.tag]);
+      // ★ 改善ループ 151: 同じタグは 1 枚だけ。Enter を続けて押すと、本体は 2 回目を「変化なし」で同じタグを返し、札が 2 枚並んでいた
+      setMessageTags(prev => (prev.some(t => t.id === res.tag.id) ? prev : [...prev, res.tag]));
       setInput('');
       setSuggestions([]);
       onTagsChanged?.();

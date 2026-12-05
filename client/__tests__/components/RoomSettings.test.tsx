@@ -636,6 +636,24 @@ describe('RoomSettings — アプリ一覧の編集 (改善ループ 76)', () =>
     expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'A', url: 'https://a.example/', auto_open: true, wake_lock: true }] });
   });
 
+  it('★ 改善ループ 151: 保存の途中に動かして離した値も、あとで保存する (画面に出たまま保存されないことがあった)', async () => {
+    const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 50 }] } as unknown as Room;
+    let first: () => void = () => {};
+    (api.updateRoom as unknown as { mockImplementationOnce: (f: () => Promise<unknown>) => void })
+      .mockImplementationOnce(() => new Promise((r) => { first = () => r({}); }));
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    const slider = document.querySelector('.app-url-ratio input[type="range"]') as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '51' } });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });      // 1 回目の保存が始まる (まだ終わらない)
+    fireEvent.change(slider, { target: { value: '52' } });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });      // 保存の途中に、次の値で離した
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+    first();
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(2));
+    expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 52 }] });
+  });
+
   it('矢印キーで動かしたときは、キーを離したときに保存する', async () => {
     const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 50 }] } as unknown as Room;
     render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);

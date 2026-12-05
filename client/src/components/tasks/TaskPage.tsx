@@ -46,6 +46,8 @@ const STATUS_FILTERS: { key: string | undefined; label: string }[] = [
   { key: SHARED, label: '共有' },
 ];
 const NO_ROOM = '__none__';
+/** 部屋のアプリとして開いているとき、見えている間に引き直す間隔 */
+const APP_REFRESH_MS = 30_000;
 const FOLD_KEY = 'taskNotesFolded';
 const readFolded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
 const writeFolded = (v: boolean) => { try { localStorage.setItem(FOLD_KEY, v ? '1' : '0'); } catch { /* 覚えられなくても画面は動く */ } };
@@ -137,6 +139,22 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
   // タスク 32: AI が足したものは開き直さないと出なかった。今の絞りのまま引き直し、引いている間も一覧は消さない
   const reload = () => fetchWith(status, setReloading);
+
+  // ★ 改善ループ 151 (docs/16 §5.2): 開いたままでも新しくする。画面が表に戻ったときと、部屋のアプリとして開いているときは
+  //   見えている間 30 秒ごとに、静かに引き直す (「読んでいます」を出さない)。以前は開いたとき・絞りを変えたとき・「読み直す」だけで、
+  //   部屋で AI に「タスクに足して」と頼んでも、すぐ下の枠には出なかった。
+  //   「直す」「足す」を開いている間は引かない (打っている途中の中身を動かさない)
+  const quietRef = useRef<() => void>(() => {});
+  quietRef.current = () => {
+    if (document.visibilityState !== 'visible' || editing !== null || adding || loading || reloading) return;
+    void fetchBoth(status).then(() => setLoadedAt(new Date())).catch(() => { /* 次の回でまた引く。出ている一覧はそのまま */ });
+  };
+  useEffect(() => {
+    const onVisible = () => quietRef.current();
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = appRoom ? setInterval(() => quietRef.current(), APP_REFRESH_MS) : null;
+    return () => { document.removeEventListener('visibilitychange', onVisible); if (timer) clearInterval(timer); };
+  }, [appRoom]);
 
   const rooms = useMemo(() => {
     const list = groupByRoom(viewShared ? sharedTasks : tasks).map((g) => ({ key: g.key, name: g.name }));
@@ -252,6 +270,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
               <span className="task-owner">{t.owner_name ?? ''}</span>
               {t.due_date && <span className="task-due">{dueLabel(t.due_date)}</span>}
               {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
+              {dueState(t, today) === 'today' && <span className="task-due-flag today">今日まで</span>}
               {t.status === 'done' && t.done_at && <span className="task-done-on">{madeOn(t.done_at)} 済</span>}
             </div>
             {(t.note || src) && (
@@ -269,7 +288,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   return (
     <div className={embedded ? 'task-page embedded' : 'task-page'}>
       <header className="task-header no-print">
-        {!embedded && !appRoom && <button className="task-back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/talk'))} aria-label="戻る"><ArrowLeft size={22} /></button>}
+        {!embedded && !appRoom && !isFramed() && <button className="task-back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/talk'))} aria-label="戻る"><ArrowLeft size={22} /></button>}
         <h1>タスク{status === undefined && <span className="task-count">{remaining}</span>}
           {overdue > 0 && <span className="task-overdue-count" aria-label={`期限切れ ${overdue} 件`}>{overdue}</span>}
         </h1>

@@ -173,7 +173,10 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
   // ☆ で固定した指示 (2026-11-01、docs/02 prompt_pins)。古くなっても履歴から押し出されない
   const [pinnedPrompts, setPinnedPrompts] = useState<PromptHistoryItem[]>([]);
   const [targetCounts, setTargetCounts] = useState<Record<string, number>>({});
-  const targetNames = useMemo(() => agentTargets.map(t => t.display_name), [agentTargets]);
+  // ★ 改善ループ 151: 名前の並びが同じなら、同じ配列を使い回す。宛先の一覧 (agentTargets) は中身が同じでも作り直されるので、
+  //   そのたびに指示の履歴を引き直し、部屋を開くたびに同じ読み込みが 2 本飛んでいた (7 日で 392 組)
+  const targetKey = JSON.stringify(agentTargets.map(t => t.display_name));
+  const targetNames = useMemo(() => JSON.parse(targetKey) as string[], [targetKey]);
   // 本体で絞り込んだときの文字 (下の effect)
   const searchedQueryRef = useRef('');
   const refreshPromptHistory = useCallback(() => {

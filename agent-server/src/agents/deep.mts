@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
+import { promptForLog } from '../lib/promptText.mts';
 import { expandEnvRefs } from '../lib/envRefs.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import * as botApi from '../lib/botApi.mts';
@@ -171,7 +172,7 @@ export async function processDeep({ roomId, prompt, workspacePath, agentId, sess
     const args = buildClaudeArgs({ workspacePath, sessionId });
 
     logger.info(`Deep Agent starting: claude ${args.join(' ').slice(0, 100)}...`);
-    logger.debug(`Deep Agent full prompt:\n${prompt}`);
+    logger.debug(`Deep Agent full prompt (${prompt.length} 字):\n${promptForLog(prompt)}`);   // 末尾の言葉の表は字数だけ (改善ループ 151)
 
     botApi.pushStatus(roomId, 'analyzing', '高度な分析中...').catch(() => {});
 

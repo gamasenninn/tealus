@@ -550,6 +550,65 @@ describe('TaskPage', () => {
     });
   });
 
+  describe('開いたままの一覧を新しくする (改善ループ 151、docs/16 §5.2)', () => {
+    const show = (state: 'visible' | 'hidden') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    afterEach(() => { show('visible'); vi.useRealTimers(); });
+
+    it('★ 画面が表に戻ったら引き直す (AI や他の人が足したものが、開き直さなくても出る)', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      const before = api.listTasks.mock.calls.length;
+      show('hidden');
+      expect(api.listTasks.mock.calls.length).toBe(before);
+      show('visible');
+      await waitFor(() => expect(api.listTasks.mock.calls.length).toBe(before + 1));
+    });
+
+    it('★ 部屋のアプリとして開いているときは、見えている間 30 秒ごとに引き直す (会話の下でいつも見えているので)', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });   // 間隔のタイマーは開いたときに仕掛けるので、開く前から偽の時計にする
+      render(<MemoryRouter initialEntries={['/tasks?room=r1']}><TaskPage /></MemoryRouter>);
+      await screen.findByText('ビルドしてよいか');
+      const before = api.listTasks.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(api.listTasks.mock.calls.length).toBe(before + 1);
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.listTasks.mock.calls.length).toBe(before + 1);   // 裏に回っている間は引かない
+    });
+
+    it('ふつうのタスクの画面は、時間では引き直さない (今までどおり)', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      vi.useFakeTimers();
+      const before = api.listTasks.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(api.listTasks.mock.calls.length).toBe(before);
+    });
+
+    it('★ 「直す」を開いている間は引き直さない (打っている途中の中身を消さない)', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getAllByRole('button', { name: '直す' })[0]);
+      const before = api.listTasks.mock.calls.length;
+      show('hidden'); show('visible');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(api.listTasks.mock.calls.length).toBe(before);
+    });
+  });
+
+  describe('共有されたものの期限の印 (改善ループ 151)', () => {
+    it('★ 共有されたものにも「今日まで」を出す (期限切れだけ出ていた)', async () => {
+      const today = new Date(); const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      api.listSharedTasks.mockResolvedValue({ tasks: [{ ...base, id: 's1', number: 50, title: '共有の用事', section: 'do', room_id: 'r1', room_name: '開発', owner_id: 'u2', owner_name: '田中', due_date: ymd, shared: true }] });
+      renderPage();
+      const row = (await screen.findByText('共有の用事')).closest('.task-item')!;
+      expect(within(row as HTMLElement).getByText('今日まで')).toBeTruthy();
+    });
+  });
+
   describe('続けて押したとき (改善ループ 149)', () => {
     it('★ 「追加」を続けて 2 回押しても、足すのは 1 件 (同じタスクが 2 件できていた)', async () => {
       let done: (v: { task: object }) => void = () => {};

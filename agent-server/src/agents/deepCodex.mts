@@ -20,6 +20,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { logger } from '../lib/logger.mts';
+import { promptForLog } from '../lib/promptText.mts';
 import { sentToOwnRoom, ownRoomSentText, finalAlreadyDelivered } from '../lib/ownRoomSend.mts';
 import * as botApi from '../lib/botApi.mts';
 import * as deepRegistry from './deepRegistry.mts';
@@ -496,7 +497,8 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
 
     logger.info(`Deep Codex Agent starting: codex ${args.slice(0, 6).join(' ')}... auth=${useSubscription ? 'subscription' : 'api-key'} model=${model}`);
     const fullPrompt = buildDeepCodexPrompt(workspacePath, prompt, preamble);
-    logger.debug(`Deep Codex Agent full prompt:\n${fullPrompt}`);
+    // ★ 改善ループ 151: 末尾の言葉の表は字数だけ (毎回同じ 2 万字で、記録の約 6 割を占めていた)
+    logger.debug(`Deep Codex Agent full prompt (${fullPrompt.length} 字):\n${promptForLog(fullPrompt)}`);
 
     botApi.pushStatus(roomId, 'analyzing', '高度な分析中...').catch(() => {});
 

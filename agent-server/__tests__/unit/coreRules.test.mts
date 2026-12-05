@@ -101,6 +101,18 @@ describe('Light の指示文', () => {
   });
 });
 
+describe('改善ループ 151: 添付を読む道具は、返りの形も書く', () => {
+  it('★ 画像と文字起こしの返りの読み方を書く (本番の人の依頼 2 件とも、決まりがあるのに 1 手目で道具を探していた。返りの形が分からなかったため)', () => {
+    expect(CORE_RULES).toContain("c.type === 'image' ? image(c) : text(c.text)");
+    expect(CORE_RULES).toContain('text(r.content[0].text)');
+  });
+
+  it('★ 何枚もある画像は、同じ 1 回の実行の中で全部取る (1 枚目を見てから残りを取りに行き、往復が 1 回増えていた)', () => {
+    expect(CORE_RULES).toContain('同じ 1 回の実行の中で');
+    expect(CORE_RULES).toContain('画像が N 枚あります');
+  });
+});
+
 describe('性能 3 周目 (2026-12-04): 検索・タスク・PDF で回り道をさせない', () => {
   it('★ 検索の決まり 4 つを書く (上限 50・語は 1 つ・続きは offset・全文は get_message_edit_history)。本番で検索 36 回・うち 6 回が上限超えで失敗した', () => {
     expect(CORE_RULES).toContain('limit は最大 50');

@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useRoomStore } from '../../stores/roomStore';
 import { useConfirm } from '../../stores/confirmStore';
 import { api } from '../../services/api';
+import { useBusy } from '../../hooks/useBusy';
 import { Pencil } from 'lucide-react';
 import RoomSettings from './RoomSettings';
 import { canInviteToRoom, canDeleteRoom, isAdmin as isSystemAdmin } from '../../utils/permissions';
@@ -80,7 +81,9 @@ function MemberList({ roomId, onClose }: MemberListProps) {
     );
   };
 
-  const handleAddMembers = async () => {
+  // ★ 改善ループ 151: 足している間は 2 回目を受けない。以前は「追加」を続けて押すと、入っているのに「既にメンバーです」と赤く出た
+  const [adding, runAdd] = useBusy();
+  const handleAddMembers = () => runAdd(async () => {
     try {
       for (const userId of selectedUsers) {
         await api.addMember(roomId, userId);
@@ -90,7 +93,7 @@ function MemberList({ roomId, onClose }: MemberListProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  };
+  });
 
   const handleLeave = async () => {
     const ok = await confirm({
@@ -286,7 +289,7 @@ function MemberList({ roomId, onClose }: MemberListProps) {
             </div>
             <div className="member-add-buttons">
               <button className="member-add-cancel" onClick={() => setShowAddModal(false)}>キャンセル</button>
-              <button className="member-add-submit" onClick={handleAddMembers} disabled={selectedUsers.length === 0}>
+              <button className="member-add-submit" onClick={handleAddMembers} disabled={selectedUsers.length === 0 || adding}>
                 追加（{selectedUsers.length}人）
               </button>
             </div>

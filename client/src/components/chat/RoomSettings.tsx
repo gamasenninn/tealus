@@ -298,15 +298,19 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const commitRatio = () => {
     if (!ratioDraft) return;
     const d = ratioDraft;
-    if (ratioSaving.current) return;   // 離したあとの blur など、同じ値の 2 回目は送らない
-    ratioSaving.current = true;
+    // 離したあとの blur など、同じ値の 2 回目は送らない。
+    // ★ 改善ループ 151: 比べるのは「送った値」。以前は保存中の 2 回目を値を見ずに捨てていて、保存の途中に動かして離した値
+    //   (矢印キーの連打など) が、画面には出たまま保存されなかった。保存は 1 本ずつ順に流れるので、違う値は続けて送ってよい
+    const sent = ratioSent.current;
+    if (sent && sent.index === d.index && sent.ratio === d.ratio) return;
+    ratioSent.current = { index: d.index, ratio: d.ratio };
     // 保存が終わるまで手元の数字を残す (先に消すと、つまみが一瞬前の位置へ戻って見えた。改善ループ 149)
     void saveApps({ kind: 'ratio', index: d.index, ratio: d.ratio }).finally(() => {
-      ratioSaving.current = false;
+      if (ratioSent.current?.index === d.index && ratioSent.current.ratio === d.ratio) ratioSent.current = null;
       setRatioDraft((cur) => (cur === d ? null : cur));
     });
   };
-  const ratioSaving = useRef(false);
+  const ratioSent = useRef<{ index: number; ratio: string } | null>(null);
 
   const handleAddApp = async () => {
     if (!newAppTitle.trim() || !newAppUrl.trim()) return;

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { useBusy } from '../../hooks/useBusy';
 import { useConfirm } from '../../stores/confirmStore';
 import ContextMenu, { type ContextMenuItem, type ContextMenuState } from '../chat/ContextMenu';
 import { Pencil, Trash2 } from 'lucide-react';
@@ -41,8 +42,10 @@ function PortalManager() {
     setFormPass(false);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // ★ 改善ループ 151: 送っている間は 2 回目を受けない (登録を 2 回送ると同じリンクが 2 つ並んだ)
+  const [saving, runSave] = useBusy();
+  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); void runSave(submit); };
+  const submit = async () => {
     setError('');
     try {
       const data: Partial<PortalLink> = { title: formTitle, url: formUrl, icon: formIcon || null, pass: formPass };
@@ -118,7 +121,7 @@ function PortalManager() {
                 </label>
               </div>
               <div className="form-actions">
-                <button type="submit" className="admin-create-btn">{editingId ? '更新' : '登録'}</button>
+                <button type="submit" className="admin-create-btn" disabled={saving}>{editingId ? '更新' : '登録'}</button>
                 <button type="button" className="admin-cancel-btn" onClick={() => { setShowForm(false); setEditingId(null); }}>キャンセル</button>
               </div>
             </form>

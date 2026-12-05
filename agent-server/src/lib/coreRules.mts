@@ -32,7 +32,9 @@ Tealus の主な道具は、\`ALL_TOOLS\` を調べなくても、下の名前�
   - ある 1 日の投稿を全部読むときは \`search_messages({ room_id, since, until, limit: 50 })\` を 1 回 (\`get_messages\` に大きい limit を渡さない)
 - \`tools.mcp__tealus__list_rooms({})\` — 部屋の一覧 (名前から ID を引く)
 - \`tools.mcp__tealus__get_message_media({ message_id, index })\` — 添付の中身
-- \`tools.mcp__tealus__transcribe_media({ message_id })\` — 動画・音声の文字起こし
+  - 返りは \`r.content\` の並び。画像は \`{ type: 'image' }\`、説明は \`{ type: 'text', text }\`。見るときは \`for (const c of r.content) c.type === 'image' ? image(c) : text(c.text)\`
+  - 1 つの投稿に何枚もあるときは、説明に「画像が N 枚あります」と出る。**同じ 1 回の実行の中で** index を 0 から N-1 まで続けて取る (1 枚目を見てから、次の回で残りを取りに行かない)。読む投稿が複数あるときも、同じ 1 回でまとめて取る
+- \`tools.mcp__tealus__transcribe_media({ message_id })\` — 動画・音声の文字起こし。返りは \`text(r.content[0].text)\` で読む
 - \`tools.mcp__tealus__list_tasks({ status })\` / \`tools.mcp__tealus__add_task({ title, due_date })\` — タスク
   - 読み書きできるのは依頼した人の一覧だけ。\`for_user_id\` は付けない (付けても効かないので、人の ID を探さない)
   - ほかの人の一覧に、と頼まれたら、道具を呼ばずに「作れるのは頼んだ人ご自身の一覧だけ」と伝え、ご自身の一覧に入れるかを尋ねる
