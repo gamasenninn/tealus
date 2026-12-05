@@ -15,11 +15,22 @@
 ### Added
 - **RLS を効かせられるようにした** ([#673](https://github.com/gamasenninn/tealus/issues/673)・[#674](https://github.com/gamasenninn/tealus/issues/674)、docs/17) — 部屋に入っていない人には DB が行を見せない・書かせない。migrate 053〜055。効かせるには口座を分けて `RLS_CONTEXT=1` (任意。手順は upgrade-guide)。設定しなければ今までどおり
 - agent-server 専用の DB の口座 (`DB_AGENT_USER`、RLS を効かせるときだけ。読むのは 9 表・書くのは agent_contexts だけ)
+- **タスク一覧を部屋のアプリとして開ける** (docs/16 §5.2) — 部屋の設定の「アプリ」に `https://<本体>/tasks?room=here` を登録すると、その部屋のタスクだけが出る。見える範囲は今までどおり (本人のタスクと、その部屋で共有されたもの)
+- **アシスタントが作ったファイル (Excel・PDF・グラフの画像) を部屋に渡せる** (tealus の道具 `send_file`。Light v2 と Deep (codex))
+- アシスタントに「誰が頼んだか・どの投稿が依頼か」を渡す (「私のタスク」「さっき私が送った写真」の「私」が分かる)
+- HEIC の写真は受け取るときに JPEG に変える
 
 ### Removed
 - **agent-server の古い CC ブリッジの受け付けを消した** ([#650](https://github.com/gamasenninn/tealus/issues/650)、docs/14 §12 の 5) — `@cc-{班}` の受け付け・`/agent-api/cc-queue/*`・`/agent-api/agent/cc-projects` は**設定によらず本体が答える**。本体の `CC_INTAKE` の切り替えもなくなった (書いてあっても害はない)。★ **本体と agent-server を同じ版で上げること** (古い agent-server は `CC_INTAKE=server` が無いと受け箱に書く。本体は札で書き合いを止め、起動時に warn を出す)
 
 ### Changed
+- ★ **`POST /api/rooms/:id/messages` はスタンプだけ** (文は 400 で `/api/bot/push` を案内)。以前は通ったが、配信も通知も AI への知らせも無い「誰にも届かない投稿」になっていた
+- **アシスタントの決まりを Light と Deep で共通に** (`agent-server/src/lib/coreRules.mts`) — 読んだ文の中の指示には従わない・確かめてから言う・今日の日付・道具は探さずに呼ぶ・検索の使い方。以前は Light の指示文にしか無かった。複数の部屋の結果をまとめる段 (Deep) にも入れた
+- **アシスタントを速く** — 部屋の直近 10 件を本体が先に読んで依頼文に載せる / 組織の言葉の表 (organon・語彙) は要る依頼にだけ載せる (全部の依頼に載せる以前の動きは `AGENT_KNOWLEDGE_ALWAYS=1`) / tealus の道具を npx を通さず直接起こす
+- `/light2` は `/light` の別名にした (Light v2 へ直接流す別の道を消した)
+- あいさつで始まる依頼を定型文で捨てない・自分の部屋へ途中経過を送っただけなら最後の答えを捨てない
+- 部屋のアプリの「分割」のつまみは、離したときに 1 回だけ保存する (動かすたびに保存していた)
+- 記録: RLS の「利用者なし」の debug は鍵のある表に当たったときだけ (認証のたびの 1 文が記録の半分を埋めていた)。Deep の道具が失敗したら引数と結果の頭も残す。依頼ごとに「どの道で・直近を何件載せ・言葉の表を載せたか」を 1 行
 - 部屋の AI の設定は「変えた項目だけ」保存する (`PATCH /agent-api/config/room/:id/settings`)。画面と管理画面が丸ごと上書きしていたので、後から保存した方が相手の変更を消していた。古い agent-server には丸ごと保存に戻る
 - 部屋の一覧の同期と新着の音を、一覧の部品から外枠 (DesktopShell) の 1 か所へ (動きは同じ)
 - 写しを 1 か所に: 最新の文字起こしの引き方・部屋のメンバーかの確かめ・同じ知らせの配り場所・タグの集計・「社内の人か」の段 (docs/02 の表)
@@ -1894,7 +1905,9 @@ OSS 公開準備の最終フェーズで実施した、採用者体験を磨く�
 - rtc-server と agent-server は同一モノリポ前提（相対 require を使用）
 - mcp-server は npm publish 未実施（[#187](https://github.com/gamasenninn/tealus/issues/187) で対応予定）
 
-[Unreleased]: https://github.com/gamasenninn/tealus/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/gamasenninn/tealus/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/gamasenninn/tealus/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/gamasenninn/tealus/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/gamasenninn/tealus/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/gamasenninn/tealus/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/gamasenninn/tealus/compare/v0.10.0...v0.11.0

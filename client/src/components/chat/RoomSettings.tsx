@@ -282,7 +282,15 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const handleToggleWakeLock = (index: number) => saveApps({ kind: 'toggle', index, field: 'wake_lock' });
   // #607 開くときに Tealus の通行証を添える (docs/11)。★ 相手側と取り決めがあるサイトにだけ効く
   const handleTogglePass = (index: number) => saveApps({ kind: 'toggle', index, field: 'pass' });
-  const handleAppRatioChange = (index: number, ratio: string) => saveApps({ kind: 'ratio', index, ratio });
+  // ★ 改善ループ 148: 分割のつまみは、動かしている間は手元の数字だけを変え、離したとき (指・マウス・キー・フォーカスが外れた) に 1 回保存する。
+  //   以前は動くたびに保存し、1 秒に 41 回の保存で同じ人の全部の窓が部屋を取り直していた (届く順が入れ替わると古い値で終わる)
+  const [ratioDraft, setRatioDraft] = useState<{ index: number; ratio: string } | null>(null);
+  const commitRatio = () => {
+    if (!ratioDraft) return;
+    const d = ratioDraft;
+    setRatioDraft(null);
+    void saveApps({ kind: 'ratio', index: d.index, ratio: d.ratio });
+  };
 
   const handleAddApp = async () => {
     if (!newAppTitle.trim() || !newAppUrl.trim()) return;
@@ -436,8 +444,10 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
                 <span className="app-url-title">{app.title}</span>
                 <span className="app-url-url">{app.url}</span>
                 <div className="app-url-ratio">
-                  <label>分割: {app.ratio || 50}%</label>
-                  <input type="range" min="20" max="80" value={app.ratio || 50} onChange={e => handleAppRatioChange(i, e.target.value)} />
+                  <label>分割: {ratioDraft?.index === i ? ratioDraft.ratio : (app.ratio || 50)}%</label>
+                  <input type="range" min="20" max="80" value={ratioDraft?.index === i ? ratioDraft.ratio : (app.ratio || 50)}
+                    onChange={e => setRatioDraft({ index: i, ratio: e.target.value })}
+                    onPointerUp={commitRatio} onTouchEnd={commitRatio} onKeyUp={commitRatio} onBlur={commitRatio} />
                 </div>
                 <label className="app-url-auto-open">
                   <input type="checkbox" checked={app.auto_open || false} onChange={() => handleToggleAutoOpen(i)} />

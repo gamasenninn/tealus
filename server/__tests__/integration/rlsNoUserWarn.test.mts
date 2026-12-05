@@ -36,6 +36,16 @@ d('RLS: 要求の中・利用者なしで鍵のある表に当たったら警告
     expect(rlsWarns()).toHaveLength(0);
   });
 
+  it('★ 改善ループ 148: 鍵が無い表だけの文は debug にも書かない (認証のたびの users の 1 文が、本番の記録の半分 = 1 日 3 万行を埋めていた)', async () => {
+    const debug = jest.spyOn(logger, 'debug').mockImplementation(() => logger);
+    try {
+      await runInRequest(() => pool.query('SELECT id FROM users WHERE login_id = $1 /* warn-test-5 */', ['nobody']));
+      expect(debug.mock.calls.filter((c) => String(c[0]).includes('[rls]'))).toHaveLength(0);
+      await runInRequest(() => pool.query('SELECT id FROM messages WHERE id = $1 /* warn-test-5 */', ['00000000-0000-0000-0000-000000000000']));
+      expect(debug.mock.calls.filter((c) => String(c[0]).includes('[rls]'))).toHaveLength(1);
+    } finally { debug.mockRestore(); }
+  });
+
   it('★ 利用者なしで接続を借りる (トランザクション) と警告が出る (LINE の投稿はこの形だった)', async () => {
     const client = await runInRequest(() => pool.connect());
     client.release();

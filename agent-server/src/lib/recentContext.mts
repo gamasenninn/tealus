@@ -59,17 +59,27 @@ export function formatRecentMessages(messages: unknown, requestMessageId: string
 ${lines.join('\n')}`;
 }
 
-/** 読んだ結果。types は載せた投稿の種類 (言葉の表を載せるかの判断に使う)。読めなかったときは block が空・types が null */
-export interface RecentContext { block: string; types: string[] | null }
+/** 読んだ結果。types は言葉の表を載せるかの判断に使う種類 (recentTypesOf)。count は載せた件数。読めなかったときは block が空・types が null */
+export interface RecentContext { block: string; types: string[] | null; count: number }
+
+/**
+ * 言葉の表を載せるかの判断に使う「直近の投稿の種類」。アシスタント自身の投稿は数えない。
+ * ★ 自分が渡した PDF・画像が直近にあるだけで「添付がある部屋」と数え、毎回言葉の表 (約 2 万字) が載っていた (改善ループ 148)。
+ *   名前の読み違いが起きるのは人が出した音声・画像・帳票を読むときで、自分の出したものではない。
+ * ★ 自分の ID が分からないときは全部を数える (分からないときは載せる側)。
+ */
+export function recentTypesOf(list: Array<{ type?: string; sender_id?: string }>, botUserId: string | undefined): string[] {
+  return list.filter((m) => !botUserId || m?.sender_id !== botUserId).map((m) => String(m?.type ?? 'text'));
+}
 
 /** 部屋の直近を読んで節にする。読めなければ空 (依頼は止めない) */
 export async function loadRecent(roomId: string, requestMessageId: string | undefined): Promise<RecentContext> {
   try {
-    const data = await botApi.getMessages(roomId, RECENT_LIMIT) as { messages?: Array<{ type?: string }> };
+    const data = await botApi.getMessages(roomId, RECENT_LIMIT) as { messages?: Array<{ type?: string; sender_id?: string }> };
     const list = Array.isArray(data?.messages) ? data.messages.slice(0, RECENT_LIMIT) : [];
-    return { block: formatRecentMessages(list, requestMessageId), types: list.map((m) => String(m?.type ?? 'text')) };
+    return { block: formatRecentMessages(list, requestMessageId), types: recentTypesOf(list, botApi.getBotUserId()), count: list.length };
   } catch (err) {
     logger.warn(`[recentContext] 直近を読めませんでした (AI が道具で読みます): ${err instanceof Error ? err.message : String(err)}`);
-    return { block: '', types: null };
+    return { block: '', types: null, count: 0 };
   }
 }

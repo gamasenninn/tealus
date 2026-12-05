@@ -41,6 +41,14 @@ describe('needsKnowledge', () => {
     expect(needsKnowledge({ ...base, recentTypes: null })).toBe(true);
   });
 
+  it('★ 改善ループ 148: 画像・写真・PDF を読む依頼、ひらがなの「文字おこし」でも載せる (本番で「画像投稿の文字おこし」が語の一覧に無かった)', () => {
+    for (const text of ['画像投稿の文字おこしをして', 'この写真の名前を読んで', 'PDF の中身を見て', 'スキャンした紙を読んで',
+      // 読んでまとめる依頼は、対象が別の部屋・10 件より前の音声・文字で届く文字起こしでも名前が出る
+      '昨日の朝礼をまとめて', '業務メモの無線を要約して', '今週の通話の一覧を作って']) {
+      expect(needsKnowledge({ ...base, text })).toBe(true);
+    }
+  });
+
   it('AGENT_KNOWLEDGE_ALWAYS=1 なら、いつも載せる (以前の動きに戻す)', () => {
     process.env.AGENT_KNOWLEDGE_ALWAYS = '1';
     expect(needsKnowledge(base)).toBe(true);

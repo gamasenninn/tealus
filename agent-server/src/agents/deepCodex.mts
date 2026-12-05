@@ -283,8 +283,16 @@ export function buildCodexExecEnv({ codexHomePath, openaiApiKey, useSubscription
 type CodexEventLike = {
   type?: string; message?: string; error?: { message?: string } | null;
   usage?: { input_tokens?: number; cached_input_tokens?: number; output_tokens?: number; reasoning_output_tokens?: number };
-  item?: { type?: string; text?: string; server?: string; tool?: string; status?: string; error?: { message?: string } | null };
+  item?: { type?: string; text?: string; server?: string; tool?: string; status?: string; error?: { message?: string } | null; arguments?: unknown; result?: unknown };
 };
+
+/** 記録に残す値の頭 (JSON にして n 字まで)。無ければ `-` */
+function clip(value: unknown, n: number): string {
+  if (value === undefined || value === null) return '-';
+  let s: string;
+  try { s = typeof value === 'string' ? value : JSON.stringify(value); } catch { s = String(value); }
+  return (s ?? '-').slice(0, n);
+}
 
 const RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates']);
 const NO_RESOURCES = /resources\/(templates\/)?list failed[^\n]*-32601/;
@@ -324,7 +332,9 @@ export function describeCodexEvent(event: CodexEventLike | null | undefined): { 
     return {
       level: failed ? 'warn' : 'info',
       line: `[DeepCodex] mcp_tool_call ${failed ? 'FAILED' : 'OK'}: server=${it.server ?? '?'} tool=${it.tool ?? '?'} status=${it.status ?? '?'}`
-        + (it.error?.message ? ` error=${it.error.message.slice(0, 200)}` : ''),
+        + (it.error?.message ? ` error=${it.error.message.slice(0, 200)}` : '')
+        // ★ 失敗したときだけ、引数と結果の頭を残す (改善ループ 148。status=failed だけでは理由が分からなかった)。成功には残さない
+        + (failed ? ` args=${clip(it.arguments, 200)} result=${clip(it.result, 200)}` : ''),
     };
   }
   if (event.type === 'item.completed' && it?.type === 'error') {

@@ -5,7 +5,7 @@
  *   本体が先に読んで依頼文に載せておけば、軽い依頼は道具を 1 回も呼ばずに答えられる。
  *   文脈が Tealus の中にあることは変えない (載せるのは Tealus の今の中身。足りなければ今までどおり道具で読む)
  */
-import { formatRecentMessages, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
+import { formatRecentMessages, recentTypesOf, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
 
 const msg = (over: Record<string, unknown> = {}) => ({
   id: 'm-1', type: 'text', content: 'こんにちは', sender_display_name: '小野哲', created_at_local: '2026-12-04 14:03 (Asia/Tokyo)',
@@ -73,5 +73,19 @@ describe('formatRecentMessages', () => {
     const out = formatRecentMessages([msg()], 'req');
     expect(out).toMatch(/get_messages を呼ばなくて/);
     expect(out).toMatch(/道具で読/);
+  });
+});
+
+describe('recentTypesOf (改善ループ 148: 言葉の表を載せるかの判断に使う種類)', () => {
+  it('人の投稿の種類を返す (種類が無ければ text)', () => {
+    expect(recentTypesOf([{ type: 'text', sender_id: 'u1' }, { type: 'voice', sender_id: 'u2' }, { sender_id: 'u1' }], 'bot')).toEqual(['text', 'voice', 'text']);
+  });
+
+  it('★ アシスタント自身の投稿は数えない (自分が渡した PDF が直近にあるだけで、毎回言葉の表が載っていた)', () => {
+    expect(recentTypesOf([{ type: 'file', sender_id: 'bot' }, { type: 'text', sender_id: 'u1' }, { type: 'image', sender_id: 'bot' }], 'bot')).toEqual(['text']);
+  });
+
+  it('自分の ID が分からないときは、全部を数える (分からないときは載せる側)', () => {
+    expect(recentTypesOf([{ type: 'file', sender_id: 'bot' }], undefined)).toEqual(['file']);
   });
 });

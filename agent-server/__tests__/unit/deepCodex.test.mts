@@ -423,6 +423,20 @@ describe('describeCodexEvent (#567)', () => {
     expect(describeCodexEvent({ type: 'item.completed', item: { type: 'mcp_tool_call', server: 'tealus', tool: 'get_messages', status: 'failed', error: { message: 'x' } } }))
       .toMatchObject({ level: 'warn' });
   });
+  test('★ 改善ループ 148: 失敗した道具は、引数と結果の頭も残す (本番で search_messages が 6 回失敗したが status=failed しか残らず、理由が分からなかった)', () => {
+    const d = describeCodexEvent({ type: 'item.completed', item: { type: 'mcp_tool_call', server: 'tealus', tool: 'search_messages', status: 'failed',
+      arguments: { q: '配達役', limit: 100 }, result: { content: [{ type: 'text', text: 'limit must be <= 50' }] } } as never });
+    expect(d).toMatchObject({ level: 'warn' });
+    expect(d!.line).toContain('"limit":100');
+    expect(d!.line).toContain('limit must be <= 50');
+    expect(d!.line.length).toBeLessThan(700);
+  });
+  test('成功した道具には、引数も結果も残さない (記録を太らせない・中身を写さない)', () => {
+    const d = describeCodexEvent({ type: 'item.completed', item: { type: 'mcp_tool_call', server: 'tealus', tool: 'search_messages', status: 'completed',
+      arguments: { q: '秘密の語' }, result: { content: [{ type: 'text', text: '本文' }] } } as never });
+    expect(d!.line).not.toContain('秘密の語');
+    expect(d!.line).not.toContain('本文');
+  });
   test('★ 資料の一覧の道具が「無い」(-32601) で失敗したのは想定どおり = info (10-16: codex 0.162.1 から Deep のたびに warn 3 行)', () => {
     for (const tool of ['list_mcp_resources', 'list_mcp_resource_templates']) {
       const d = describeCodexEvent({ type: 'item.completed', item: { type: 'mcp_tool_call', server: 'tealus', tool, status: 'failed',

@@ -1,6 +1,16 @@
 /** タスク一覧を部屋のアプリとして開くときの、部屋の決め方 (docs/16 §5.2) */
 import { describe, it, expect } from 'vitest';
-import { roomFromParam } from '../../src/utils/taskRoomParam';
+import { roomFromParam, sourceUrlForParent } from '../../src/utils/taskRoomParam';
+
+describe('sourceUrlForParent (改善ループ 148)', () => {
+  it('ふつうの部屋の画面の中では、その発言の位置で部屋を開く URL', () => {
+    expect(sourceUrlForParent('r1', 'm1', '')).toBe('/rooms/r1?msg=m1');
+  });
+
+  it('★ 外側がマルチトークのパネル (?embed=true) なら、パネルの形のまま開く', () => {
+    expect(sourceUrlForParent('r1', 'm1', '?embed=true')).toBe('/rooms/r1?msg=m1&embed=true');
+  });
+});
 
 describe('roomFromParam', () => {
   it('room が無ければ絞らない', () => {

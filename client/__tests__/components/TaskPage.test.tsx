@@ -606,7 +606,7 @@ describe('TaskPage', () => {
       try {
         renderAt('/tasks?room=r1');
         fireEvent.click(await screen.findByRole('button', { name: /元の会話/ }));
-        expect(open).toHaveBeenCalledWith('/rooms/r1?msg=m1', '_top');
+        expect(open).toHaveBeenCalledWith('/rooms/r1?msg=m1', '_parent');   // いちばん外 (_top) ではない: マルチトークを丸ごと置き換えない (改善ループ 148)
         expect(navigate).not.toHaveBeenCalled();
       } finally {
         if (top) Object.defineProperty(window, 'top', top);

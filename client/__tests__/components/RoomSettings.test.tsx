@@ -605,6 +605,31 @@ describe('RoomSettings — アプリ一覧の編集 (改善ループ 76)', () =>
     fireEvent.click(removeButtons[0]);
     await waitFor(() => expect(api.updateRoom).toHaveBeenCalledWith('room-1', { app_urls: [{ title: '新2', url: 'https://n2.example/' }] }));
   });
+
+  it('★ 改善ループ 148: 分割のつまみは、動かしている間は保存せず、離したときに 1 回だけ保存する (本番で 1 秒に 41 回保存していた)', async () => {
+    const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 50 }] } as unknown as Room;
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    const slider = document.querySelector('.app-url-ratio input[type="range"]') as HTMLInputElement;
+    for (const v of ['55', '60', '65']) fireEvent.change(slider, { target: { value: v } });
+    expect(api.updateRoom).not.toHaveBeenCalled();
+    expect(screen.getByText('分割: 65%')).toBeInTheDocument();   // 動かしている間も数字は追う
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+    expect(api.updateRoom).toHaveBeenCalledWith('room-1', { app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 65 }] });
+    fireEvent.blur(slider);   // 離したあとの blur でもう 1 回保存しない
+    expect(api.updateRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it('矢印キーで動かしたときは、キーを離したときに保存する', async () => {
+    const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 50 }] } as unknown as Room;
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    const slider = document.querySelector('.app-url-ratio input[type="range"]') as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '51' } });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe('RoomSettings — 通行証のチェック (改善ループ 143、docs/11 §5.1)', () => {

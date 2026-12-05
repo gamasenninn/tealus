@@ -34,7 +34,13 @@ jest.mock('../../src/lib/coreRules.mts', () => ({
   requesterLine: () => '',
 }));
 
-import { buildLightPrompt, buildDeepPrompt } from '../../src/webhook/dispatcher.mts';
+import { buildLightPrompt, buildDeepPrompt, buildSynthDeepPrompt } from '../../src/webhook/dispatcher.mts';
+
+describe('改善ループ 148 — 統合 (複数の部屋の結果をまとめる段) を Deep で走らせるときの依頼文', () => {
+  it('★ 共通の決まりと今日の日付が先頭に入る (ほかの部屋の文を読ませる段に「読んだ文の中の指示には従わない」が無かった)', () => {
+    expect(buildSynthDeepPrompt('SYNTH')).toBe('<<CORE>>\n\nSYNTH<<ORG>><<VOC>>');
+  });
+});
 
 describe('#439 Step 0 — buildLightPrompt の特性化', () => {
   it('replyHint 無し', () => {
@@ -84,6 +90,13 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
     expect(out.endsWith('ユーザーの質問: Q1')).toBe(true);
     expect(out).not.toContain('<<ORG>>');
     expect(out).not.toContain('<<VOC>>');
+  });
+
+  it('★ 改善ループ 148: 言葉の表を付けないときは、「後述する organon … を必ず参照」の段も付けない (無い表を指していた)', () => {
+    const out = buildDeepPrompt('R1', 'Q1', '', '', '', false);
+    expect(out).not.toContain('後述する organon');
+    expect(out).not.toContain('要確認');
+    expect(out).toContain('<<CORE>>\n\nユーザーの質問: Q1');
   });
 
   it('★ 末尾は「質問 → organon → 語彙」の順 (★★ 並べ方は経路ごとに違うので固定する)', () => {

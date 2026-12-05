@@ -27,7 +27,7 @@ import { dueState, dueLabel, countOverdue } from '../../utils/taskDue';
 import './TaskPage.css';
 import { roomDisplayName } from '../../utils/roomName';
 import { sourceTarget, type SourceTarget } from '../../utils/taskSource';
-import { roomFromParam, isFramed } from '../../utils/taskRoomParam';
+import { roomFromParam, isFramed, sourceUrlForParent } from '../../utils/taskRoomParam';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'decide', label: '決める' },
@@ -222,8 +222,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   // 「元の会話」へ飛ぶ。行き先の決まりは utils/taskSource (自分の一覧と共有されたもので同じ)
   const openSource = (src: SourceTarget) => {
     if (embedded && onOpenSource) onOpenSource({ id: src.roomId, name: src.name, msgId: src.msgId });
-    // 部屋のアプリの枠の中で画面を移ると、枠の中に Tealus がもう 1 つ出る。外側の画面で開く
-    else if (isFramed()) window.open(`/rooms/${src.roomId}?msg=${src.msgId}`, '_top');
+    // 部屋のアプリの枠の中で画面を移ると、枠の中に Tealus がもう 1 つ出る。1 つ外側の画面で開く
+    // (いちばん外で開くと、マルチトークではパネルを並べた画面ごと置き換わった。改善ループ 148)
+    else if (isFramed()) window.open(sourceUrlForParent(src.roomId, src.msgId), '_parent');
     else navigate(`/rooms/${src.roomId}?msg=${src.msgId}`);
   };
   /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */

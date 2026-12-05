@@ -63,6 +63,9 @@ if (process.env.RLS_CONTEXT === '1') {
     const words = new Set(sql.toLowerCase().split(/[^a-z_]+/));
     const tables = sql === '(connect)' ? ['(接続を借りた)'] : [...RLS_TABLES].filter((t) => words.has(t));
     if (tables.length === 0) return;
+    // ★ 改善ループ 148: debug も鍵のある表に当たったときだけ。以前は表を見ずに毎回書き、認証のたびの users の 1 文で
+    //   本番の記録の半分 (1 日 3 万行台) が埋まっていた
+    logger.debug(`[rls] 要求の中・利用者なし (閉じる側で流す): ${short}`);
     const where = sql === '(connect)' ? (new Error().stack ?? '').split(/\r?\n/).slice(3, 6).map((l) => l.trim()).join(' < ') : short;
     if (warnedShapes.has(where)) return;
     warnedShapes.add(where);
@@ -74,10 +77,7 @@ if (process.env.RLS_CONTEXT === '1') {
   const seen = new Set<string>();
   const note = (kind: 'U' | 'S' | 'X', sql: unknown) => {
     const short = String(sql).replace(/\s+/g, ' ').slice(0, 80);
-    if (kind === 'X') {
-      logger.debug(`[rls] 要求の中・利用者なし (閉じる側で流す): ${short}`);
-      warnNoUser(String(sql), short);
-    }
+    if (kind === 'X') warnNoUser(String(sql), short);
     if (!usageLog) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const st = (globalThis as any).expect?.getState?.() ?? {};

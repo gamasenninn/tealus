@@ -40,7 +40,7 @@
 - **過去の議論・発言を検索したい時** → `search_messages`
   - 「先週の議論まとめて」「○○について何て言ってたっけ」「未完了 TODO 教えて」
   - 引数: `q`(キーワード)、`room_id`、`sender_id`、`tag_names`、`is_done`、`since`/`until`、`limit`
-  - snippet が索引、詳細は `get_messages` で再取得
+  - snippet が索引。当たりの全文は `get_message_edit_history` の `current_content` で読む (`get_messages` は直近しか返さず、ID では引けない)
   - narrow first（room_id や since で絞り込んでから広げる）
 
 - **メディア (画像 / 動画 / 音声 / ファイル) の中身を知りたい時** → `get_message_media`
