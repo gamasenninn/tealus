@@ -23,6 +23,13 @@
 
 .task-group-title { display: flex; justify-content: space-between; margin: 0; padding: 6px 12px; background: #e8f5f4; color: #0b6b6b; font-size: 16px; }
 .task-group-count { font-weight: normal; font-size: 13px; }
+/* ★ 12-05 タスク 119: 見出しの右端の小さい「＋」(その部屋に足す)。目立たせない */
+.task-group-right { display: inline-flex; align-items: center; gap: 8px; }
+.task-group-add { border: none; background: transparent; color: inherit; opacity: 0.55; font-size: 18px; line-height: 1; padding: 2px 8px; margin: -2px -6px -2px 0; cursor: pointer; border-radius: 6px; }
+.task-group-add:hover, .task-group-add:focus-visible { opacity: 1; background: rgba(11, 107, 107, 0.12); }
+.task-add-inline { padding: 8px 12px; border-bottom: 1px solid #e5e5e5; }
+.task-add-room-pick { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #555; }
+.task-add-room-pick select { flex: 0 1 auto; max-width: 100%; }
 .task-section { padding: 6px 12px 2px; }
 .task-section-label { font-size: 13px; font-weight: bold; margin: 2px 0 4px; }
 .sec-decide { color: #b45309; }

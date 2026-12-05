@@ -352,7 +352,7 @@ describe('TaskPage', () => {
       await screen.findByText('ビルドしてよいか');
       fireEvent.change(screen.getByLabelText('部屋'), { target: { value: 'r2' } });
       fireEvent.click(screen.getByRole('button', { name: /足す/ }));
-      expect(screen.getByText('# 業務 に足します')).toBeTruthy();
+      expect((screen.getByLabelText('足す先の部屋') as HTMLSelectElement).selectedOptions[0].textContent).toBe('業務');   // 足す先を見せる (12-05 から選びで)
       fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '検査の段取り' } });
       fireEvent.click(screen.getByRole('button', { name: '追加' }));
       await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: '検査の段取り', section: 'do', room_id: 'r2' }));
@@ -428,7 +428,7 @@ describe('TaskPage', () => {
       expect(filter.value).toBe('r2');
       expect(filter.selectedOptions[0].textContent).toBe('業務');
       fireEvent.click(screen.getByRole('button', { name: /足す/ }));
-      expect(screen.getByText('# 業務 に足します')).toBeTruthy();
+      expect((screen.getByLabelText('足す先の部屋') as HTMLSelectElement).selectedOptions[0].textContent).toBe('業務');   // 足す先を見せる (12-05 から選びで)
     });
 
     it('一覧に無い部屋 (抜けた部屋など) にあるタスクでも、今の部屋を選択肢に残す', async () => {
@@ -735,6 +735,82 @@ describe('TaskPage', () => {
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByText('済んだ古いもの')).toBeNull();
       expect(screen.getByText('ビルドしてよいか')).toBeTruthy();
+    });
+  });
+
+  describe('足す先の部屋を選ぶ (12-05 小野さんのタスク 119、docs/16 §5)', () => {
+    const open = async () => { renderPage(); await screen.findByText('ビルドしてよいか'); };
+    const typeAndAdd = (title: string) => {
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: title } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+    };
+
+    it('★ 部屋の見出しの「＋」を押すと、その見出しの下に足す欄が開き、その部屋に入る', async () => {
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: '業務 に追加' }));
+      const biz = within(screen.getByRole('region', { name: '業務' }));
+      expect(biz.getByPlaceholderText('やること')).toBeTruthy();   // 欄は下ではなく、その見出しの中
+      expect((biz.getByLabelText('足す先の部屋') as HTMLSelectElement).value).toBe('r2');
+      typeAndAdd('見積もりを送る');
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: '見積もりを送る', section: 'do', room_id: 'r2' }));
+      await waitFor(() => expect(screen.queryByPlaceholderText('やること')).toBeNull());
+    });
+
+    it('「部屋なし」の見出しの「＋」は、部屋なしで足す', async () => {
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: '部屋なし に追加' }));
+      typeAndAdd('自分の用事');
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: '自分の用事', section: 'do', room_id: null }));
+    });
+
+    it('★ 下の「足す」の欄で、足す先の部屋を選べる。まだタスクの無い部屋 (検査) にも足せる', async () => {
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      const sel = screen.getByLabelText('足す先の部屋') as HTMLSelectElement;
+      expect(sel.value).toBe('');   // 絞っていなければ、初めは部屋なし (今までどおり)
+      await waitFor(() => expect(within(sel).getByRole('option', { name: '検査' })).toBeTruthy());
+      expect(within(sel).getByRole('option', { name: '田中' })).toBeTruthy();   // 1 対 1 は相手の名前
+      fireEvent.change(sel, { target: { value: 'r3' } });
+      typeAndAdd('検査の予約');
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: '検査の予約', section: 'do', room_id: 'r3' }));
+    });
+
+    it('絞っているときの初めの値はその部屋。選び直して部屋なしにもできる', async () => {
+      await open();
+      fireEvent.change(screen.getByLabelText('部屋'), { target: { value: 'r2' } });
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      const sel = screen.getByLabelText('足す先の部屋') as HTMLSelectElement;
+      expect(sel.value).toBe('r2');
+      fireEvent.change(sel, { target: { value: '' } });
+      typeAndAdd('部屋なしへ');
+      await waitFor(() => expect(api.addTask).toHaveBeenCalledWith({ title: '部屋なしへ', section: 'do', room_id: null }));
+    });
+
+    it('★ 見出しの「＋」で開いたあと下の「足す」を押すと、欄は下へ移り、足す先は初めの値に戻る (前の部屋を引きずらない)', async () => {
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: '業務 に追加' }));
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      expect(within(screen.getByRole('region', { name: '業務' })).queryByPlaceholderText('やること')).toBeNull();
+      expect(screen.getAllByPlaceholderText('やること')).toHaveLength(1);
+      expect((screen.getByLabelText('足す先の部屋') as HTMLSelectElement).value).toBe('');
+      await waitFor(() => expect(within(screen.getByLabelText('足す先の部屋')).getByRole('option', { name: '検査' })).toBeTruthy());
+    });
+
+    it('共有されたタスクの見出しには「＋」を出さない (人の一覧には足せない)', async () => {
+      api.listSharedTasks.mockResolvedValue({ tasks: [{ ...base, id: 's1', number: 40, title: '人のタスク', section: 'do', room_id: 'r3', room_name: '検査', owner_id: 'u2', shared: true }] });
+      await open();
+      await screen.findByText('人のタスク');
+      expect(screen.queryByRole('button', { name: '検査 に追加' })).toBeNull();
+      expect(screen.getByRole('button', { name: '開発 に追加' })).toBeTruthy();
+    });
+
+    it('部屋のアプリでは、見出しの「＋」も足す先の選びも出さない (今までどおりその部屋に足す)', async () => {
+      render(<MemoryRouter initialEntries={['/tasks?room=r1']}><TaskPage /></MemoryRouter>);
+      await screen.findByText('ビルドしてよいか');
+      expect(screen.queryByRole('button', { name: '開発 に追加' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      expect(screen.queryByLabelText('足す先の部屋')).toBeNull();
+      expect(screen.getByText('# 開発 に足します')).toBeTruthy();
     });
   });
 

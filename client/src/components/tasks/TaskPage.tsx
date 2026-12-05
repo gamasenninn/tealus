@@ -98,6 +98,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const [newNote, setNewNote] = useState('');
   const [newDue, setNewDue] = useState('');
   const [addMore, setAddMore] = useState(false);
+  // ★ 12-05 タスク 119: 足す先の部屋 ('' = 部屋なし) と、欄を出している見出し (null = 下の「足す」)
+  const [newRoom, setNewRoom] = useState('');
+  const [addAt, setAddAt] = useState<string | null>(null);
   const addingRef = useRef(false);
   const fetchSeq = useRef(0);
   const [newSection, setNewSection] = useState<TaskSection>('do');
@@ -176,6 +179,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   // 共有されたもの: 自分の一覧の下 (見るだけ・印刷しない)。絞りの「共有」ではこれだけを出し、印刷にも出す
   const sharedShown = useMemo(() => groupByRoom(byRoom(sharedTasks)), [sharedTasks, byRoom]);
 
+  // 欄を出す見出し。その見出しが表示から消えていたら (絞りを変えた・引き直しで無くなった) 下に出す (開いたままの欄を見失わない)
+  const bandAdd = adding && addAt !== null && !viewShared && shown.some((g) => g.key === addAt) ? addAt : null;
+
   const setDone = async (t: Task, done: boolean) => {
     const next = done ? 'done' : 'open';
     // ★ 改善ループ 152: 走っている引き直しの答えは捨てる (番号を進める)。静かな引き直しの最中に □ を押すと、
@@ -193,7 +199,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   };
 
   /** 足す欄を閉じて、中身を空に戻す (次に開いたとき、前のひとこと・期限が残らない) */
-  const closeAdd = () => { setNewTitle(''); setNewNote(''); setNewDue(''); setAddMore(false); setAdding(false); };
+  const closeAdd = () => { setNewTitle(''); setNewNote(''); setNewDue(''); setAddMore(false); setAdding(false); setAddAt(null); };
   const add = async () => {
     const title = newTitle.trim();
     if (!title) return;
@@ -203,7 +209,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     try {
       // ひとことと期限は、入れたときだけ送る (「くわしく」を開かなければ今までと同じ中身)
       const note = newNote.trim();
-      await api.addTask({ title, section: newSection, room_id: addRoom ? addRoom.key : null, ...(note ? { note } : {}), ...(newDue ? { due_date: newDue } : {}) });
+      await api.addTask({ title, section: newSection, room_id: newRoom || null, ...(note ? { note } : {}), ...(newDue ? { due_date: newDue } : {}) });
       closeAdd();
       notifyTasksChanged();
       fetchWith(status, setLoading);
@@ -222,6 +228,17 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   }, []);
   // 部屋のアプリ: まだタスクの無い部屋でも名前を出せるように、最初に引いておく
   useEffect(() => { if (appRoom) loadMyRooms(); }, [appRoom, loadMyRooms]);
+
+  /** 足す欄を開く。at = 部屋の見出しの「＋」から開いたときのその見出し (無ければ下の「足す」)。足す先は開くたびに決め直す (前の部屋を引きずらない) */
+  const openAdd = (at: string | null) => {
+    setNewRoom(at === null ? (addRoom ? addRoom.key : '') : at === NO_ROOM ? '' : at);
+    setAddAt(at);
+    setAdding(true);
+    if (myRooms === null) loadMyRooms();   // 足す先の選択肢 (「直す」と同じ一覧)。引くのは 1 回だけ
+  };
+  // 足す先の選択肢: 自分が入っている部屋。引けるまでは、タスクのある部屋だけを出しておく (選んだ部屋が消えて見えないように)
+  const addRoomOptions: RoomOption[] = [...(myRooms ?? []), ...rooms.filter((r) => r.key !== NO_ROOM && !(myRooms ?? []).some((m) => m.id === r.key)).map((r) => ({ id: r.key, name: r.name }))];
+  const newRoomName = newRoom ? addRoomOptions.find((r) => r.id === newRoom)?.name ?? '' : '';
 
   const startEdit = (t: Task) => {
     setDraft({ title: t.title, note: t.note ?? '', section: t.section, due: t.due_date ?? '', room: t.room_id ?? '', shared: !!t.shared });
@@ -290,6 +307,37 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     else navigate(`/rooms/${src.roomId}?msg=${src.msgId}`);
   };
   /** 共有されたもの (見るだけ)。□ は出さず、済み / まだを字で。持ち主の名前を添える */
+  // ★ 足す欄 (12-05 タスク 119)。下の「足す」からも、部屋の見出しの「＋」からも同じ欄を出す (出す場所だけが違う)
+  const addForm = () => (
+    <div className="task-add-form">
+      {!appRoom && (
+        <label className="task-add-room-pick">足す先
+          <select aria-label="足す先の部屋" value={newRoom} onChange={(e) => setNewRoom(e.target.value)}>
+            <option value="">部屋なし</option>
+            {addRoomOptions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
+      )}
+      {/* 部屋のアプリは選びを出さないので、足す先を字で見せる */}
+      {appRoom && newRoomName && <p className="task-add-room">{`# ${newRoomName} に足します`}</p>}
+      <input placeholder="やること" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+      <select aria-label="区分" value={newSection} onChange={(e) => setNewSection(e.target.value as TaskSection)}>
+        {SECTIONS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+      </select>
+      <button className="task-add-ok" onClick={add}>追加</button>
+      <button className="task-add-cancel" onClick={closeAdd}>やめる</button>
+      {/* ★ 12-05 小野さん判断: 足すときに、ひとことと期限も入れられる。ふだんは 1 行のまま、「くわしく」を押したときだけ出す */}
+      {addMore ? (
+        <div className="task-add-more">
+          <input placeholder="ひとこと (メモ)" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
+          <label>期限<input type="date" aria-label="期限" value={newDue} onChange={(e) => setNewDue(e.target.value)} /></label>
+        </div>
+      ) : (
+        <button type="button" className="task-add-more-open" onClick={() => setAddMore(true)}>くわしく</button>
+      )}
+    </div>
+  );
+
   const renderShared = (groups: Group[]) => groups.map((g) => (
     <section key={`shared-${g.key}`} className="task-group shared" role="region" aria-label={`共有: ${g.name}`}>
       <h2 className="task-group-title"><span>{`# ${g.name}`}</span><span className="task-group-count">{g.tasks.length} 件</span></h2>
@@ -360,7 +408,14 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       ) : (
         shown.map((g) => (
           <section key={g.key} className="task-group" role="region" aria-label={g.name}>
-            <h2 className="task-group-title"><span>{g.key === NO_ROOM ? g.name : `# ${g.name}`}</span><span className="task-group-count">{g.tasks.length} 件</span></h2>
+            <h2 className="task-group-title"><span>{g.key === NO_ROOM ? g.name : `# ${g.name}`}</span>
+              <span className="task-group-right">
+                <span className="task-group-count">{g.tasks.length} 件</span>
+                {/* ★ 12-05 タスク 119: 見出しの右端の小さい「＋」。その部屋に足す (目立たせない・印刷に出さない・部屋のアプリでは出さない) */}
+                {!appRoom && <button type="button" className="task-group-add no-print" aria-label={`${g.name} に追加`} onClick={() => openAdd(g.key)}>＋</button>}
+              </span>
+            </h2>
+            {bandAdd === g.key && <div className="task-add task-add-inline no-print">{addForm()}</div>}
             {SECTIONS.filter((s) => g.tasks.some((t) => t.section === s.key)).map((s) => (
               <div key={s.key} className="task-section">
                 <div className={`task-section-label sec-${s.key}`}>{s.label}</div>
@@ -460,27 +515,10 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       )}
 
       {!viewShared && <div className="task-add no-print">
-        {adding ? (
-          <div className="task-add-form">
-            {addRoom && <p className="task-add-room">{`# ${addRoom.name} に足します`}</p>}
-            <input placeholder="やること" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-            <select aria-label="区分" value={newSection} onChange={(e) => setNewSection(e.target.value as TaskSection)}>
-              {SECTIONS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-            <button className="task-add-ok" onClick={add}>追加</button>
-            <button className="task-add-cancel" onClick={closeAdd}>やめる</button>
-            {/* ★ 12-05 小野さん判断: 足すときに、ひとことと期限も入れられる。ふだんは 1 行のまま、「くわしく」を押したときだけ出す */}
-            {addMore ? (
-              <div className="task-add-more">
-                <input placeholder="ひとこと (メモ)" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
-                <label>期限<input type="date" aria-label="期限" value={newDue} onChange={(e) => setNewDue(e.target.value)} /></label>
-              </div>
-            ) : (
-              <button type="button" className="task-add-more-open" onClick={() => setAddMore(true)}>くわしく</button>
-            )}
-          </div>
+        {adding && bandAdd === null ? (
+          addForm()
         ) : (
-          <button className="task-add-open" onClick={() => setAdding(true)}><Plus size={18} /> 足す</button>
+          <button className="task-add-open" onClick={() => openAdd(null)}><Plus size={18} /> 足す</button>
         )}
         <p className="task-hint">AI が会話からまとめて足します。手でも足せます。</p>
       </div>}
