@@ -116,22 +116,24 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       api.listTasks(s && s !== SHARED ? { status: s } : {}),
       api.listSharedTasks().catch(() => ({ tasks: [] as Task[] })),
     ]);
-    if (seq !== fetchSeq.current) return;
+    if (seq !== fetchSeq.current) return false;
     setTasks(own.tasks || []);
     setSharedTasks(shared.tasks || []);
+    return true;   // この答えを使った (捨てたときは false。呼ぶ側は「読み終えた」扱いにしない)
   }, []);
 
   // 引いて並べる。初めの読み込みと「引き直す」の違いは、どちらの「読んでいます」を出すかだけ (リファクタリングループ 10 で 2 つの写しを 1 つに)
   const fetchWith = useCallback(async (s: string | undefined, setBusy: (b: boolean) => void) => {
     setBusy(true);
+    const mine = fetchSeq.current + 1;   // この頼みの番号 (fetchBoth が進める)
     try {
-      await fetchBoth(s);
-      setLoadedAt(new Date());
-      setError('');
+      if (await fetchBoth(s)) { setLoadedAt(new Date()); setError(''); }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (mine === fetchSeq.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      // ★ 改善ループ 152: 後から出した頼みがまだ走っているなら、「読んでいます」はその頼みが消す
+      //   (捨てた答えで消すと、新しい絞りの印の下に前の一覧が一瞬出た)
+      if (mine === fetchSeq.current) setBusy(false);
     }
   }, [fetchBoth]);
 
@@ -147,7 +149,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const quietRef = useRef<() => void>(() => {});
   quietRef.current = () => {
     if (document.visibilityState !== 'visible' || editing !== null || adding || loading || reloading) return;
-    void fetchBoth(status).then(() => setLoadedAt(new Date())).catch(() => { /* 次の回でまた引く。出ている一覧はそのまま */ });
+    void fetchBoth(status).then((used) => { if (used) { setLoadedAt(new Date()); setError(''); } }).catch(() => { /* 次の回でまた引く。出ている一覧はそのまま */ });
   };
   useEffect(() => {
     const onVisible = () => quietRef.current();
@@ -172,6 +174,10 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
   const setDone = async (t: Task, done: boolean) => {
     const next = done ? 'done' : 'open';
+    // ★ 改善ループ 152: 走っている引き直しの答えは捨てる (番号を進める)。静かな引き直しの最中に □ を押すと、
+    //   押す前の答えが後から届いて、押したばかりの済みが元に戻って見えた
+    fetchSeq.current++;
+    setLoading(false); setReloading(false);
     setTasks((ts) => ts.map((x) => (x.id === t.id ? { ...x, status: next, ai_suggests_done: done ? false : x.ai_suggests_done } : x)));
     try {
       await api.updateTask(t.id, { status: next });
@@ -232,6 +238,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     if (sharedNext !== !!t.shared) fields.shared = sharedNext;
     try {
       const res = await api.updateTask(t.id, fields);
+      fetchSeq.current++; setLoading(false); setReloading(false);   // 保存の前に出ていた引き直しの答えで、直した中身を上書きしない (改善ループ 152)
       setTasks((ts) => ts.map((x) => (x.id === t.id ? { ...x, ...fields, ...(res?.task ?? {}) } as Task : x)));
       setEditing(null);
       setError('');

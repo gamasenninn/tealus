@@ -775,7 +775,7 @@ tail -n 5 ~/.tealus/cc-queue/{project}.jsonl
 
 確認順:
 
-1. **agent-server のログ (`CC_INTAKE=server` なら本体のログ) に `[cc-queue] Routed @cc-...` が出ているか**
+1. **本体のログ (2026-12-02 から受け付けは常に本体) に `[cc-queue] Routed @cc-...` が出ているか**
    - YES → file beacon は書けてる、問題は Claude Code 側
    - NO → agent-server が webhook を受信していないか、project 名が typo
 2. **`~/.tealus/cc-queue/{project}.jsonl` に行が追加されているか**
@@ -798,7 +798,7 @@ tail -n 5 ~/.tealus/cc-queue/{project}.jsonl
 
 **[#214](https://github.com/gamasenninn/tealus/issues/214) で対応済み。** file beacon の代わりに HTTP で起床通知を受け取れます (共有ストレージの mount は不要になりました)。
 
-`~/.tealus/cc-queue/` は受け付けるプロセス (agent-server、`CC_INTAKE=server` なら本体) のあるマシンにしか無いので、別 PC では `.claude/cc-tealus.json` に `queue_path` ではなく `stream_url` を書きます:
+`~/.tealus/cc-queue/` は受け付けるプロセス (本体。2026-12-02 から設定によらず) のあるマシンにしか無いので、別 PC では `.claude/cc-tealus.json` に `queue_path` ではなく `stream_url` を書きます:
 
 ```json
 {
@@ -819,7 +819,7 @@ https://raw.githubusercontent.com/gamasenninn/tealus/main/docs/setup-cc-remote.m
 
 ### Q. `@cc-tealus` 以外の自然な mention 名で呼びたい (例: `@Claude`)
 
-[#263](https://github.com/gamasenninn/tealus/issues/263) で追加した **alias 機能** を使う。`agent-server/config/cc-aliases.json` (`CC_INTAKE=server` なら `server/config/cc-aliases.json`) に entry を追加:
+[#263](https://github.com/gamasenninn/tealus/issues/263) で追加した **alias 機能** を使う。`server/config/cc-aliases.json` (2026-12-02 から本体の側。以前は `agent-server/config/cc-aliases.json`) に entry を追加:
 
 ```json
 {

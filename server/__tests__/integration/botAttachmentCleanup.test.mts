@@ -90,9 +90,11 @@ describe('bot の画像・ファイルの投稿: 断ったときの後始末', (
     const res = await request(app).post('/api/bot/push-image').set('Authorization', `Bearer ${owner.token}`)
       .field('room_id', roomId).attach('image', png, { filename: 'in.jpg', contentType: 'application/octet-stream' });
     expect(res.status).toBe(201);
-    const { rows } = await pool.query<{ file_path: string }>('SELECT file_path FROM message_media WHERE message_id = $1', [res.body.message.id]);
+    const { rows } = await pool.query<{ file_path: string; width: number | null; height: number | null }>('SELECT file_path, width, height FROM message_media WHERE message_id = $1', [res.body.message.id]);
     expect(rows).toHaveLength(1);
     expect(fs.existsSync(path.join(MEDIA_ROOT, rows[0].file_path))).toBe(true);
+    // 改善ループ 152: 画像として受けたので、名乗りが画像でなくても寸法が入る (以前は入らず、原寸のまま一覧に出た)
+    expect([rows[0].width, rows[0].height]).toEqual([4, 4]);
     for (const f of [...filesIn('files')].filter((x) => !before.has(x))) fs.rmSync(path.join(MEDIA_ROOT, 'files', f), { force: true });
   });
 });

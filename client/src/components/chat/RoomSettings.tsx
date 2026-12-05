@@ -277,8 +277,16 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   // ★ 改善ループ 149: 保存は 1 本ずつ順に流し、作り替えの元は「最後に保存できた一覧」(appUrlsRef)。
   //   以前は前の保存が終わる前に次を押すと、古い一覧から作り直して丸ごと上書きした
   //   (「自動で開く」を入れてすぐ「画面をONに保つ」を入れると、先のチェックが黙って外れた)
+  // ★ 改善ループ 152: 番号で指す操作は、押したときにその番号にあったアプリ (URL と見出し) を覚えておき、順番が来たときに
+  //   同じアプリでなければ何もしない。保存を順に流すようにしたあと、「✕」を続けて 2 回押すと 2 つ目が詰まった後の同じ番号に当たって
+  //   隣のアプリまで消え、「✕」のすぐ後のチェックは 1 つ下のアプリに効いていた (149 の直しが作った穴)
   const saveApps = (action: AppUrlsAction): Promise<boolean> => {
+    const target = 'index' in action ? appUrlsRef.current[action.index] : undefined;
     const run = async (): Promise<boolean> => {
+      if ('index' in action) {
+        const now = appUrlsRef.current[action.index];
+        if (!target || !now || now.url !== target.url || now.title !== target.title) return false;   // 一覧が変わった。別のアプリには触らない
+      }
       let updated: AppUrl[];
       try { updated = editAppUrls(appUrlsRef.current, action); } catch (err) { showError(errorText(err)); return false; }
       return patchRoom({ app_urls: updated }, () => { appUrlsRef.current = updated; setAppUrls(updated); });
@@ -312,21 +320,29 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   };
   const ratioSent = useRef<{ index: number; ratio: string } | null>(null);
 
+  // ★ 改善ループ 152: 足す・直すは、保存が終わるまで 2 回目を受けない (入力欄は保存が済むまで残るので、続けて押すと同じアプリが 2 つ入った)
+  const appFormBusy = useRef(false);
   const handleAddApp = async () => {
-    if (!newAppTitle.trim() || !newAppUrl.trim()) return;
-    if (await saveApps({ kind: 'add', title: newAppTitle, url: newAppUrl })) {
-      setNewAppTitle('');
-      setNewAppUrl('');
-    }
+    if (!newAppTitle.trim() || !newAppUrl.trim() || appFormBusy.current) return;
+    appFormBusy.current = true;
+    try {
+      if (await saveApps({ kind: 'add', title: newAppTitle, url: newAppUrl })) {
+        setNewAppTitle('');
+        setNewAppUrl('');
+      }
+    } finally { appFormBusy.current = false; }
   };
 
   const handleUpdateApp = async () => {
-    if (editingAppIndex === null || !newAppTitle.trim() || !newAppUrl.trim()) return;
-    if (await saveApps({ kind: 'update', index: editingAppIndex, title: newAppTitle, url: newAppUrl })) {
-      setNewAppTitle('');
-      setNewAppUrl('');
-      setEditingAppIndex(null);
-    }
+    if (editingAppIndex === null || !newAppTitle.trim() || !newAppUrl.trim() || appFormBusy.current) return;
+    appFormBusy.current = true;
+    try {
+      if (await saveApps({ kind: 'update', index: editingAppIndex, title: newAppTitle, url: newAppUrl })) {
+        setNewAppTitle('');
+        setNewAppUrl('');
+        setEditingAppIndex(null);
+      }
+    } finally { appFormBusy.current = false; }
   };
 
   const handleEditApp = (index: number) => {

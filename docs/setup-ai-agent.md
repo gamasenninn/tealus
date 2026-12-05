@@ -119,7 +119,7 @@ OPENAI_API_KEY=sk-proj-...                # ← ステップ 1 でコピーし�
 
 > 💡 **`AGENT_WORKSPACE_ROOT` (default `./agent-workspaces`) は事前作成不要**。session state / ルーム別設定 / エージェントメモリ / TTS キャッシュは agent-server が初回アクセス時に `mkdir -p` で自動生成します。default のまま放置で OK。
 
-> 💡 **Light v2 (`/light2` prefix) を使いたい場合**: `OPENAI_API_KEY` がそのまま使えます。**ChatGPT Plus / Pro / Team を持っている場合は `LIGHTV2_AUTH=subscription` を設定**することで API cost 0 + Fast Mode access を有効にできます (事前に `codex login` 実行済みの `~/.codex/auth.json` を使用)。詳細はステップ 9 と `.env.example` 参照。
+> 💡 **Light v2 (既定の Light。`/light` で動く) を使う場合**: `OPENAI_API_KEY` がそのまま使えます。**ChatGPT Plus / Pro / Team を持っている場合は `LIGHTV2_AUTH=subscription` を設定**することで API cost 0 + Fast Mode access を有効にできます (事前に `codex login` 実行済みの `~/.codex/auth.json` を使用)。詳細はステップ 9 と `.env.example` 参照。
 
 ### 3-3. agent-server を起動
 
@@ -306,7 +306,7 @@ cost / latency の比較データ (実機計測、5/7):
 LIGHTV2_AUTH=subscription
 ```
 
-agent-server を再起動。これで Light v2 (`/light2`) は subscription 認証で動作、API cost 0 になります。Light v1 / Router は引き続き `OPENAI_API_KEY` を使うので、混在運用 OK。
+agent-server を再起動。これで Light v2 (`/light`。`/light2` は別名) は subscription 認証で動作、API cost 0 になります。Light v1 / Router は引き続き `OPENAI_API_KEY` を使うので、混在運用 OK。
 
 > ⚠️ subscription mode を有効にしても **画像生成 (`generate_and_send_image`) は別 cost path** で OPENAI_API_KEY を消費します (OpenAI Images API は subscription に含まれない)。OPENAI_API_KEY は subscription mode でも空欄不可。
 

@@ -213,7 +213,8 @@ async function fireWebhooks__inner(eventType: string, roomId: string | null, pay
           logger.info(`Webhook succeeded after retry: ${webhook.url} (attempts: ${result.attempts})`);
         } else {
           // ★ 改善ループ 149: 1 回で届いたときも跡を残す (debug)。「AI が起きない」とき、本体が送ったのかを記録で分けられなかった
-          logger.debug(`Webhook delivered: ${webhook.url} event=${eventType} status=${result.status}`);
+          // どの投稿の知らせかも書く (改善ループ 152。時刻で突き合わせるしかなかった)
+          logger.debug(`Webhook delivered: ${webhook.url} event=${eventType} status=${result.status} msg=${(payload as { message?: { id?: string } }).message?.id ?? '-'}`);
         }
       }).catch(err => {
         logger.error(`Webhook dispatch error: ${webhook.url}`, errorText(err));

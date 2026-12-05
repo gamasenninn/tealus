@@ -173,7 +173,9 @@ export function buildReplyToHint(message: WebhookMessage): string {
 
   if (replyMsg?.content) {
     const senderName = headerName(replyMsg.sender_display_name, 40).replace(/"/g, ' ').trim() || '不明';
-    const body = String(replyMsg.content).replace(/^-{3,}/gm, (m) => m.split('').join(' '));
+    // ★ 改善ループ 152: 変えるのは、こちらの区切りと同じ形の行だけ (行頭の空白つきも)。最初は行頭の --- を全部変えていて、
+    //   議事録の区切り線や表の区切り行まで別の形になっていた
+    const body = String(replyMsg.content).replace(/^\s*-{3,}\s*対象 message/gm, (m) => m.replace(/-{3,}/, '- - -'));
     return `\n\n**重要**: ユーザーは以下の message に返信しています。これが**唯一**の参照対象です:
 
 --- 対象 message (id="${replyId}", from "${senderName}") ---

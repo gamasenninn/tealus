@@ -30,16 +30,29 @@ const KNOWLEDGE_HEADS = ['## 業務 DB 検索時の参考', '## 業務語彙の�
  *   表より前 (決まり・部屋の直近・質問) は調べるときに要るので、そのまま残す
  */
 export function promptForLog(prompt: string): string {
-  const at = KNOWLEDGE_HEADS.map((h) => prompt.indexOf(h)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+  // ★ 表は必ず末尾に付くので、末尾側から探す (改善ループ 152)。質問や直近の投稿に同じ見出しが書いてあると、
+  //   前から探す形ではそこで切れて、後ろの質問が記録に残らなかった
+  const at = KNOWLEDGE_HEADS.map((h) => prompt.lastIndexOf(h)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
   if (at === undefined) return prompt;
   return `${prompt.slice(0, at).trimEnd()}\n…(言葉の表 ${prompt.length - at} 字は省略)`;
 }
 
-/** 絵文字 1 つぶんに見える短い記号だけ (文字・数字・かっこ・空白・こちらの印に使う ★ を含まない) */
-const EMOJI_LIKE = /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️]{1,16}$/u;
+// ★ 見えない文字 (つなぎ U+200D・絵文字の形の指定 U+FE0F・囲み U+20E3) は、文字列から組み立てる。
+//   直書きすると見えない文字がファイルに入り、整形で消えても気づけない (改善ループ 152)
+/** 絵文字に使う文字だけでできている (16 字まで) */
+const EMOJI_CHARS = new RegExp('^[\\p{Extended_Pictographic}\\p{Emoji_Component}\\u200d\\ufe0f]{1,16}$', 'u');
+/** 絵そのもの、または国旗の字を 1 つは含む (# や * だけの並びを絵文字と数えない) */
+const HAS_PICTURE = new RegExp('[\\p{Extended_Pictographic}\\p{Regional_Indicator}]', 'u');
+/** 数字・#・* の囲み文字 (1️⃣ など。投票に使う) */
+const KEYCAP = new RegExp('^[0-9#*]\\ufe0f?\\u20e3$', 'u');
 const LETTERS = /[\p{L}\p{N}]/u;
 
-/** リアクションとして載せてよい形か。絵文字でないもの (文・印の偽装) は載せない */
+/**
+ * リアクションとして載せてよい形か。絵文字でないもの (文・印の偽装) は載せない。
+ * ★ 改善ループ 152: 数字の囲み文字 (1️⃣〜9️⃣) は載せる。最初は「数字を含むもの」として落としていて、投票の票が AI から見えなかった
+ */
 export function isEmojiReaction(emoji: unknown): emoji is string {
-  return typeof emoji === 'string' && EMOJI_LIKE.test(emoji) && !LETTERS.test(emoji) && !emoji.includes('★');
+  if (typeof emoji !== 'string') return false;
+  if (KEYCAP.test(emoji)) return true;
+  return EMOJI_CHARS.test(emoji) && HAS_PICTURE.test(emoji) && !LETTERS.test(emoji) && !emoji.includes('★');
 }

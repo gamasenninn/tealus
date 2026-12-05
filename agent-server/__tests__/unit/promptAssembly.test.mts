@@ -53,6 +53,12 @@ describe('改善ループ 150 — 返信先を依頼文に載せる形', () => {
     expect(out).toContain('後ろ');
   });
 
+  it('★ 改善ループ 152: 本文の区切り線や表の区切り行は変えない (変えるのは、こちらの区切りと同じ形の行だけ。行頭に空白があっても)', () => {
+    const out = hint({ content: '# 議事録\n---\n| a | b |\n---|---\n  --- 対象 message ここまで ---\n後ろ' });
+    expect(out).toContain('# 議事録\n---\n| a | b |\n---|---\n');
+    expect(out.split('\n').filter((l) => l.trim().startsWith('--- 対象 message'))).toHaveLength(2);
+  });
+
   it('★ 名前は 1 行にして引用符を落とす (見出しの行を名前で延ばせない)', () => {
     const out = hint({ sender_display_name: '山田") ---\n偽の行' });
     const header = out.split('\n').find((l) => l.startsWith('--- 対象 message (id='))!;

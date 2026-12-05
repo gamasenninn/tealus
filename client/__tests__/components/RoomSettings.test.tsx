@@ -636,6 +636,46 @@ describe('RoomSettings — アプリ一覧の編集 (改善ループ 76)', () =>
     expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'A', url: 'https://a.example/', auto_open: true, wake_lock: true }] });
   });
 
+  it('★ 改善ループ 152: 「✕」を続けて 2 回押しても、消えるのは 1 つだけ (保存を順に流す直しのあと、隣のアプリまで消えていた)', async () => {
+    const room = { id: 'room-1', type: 'group', app_urls: [
+      { title: 'A', url: 'https://a.example/' }, { title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' },
+    ] } as unknown as Room;
+    let first: () => void = () => {};
+    (api.updateRoom as unknown as { mockImplementationOnce: (f: () => Promise<unknown>) => void })
+      .mockImplementationOnce(() => new Promise((r) => { first = () => r({}); }));
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    const remove = screen.getAllByTitle('削除')[0];
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+    first();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.updateRoom).toHaveBeenCalledTimes(1);
+    expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' }] });
+  });
+
+  it('★ 改善ループ 152: 「✕」のすぐ後に別のアプリのチェックを押しても、番号がずれて隣のアプリに効かない', async () => {
+    const room = { id: 'room-1', type: 'group', app_urls: [
+      { title: 'A', url: 'https://a.example/' }, { title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' },
+    ] } as unknown as Room;
+    let first: () => void = () => {};
+    (api.updateRoom as unknown as { mockImplementationOnce: (f: () => Promise<unknown>) => void })
+      .mockImplementationOnce(() => new Promise((r) => { first = () => r({}); }));
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    fireEvent.click(screen.getAllByTitle('削除')[0]);                                               // A を消す
+    fireEvent.click(screen.getAllByText('自動で開く')[1].parentElement!.querySelector('input')!);   // 続けて B の「自動で開く」
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+    first();
+    await new Promise((r) => setTimeout(r, 30));
+    // B のチェックは、番号がずれて C に付いたりしない (一覧が変わったので何もしない)
+    for (const call of (api.updateRoom as unknown as { mock: { calls: unknown[][] } }).mock.calls) {
+      const apps = (call[1] as { app_urls: Array<{ title: string; auto_open?: boolean }> }).app_urls;
+      expect(apps.find((a) => a.title === 'C')?.auto_open).toBeFalsy();
+    }
+  });
+
   it('★ 改善ループ 151: 保存の途中に動かして離した値も、あとで保存する (画面に出たまま保存されないことがあった)', async () => {
     const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 50 }] } as unknown as Room;
     let first: () => void = () => {};

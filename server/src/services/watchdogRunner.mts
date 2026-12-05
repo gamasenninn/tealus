@@ -224,7 +224,11 @@ async function tick(configPath: string, warned: { signature: string }): Promise<
     for (const w of warnings) logger.warn(`[watchdogs] ${w}`);
     warned.signature = signature;
   }
-  if (!config) return;
+  if (!config) {
+    // ★ 改善ループ 152: 設定が無い・読めない間も 1 時間に 1 行は残す (「設定なしで回っている」と「止まった」を記録で分ける)
+    noteSummary('[watchdogs] 設定ファイルが無い・読めないので、何も見ていません');
+    return;
+  }
   const results = await runOnce(config, {
     now: new Date(),
     lastNotice: lastNoticeFromRoom,
@@ -245,14 +249,17 @@ async function tick(configPath: string, warned: { signature: string }): Promise<
   }
   // ★ 改善ループ 149: 1 時間に 1 回、見た数と状態の内訳を 1 行残す。状態が変わらない間は何も書かないので、
   //   「ずっと ok」と「見張りが止まった」が記録で区別できなかった (業務メモへは出さない。docs/09 §6 の「正常の定期報告を作らない」は部屋の話)
-  const hour = Math.floor(Date.now() / 3_600_000);
-  if (hour !== lastSummaryHour) {
-    lastSummaryHour = hour;
-    logger.info(watchdogSummaryLine(results));
-  }
+  noteSummary(watchdogSummaryLine(results));
 }
 
 let lastSummaryHour = -1;
+/** 1 時間に 1 回だけ書く */
+function noteSummary(line: string): void {
+  const hour = Math.floor(Date.now() / 3_600_000);
+  if (hour === lastSummaryHour) return;
+  lastSummaryHour = hour;
+  logger.info(line);
+}
 
 /** 1 周の結果を 1 行に (見た数と、状態ごとの数。down はどれかも) */
 export function watchdogSummaryLine(results: Array<Pick<RunResult, 'id' | 'state'>>): string {

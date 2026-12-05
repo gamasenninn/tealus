@@ -51,6 +51,13 @@ describe('promptForLog (改善ループ 151)', () => {
     expect(promptForLog(['質問', '', '## 業務語彙の正規化 (= 別名 → 正規名)', 'y'.repeat(500)].join(nl))).not.toContain('yyyy');
   });
 
+  it('★ 改善ループ 152: 質問の中に同じ見出しが書いてあっても、省くのは末尾の表だけ (質問が記録に残る)', () => {
+    const head = '## 業務 DB 検索時の参考';
+    const out = promptForLog(['決まり', '', `ユーザーの質問: 「${head}」の節は何のため?`, '', `${head} (= organon polyseme + sql_mapping)`, 'x'.repeat(3000)].join(nl));
+    expect(out).toContain('の節は何のため?');
+    expect(out).not.toContain('xxxx');
+  });
+
   it('言葉の表が無ければ、そのまま', () => {
     const p = ['決まり', '', 'ユーザーの質問: 今日は?'].join(nl);
     expect(promptForLog(p)).toBe(p);
@@ -60,6 +67,12 @@ describe('promptForLog (改善ループ 151)', () => {
 describe('isEmojiReaction', () => {
   it('絵文字は載せる (肌の色・つなぎ・旗も)', () => {
     for (const e of ['👍', '✅', '❤️', '🙇‍♂️', '👍🏽', '🇯🇵']) expect(isEmojiReaction(e)).toBe(true);
+  });
+
+  it('★ 改善ループ 152: 数字の囲み文字 (投票に使う 1〜9・0・#) は載せる。# や * だけの並びは載せない', () => {
+    const keycap = (ch: string) => ch + String.fromCharCode(0xfe0f, 0x20e3);
+    for (const ch of ['1', '9', '0', '#']) expect(isEmojiReaction(keycap(ch))).toBe(true);
+    for (const e of ['###', '***', '#', '12']) expect(isEmojiReaction(e)).toBe(false);
   });
 
   it('★ 絵文字でないものは載せない (文・こちらの印と同じ並び・かっこ・改行)', () => {

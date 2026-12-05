@@ -580,12 +580,26 @@ describe('TaskPage', () => {
     });
 
     it('ふつうのタスクの画面は、時間では引き直さない (今までどおり)', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });   // 開く前から偽の時計に (開いたあとに替えると、仕掛けた間隔が鳴らず、壊しても通る)
       renderPage();
       await screen.findByText('ビルドしてよいか');
-      vi.useFakeTimers();
       const before = api.listTasks.mock.calls.length;
       await vi.advanceTimersByTimeAsync(120_000);
       expect(api.listTasks.mock.calls.length).toBe(before);
+    });
+
+    it('★ 改善ループ 152: 引き直しの最中に □ を押しても、押す前の答えで済みが元に戻らない', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      let late: (v: { tasks: Task[] }) => void = () => {};
+      api.listTasks.mockImplementationOnce(() => new Promise((r) => { late = r; }));   // 静かな引き直しの答えは遅れる
+      show('hidden'); show('visible');
+      const box = within(screen.getByText('ビルドしてよいか').closest('.task-item') as HTMLElement).getByRole('checkbox') as HTMLInputElement;
+      fireEvent.click(box);
+      await waitFor(() => expect(api.updateTask).toHaveBeenCalled());
+      late({ tasks: TASKS });                                                          // 押す前の中身 (まだ済みでない) が後から届く
+      await new Promise((r) => setTimeout(r, 20));
+      expect((within(screen.getByText('ビルドしてよいか').closest('.task-item') as HTMLElement).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
     });
 
     it('★ 「直す」を開いている間は引き直さない (打っている途中の中身を消さない)', async () => {

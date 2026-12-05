@@ -421,7 +421,8 @@ function postBotAttachment(kind: BotAttachmentKind) {
       );
       message = msgResult.rows[0];
       // ★ #548 画像・動画ならサムネイルと寸法も (アシスタントの画像は push-file を通る。以前は 30 日で 93% が原寸のまま一覧に出ていた)
-      const { width, height, thumbnailPath } = await mediaExtras(file.path, file.mimetype, { tag: '[bot push]' });   // push-image / push-file で共通 (#548)
+      // ★ 改善ループ 152: 画像として受けた添付 (push-image。中身が画像なのは確かめ済み) は、種類の名乗りが画像でなくてもサムネイルと寸法を作る
+      const { width, height, thumbnailPath } = await mediaExtras(file.path, file.mimetype, { tag: '[bot push]', isImage: type === 'image' });   // push-image / push-file で共通 (#548)
       const mediaResult = await client.query<MediaRow>(
         `INSERT INTO message_media (message_id, file_path, file_name, mime_type, file_size, width, height, thumbnail_path)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
