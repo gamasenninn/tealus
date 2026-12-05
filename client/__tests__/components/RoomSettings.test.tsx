@@ -621,6 +621,21 @@ describe('RoomSettings — アプリ一覧の編集 (改善ループ 76)', () =>
     expect(api.updateRoom).toHaveBeenCalledTimes(1);
   });
 
+  it('★ 改善ループ 149: 前の保存が終わる前に次のチェックを押しても、先のチェックを消さない (古い一覧から作り直して上書きしていた)', async () => {
+    const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/' }] } as unknown as Room;
+    let first: () => void = () => {};
+    (api.updateRoom as unknown as { mockImplementationOnce: (f: () => Promise<unknown>) => void })
+      .mockImplementationOnce(() => new Promise((r) => { first = () => r({}); }));
+    render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    fireEvent.click(screen.getByText('自動で開く').parentElement!.querySelector('input')!);
+    fireEvent.click(screen.getByText('画面をONに保つ').parentElement!.querySelector('input')!);
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+    first();
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(2));
+    expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'A', url: 'https://a.example/', auto_open: true, wake_lock: true }] });
+  });
+
   it('矢印キーで動かしたときは、キーを離したときに保存する', async () => {
     const room = { id: 'room-1', type: 'group', app_urls: [{ title: 'A', url: 'https://a.example/', ratio: 50 }] } as unknown as Room;
     render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);

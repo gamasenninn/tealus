@@ -19,7 +19,7 @@ import { decide } from './roomTriggerDecide.mts';
 import { postAsUser, type PostAsUserResult, type SenderContext } from './postAsUser.mts';
 import { buildBody, CONFIG_PATH, loadTriggers, markFor, type RoomTrigger } from './roomTriggers.mts';
 import { lastPostWithMark, resolveActiveSender } from './autoPostLookup.mts';
-import { skipWhileRunning } from '../utils/skipWhileRunning.mts';
+import { skipWhileRunning, skipNotice } from '../utils/skipWhileRunning.mts';
 
 /** 判定の間隔。immediate が最大これだけ遅れるが、いま人が打っているのは動画と同じ秒〜数分後 (§3) */
 const POLL_MS = 10_000;
@@ -259,7 +259,7 @@ export function startRoomTriggers(configPath: string = CONFIG_PATH): void {
         if (step.log) logger.info(line);
         if (step.next) reported.set(r.id, step.next);
       }
-  }, () => logger.debug('[room-triggers] 前の周がまだ終わっていないので、この周は飛ばします'));
+  }, skipNotice('room-triggers', 30, `${POLL_MS / 1000} 秒`, logger));   // ★ 改善ループ 149: 続けて 30 回 (5 分) 飛ばしたら warn
   timer = setInterval(() => {
     tick().catch((err) => logger.warn(`[room-triggers] 1 周が失敗しました: ${errorText(err)}`));
   }, POLL_MS);

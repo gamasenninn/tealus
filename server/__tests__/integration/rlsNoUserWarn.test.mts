@@ -38,11 +38,13 @@ d('RLS: 要求の中・利用者なしで鍵のある表に当たったら警告
 
   it('★ 改善ループ 148: 鍵が無い表だけの文は debug にも書かない (認証のたびの users の 1 文が、本番の記録の半分 = 1 日 3 万行を埋めていた)', async () => {
     const debug = jest.spyOn(logger, 'debug').mockImplementation(() => logger);
+    // 前のテストの分が残っていることがある (CI で 2 行拾った) ので、このテストの文だけを数える
+    const mine = () => debug.mock.calls.filter((c) => String(c[0]).includes('[rls]') && String(c[0]).includes('warn-test-5'));
     try {
       await runInRequest(() => pool.query('SELECT id FROM users WHERE login_id = $1 /* warn-test-5 */', ['nobody']));
-      expect(debug.mock.calls.filter((c) => String(c[0]).includes('[rls]'))).toHaveLength(0);
+      expect(mine()).toHaveLength(0);
       await runInRequest(() => pool.query('SELECT id FROM messages WHERE id = $1 /* warn-test-5 */', ['00000000-0000-0000-0000-000000000000']));
-      expect(debug.mock.calls.filter((c) => String(c[0]).includes('[rls]'))).toHaveLength(1);
+      expect(mine()).toHaveLength(1);
     } finally { debug.mockRestore(); }
   });
 

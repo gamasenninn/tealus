@@ -138,3 +138,17 @@ test('長い理由は 120 字で切り、改行と " を潰す', async () => {
   expect(l[0]).toMatch(/reason="あ'い うx+…"$/);
   expect(l[0].length).toBeLessThan(400);
 });
+
+describe('成功した鼓動は記録に書かない (改善ループ 149)', () => {
+  const { isQuietSuccess } = require('../../src/middleware/requestLog.mts') as typeof import('../../src/middleware/requestLog.mts');
+  it('★ POST /api/bot/heartbeat の 2xx だけ書かない (1 分ごと × 機械の数で 1 日 5,800 行だった)', () => {
+    expect(isQuietSuccess('POST', '/api/bot/heartbeat', 200)).toBe(true);
+    expect(isQuietSuccess('POST', '/api/bot/heartbeat', 204)).toBe(true);
+  });
+  it('★ 失敗した鼓動・ほかの口は今までどおり書く', () => {
+    expect(isQuietSuccess('POST', '/api/bot/heartbeat', 401)).toBe(false);
+    expect(isQuietSuccess('POST', '/api/bot/heartbeat', 500)).toBe(false);
+    expect(isQuietSuccess('GET', '/api/bot/heartbeat', 200)).toBe(false);
+    expect(isQuietSuccess('POST', '/api/bot/push', 200)).toBe(false);
+  });
+});

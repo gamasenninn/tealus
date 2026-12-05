@@ -82,4 +82,16 @@ describe('bot の画像・ファイルの投稿: 断ったときの後始末', (
       for (const f of added) fs.rmSync(path.join(MEDIA_ROOT, c.sub, f), { force: true });
     });
   }
+
+  it('★ 改善ループ 149: push-image に種類の名乗りが画像でないもの (application/octet-stream) が来ても、DB の道は実際に置いた場所を指す', async () => {
+    // 置き場は名乗りで決まる (files/) のに、DB には images/ と決め打ちで書いていた。本番に 1 件 (doctor の「欠け 1」)
+    const before = filesIn('files');
+    const res = await request(app).post('/api/bot/push-image').set('Authorization', `Bearer ${owner.token}`)
+      .field('room_id', roomId).attach('image', png, { filename: 'in.jpg', contentType: 'application/octet-stream' });
+    expect(res.status).toBe(201);
+    const { rows } = await pool.query<{ file_path: string }>('SELECT file_path FROM message_media WHERE message_id = $1', [res.body.message.id]);
+    expect(rows).toHaveLength(1);
+    expect(fs.existsSync(path.join(MEDIA_ROOT, rows[0].file_path))).toBe(true);
+    for (const f of [...filesIn('files')].filter((x) => !before.has(x))) fs.rmSync(path.join(MEDIA_ROOT, 'files', f), { force: true });
+  });
 });

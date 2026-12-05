@@ -277,3 +277,17 @@ describe('alert_after', () => {
     expect(d.posts[0].content).toMatch(/^✅/);
   });
 });
+
+describe('watchdogSummaryLine (改善ループ 149: 1 時間に 1 回、見た数を 1 行)', () => {
+  const { watchdogSummaryLine } = require('../../src/services/watchdogRunner.mts') as typeof import('../../src/services/watchdogRunner.mts');
+  it('★ 見た数と状態ごとの数を 1 行に。「ずっと ok」と「見張りが止まった」を記録で区別できる', () => {
+    const line = watchdogSummaryLine([{ id: 'backup', state: 'ok' }, { id: 'call-log', state: 'ok' }, { id: 'push:a', state: 'down' }] as never);
+    expect(line).toContain('3 件を見ました');
+    expect(line).toContain('ok 2');
+    expect(line).toContain('down 1');
+    expect(line).toContain('down: push:a');
+  });
+  it('何も見ていない周も書く', () => {
+    expect(watchdogSummaryLine([])).toContain('0 件を見ました');
+  });
+});

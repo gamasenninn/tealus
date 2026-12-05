@@ -140,8 +140,10 @@ export function setupSocketHandlers(io: Server): void {
     registerCallHandler(socket, io);
 
     // Disconnect
-    socket.on('disconnect', () => {
-      logger.info(`Client disconnected: ${socket.user.display_name} (${socket.id})`);
+    socket.on('disconnect', (reason) => {
+      // ★ 改善ループ 149: 切れた理由とつながっていた秒数も残す (短い接続をくり返す端末があっても、理由が記録に無かった)
+      const seconds = Math.round((Date.now() - new Date(socket.handshake.time).getTime()) / 1000);
+      logger.info(`Client disconnected: ${socket.user.display_name} (${socket.id}) reason=${reason} after=${Number.isFinite(seconds) ? seconds : '?'}s`);
       removeSocket(socket.id);   // #475 見ていた部屋も消す
 
       if (removeOnlineSocket(userId, socket.id)) {

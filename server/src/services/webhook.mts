@@ -211,6 +211,9 @@ async function fireWebhooks__inner(eventType: string, roomId: string | null, pay
           if (result.status === 0 || result.status >= 500) onUndelivered?.(eventType, roomId, payload, webhook.url);
         } else if (result.attempts > 1) {
           logger.info(`Webhook succeeded after retry: ${webhook.url} (attempts: ${result.attempts})`);
+        } else {
+          // ★ 改善ループ 149: 1 回で届いたときも跡を残す (debug)。「AI が起きない」とき、本体が送ったのかを記録で分けられなかった
+          logger.debug(`Webhook delivered: ${webhook.url} event=${eventType} status=${result.status}`);
         }
       }).catch(err => {
         logger.error(`Webhook dispatch error: ${webhook.url}`, errorText(err));

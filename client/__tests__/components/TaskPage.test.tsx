@@ -550,6 +550,36 @@ describe('TaskPage', () => {
     });
   });
 
+  describe('続けて押したとき (改善ループ 149)', () => {
+    it('★ 「追加」を続けて 2 回押しても、足すのは 1 件 (同じタスクが 2 件できていた)', async () => {
+      let done: (v: { task: object }) => void = () => {};
+      api.addTask.mockImplementationOnce(() => new Promise((r) => { done = r; }));
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '二度押し' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      expect(api.addTask).toHaveBeenCalledTimes(1);
+      done({ task: {} });
+      await waitFor(() => expect(screen.queryByPlaceholderText('やること')).toBeNull());
+    });
+
+    it('★ 絞りを続けて押したとき、遅れて届いた前の絞りの答えで上書きしない (「残り」なのに済みの一覧が並んだ)', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      let lateDone: (v: { tasks: Task[] }) => void = () => {};
+      api.listTasks.mockImplementationOnce(() => new Promise((r) => { lateDone = r; }));   // 「済み」の答えは遅れる
+      fireEvent.click(screen.getByRole('button', { name: '済み' }));
+      fireEvent.click(screen.getByRole('button', { name: '残り' }));                       // 「残り」は先に届く
+      await screen.findByText('ビルドしてよいか');
+      lateDone({ tasks: [{ ...base, id: 'old', number: 99, title: '済んだ古いもの', section: 'do', room_id: null, room_name: null, status: 'done' }] });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByText('済んだ古いもの')).toBeNull();
+      expect(screen.getByText('ビルドしてよいか')).toBeTruthy();
+    });
+  });
+
   describe('部屋のアプリとして開く (docs/16 §5.2、2026-12-05)', () => {
     const renderAt = (url: string) => render(<MemoryRouter initialEntries={[url]}><TaskPage /></MemoryRouter>);
 

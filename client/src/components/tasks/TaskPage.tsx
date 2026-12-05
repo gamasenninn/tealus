@@ -18,7 +18,7 @@
  *   見出しの数はその部屋の分。枠の中では「元の会話」を外側の画面で開く。見える範囲の決まりは変えない (絞りの初めの値が違うだけ)
  */
 import { useLocalToday, notifyTasksChanged } from '../../hooks/useLocalToday';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Printer, Plus, ChevronsDownUp, ChevronsUpDown, ChevronRight } from 'lucide-react';
 import { api } from '../../services/api';
@@ -92,6 +92,8 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const addingRef = useRef(false);
+  const fetchSeq = useRef(0);
   const [newSection, setNewSection] = useState<TaskSection>('do');
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({ title: '', note: '', section: 'do', due: '', room: '', shared: false });
@@ -105,10 +107,14 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
   /** 自分の一覧と共有されたものを一緒に引く。共有の口が無い前の本体なら、共有されたものは空にする */
   const fetchBoth = useCallback(async (s: string | undefined) => {
+    // ★ 改善ループ 149: 絞りを続けて押したとき、遅れて届いた前の絞りの答えで上書きしない
+    //   (「残り」を選んでいるのに済みの一覧が並ぶことがあった)。いちばん新しい頼みの答えだけを使う
+    const seq = ++fetchSeq.current;
     const [own, shared] = await Promise.all([
       api.listTasks(s && s !== SHARED ? { status: s } : {}),
       api.listSharedTasks().catch(() => ({ tasks: [] as Task[] })),
     ]);
+    if (seq !== fetchSeq.current) return;
     setTasks(own.tasks || []);
     setSharedTasks(shared.tasks || []);
   }, []);
@@ -161,6 +167,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const add = async () => {
     const title = newTitle.trim();
     if (!title) return;
+    // ★ 改善ループ 149: 足している間は 2 回目を受けない (「追加」を続けて押すと同じタスクが 2 件でき、通し番号も 2 つ使った)
+    if (addingRef.current) return;
+    addingRef.current = true;
     try {
       await api.addTask({ title, section: newSection, room_id: addRoom ? addRoom.key : null });
       setNewTitle(''); setAdding(false);
@@ -168,6 +177,8 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       fetchWith(status, setLoading);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      addingRef.current = false;
     }
   };
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api, type TtsOptions } from '../../services/api';
 import { editAppUrls, type AppUrlsAction } from '../../utils/appUrlsEdit';
 import type { AppUrl, Room } from '../../types';
@@ -55,7 +55,9 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const [appUrls, setAppUrls] = useState<AppUrl[]>(currentRoom?.app_urls || []);
   // ★ 改善ループ 76 (#649 C): 部屋の中身 (別の部屋・保存後の新しい版) が変わったら、手元の一覧も合わせ直す。
   //   以前は開いたときの props から 1 回だけ取っていたので、古い一覧を作り替えて丸ごと上書きしえた
-  useEffect(() => { setAppUrls(currentRoom?.app_urls || []); }, [currentRoom?.id, currentRoom?.app_urls]);
+  const appUrlsRef = useRef<AppUrl[]>(currentRoom?.app_urls || []);
+  const appSaveChain = useRef<Promise<boolean>>(Promise.resolve(true));
+  useEffect(() => { appUrlsRef.current = currentRoom?.app_urls || []; setAppUrls(currentRoom?.app_urls || []); }, [currentRoom?.id, currentRoom?.app_urls]);
   // ★ 構造改善 6-4 (2026-12-03): ほかの写しも同じく、部屋の中身が変わったら合わせ直す。
   //   以前は開いたときに 1 回だけ取っていたので、別の人・別の端末が変えても開いている画面は古い値のままだった
   useEffect(() => { setTranscriptionEdit(currentRoom?.allow_member_transcription_edit ? 'member' : 'sender'); }, [currentRoom?.id, currentRoom?.allow_member_transcription_edit]);
@@ -272,10 +274,18 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   // --- アプリパネル ---
   // ★ 改善ループ 76 (#649 C): 7 本の手続きの作り替えを editAppUrls 1 つにした (テストあり)。
   //   保存は 1 か所 (saveApps)。作り替えの元は「今の部屋の中身」に合わせ直した手元の一覧 (下の effect)
-  const saveApps = async (action: AppUrlsAction): Promise<boolean> => {
-    let updated: AppUrl[];
-    try { updated = editAppUrls(appUrls, action); } catch (err) { showError(errorText(err)); return false; }
-    return patchRoom({ app_urls: updated }, () => setAppUrls(updated));
+  // ★ 改善ループ 149: 保存は 1 本ずつ順に流し、作り替えの元は「最後に保存できた一覧」(appUrlsRef)。
+  //   以前は前の保存が終わる前に次を押すと、古い一覧から作り直して丸ごと上書きした
+  //   (「自動で開く」を入れてすぐ「画面をONに保つ」を入れると、先のチェックが黙って外れた)
+  const saveApps = (action: AppUrlsAction): Promise<boolean> => {
+    const run = async (): Promise<boolean> => {
+      let updated: AppUrl[];
+      try { updated = editAppUrls(appUrlsRef.current, action); } catch (err) { showError(errorText(err)); return false; }
+      return patchRoom({ app_urls: updated }, () => { appUrlsRef.current = updated; setAppUrls(updated); });
+    };
+    const p = appSaveChain.current.then(run, run);
+    appSaveChain.current = p.catch(() => false);
+    return p;
   };
 
   const handleToggleAutoOpen = (index: number) => saveApps({ kind: 'toggle', index, field: 'auto_open' });
@@ -288,9 +298,15 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const commitRatio = () => {
     if (!ratioDraft) return;
     const d = ratioDraft;
-    setRatioDraft(null);
-    void saveApps({ kind: 'ratio', index: d.index, ratio: d.ratio });
+    if (ratioSaving.current) return;   // 離したあとの blur など、同じ値の 2 回目は送らない
+    ratioSaving.current = true;
+    // 保存が終わるまで手元の数字を残す (先に消すと、つまみが一瞬前の位置へ戻って見えた。改善ループ 149)
+    void saveApps({ kind: 'ratio', index: d.index, ratio: d.ratio }).finally(() => {
+      ratioSaving.current = false;
+      setRatioDraft((cur) => (cur === d ? null : cur));
+    });
   };
+  const ratioSaving = useRef(false);
 
   const handleAddApp = async () => {
     if (!newAppTitle.trim() || !newAppUrl.trim()) return;

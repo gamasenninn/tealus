@@ -38,7 +38,8 @@ export async function recoverStuckFormatting(
         AND vt.version = (SELECT MAX(version) FROM voice_transcriptions x WHERE x.message_id = vt.message_id)
         AND vt.created_at < now() - ($1::double precision * interval '1 millisecond')
       ORDER BY vt.created_at`, [elapsedMs(startedAt)]);
-  if (rows.length > 0) logger.info(`[transcription-recovery] 整えている途中で止まった文字起こし ${rows.length} 件を整え直します`);
+  // ★ 改善ループ 149: 0 件でも書く (起動のたびに 1 行)。以前は 0 件だと無言で、動いたのかどうかが記録で分からなかった
+  logger.info(`[transcription-recovery] 整えている途中で止まった文字起こし ${rows.length} 件${rows.length > 0 ? 'を整え直します' : ''}`);
   for (const r of rows) {
     try {
       await format(r.message_id, r.raw_text, io, r.room_id, r.version, r.type);
@@ -77,7 +78,7 @@ export async function recoverStuckTranscribing(
         AND EXISTS (SELECT 1 FROM message_media mm WHERE mm.message_id = m.id)
         AND vt.created_at < now() - ($1::double precision * interval '1 millisecond')
       ORDER BY vt.created_at`, [elapsedMs(startedAt)]);
-  if (rows.length > 0) logger.info(`[transcription-recovery] 音を文字にしている途中で止まった ${rows.length} 件をやり直します`);
+  logger.info(`[transcription-recovery] 音を文字にしている途中で止まった ${rows.length} 件${rows.length > 0 ? 'をやり直します' : ''}`);
   for (const r of rows) {
     try {
       await run(r.message_id, r.file_path, { io, roomId: r.room_id, version: r.version, isVideo: r.type === 'video', messageType: r.type });

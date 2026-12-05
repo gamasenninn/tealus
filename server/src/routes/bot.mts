@@ -472,7 +472,9 @@ router.post('/push-image', upload.single('image'), discardUploadOnFailure, uploa
   name: 'push-image',
   missingFile: '画像ファイルが添付されていません',
   checkImage: () => true,
-  typeOf: () => ({ type: 'image', subdir: 'images' }),
+  // ★ 改善ループ 149: 置き場は受け取るときに種類の名乗りで決まる (upload.mts の getSubdir)。以前はここで images と決め打ちにしていて、
+  //   名乗りが画像でない画像 (application/octet-stream) は files/ に置かれるのに DB は images/ を指した (開けない添付になる)
+  typeOf: (file) => ({ type: 'image', subdir: getSubdir(file.mimetype) }),
   pushBody: () => '📷 写真',
   webhookOff: '意図 (docs/07 §3.1 #6、2026-10-02 利用者判断)。60 日 2,883 件で行頭の @ は 0 件。付けると応答モード all の部屋や DM でボットが画像を置いただけで AI が反応する',
 }));

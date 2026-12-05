@@ -55,6 +55,11 @@ function deniedReason(body: unknown): string {
   return `"${s.length > 120 ? s.slice(0, 120) + '…' : s}"`;
 }
 
+/** 成功したら記録に書かない口 (定期の鼓動)。失敗 (4xx・5xx) は書く */
+export function isQuietSuccess(method: string, path: string, status: number): boolean {
+  return method === 'POST' && path === '/api/bot/heartbeat' && status >= 200 && status < 300;
+}
+
 export function requestLog(req: Request, res: Response, next: NextFunction): void {
   const start = Date.now();
   let sentBody: unknown;
@@ -66,7 +71,8 @@ export function requestLog(req: Request, res: Response, next: NextFunction): voi
     const ms = Date.now() - start;
     const status = res.statusCode;
     const path = url.split('?')[0];
-    logger.debug(`${req.method} ${url} ${status} ${ms}ms user=${who(req)}`);
+    // ★ 改善ループ 149: 成功した鼓動 (1 分ごと × 機械の数 = 1 日 5,800 行) は書かない。最後の時刻は DB にあり、止まれば見張りが知らせる。失敗は今までどおり書く
+    if (!isQuietSuccess(req.method, path, status)) logger.debug(`${req.method} ${url} ${status} ${ms}ms user=${who(req)}`);
     const flood = noteRequestForFlood(floodKey(req), `${req.method} ${path}`, Date.now(), `${req.method} ${url}`);
     if (flood) logger.warn(`${flood} ua=${clip(req.headers['user-agent'], 120)}`);
 

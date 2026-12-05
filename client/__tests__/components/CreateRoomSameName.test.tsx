@@ -38,6 +38,25 @@ describe('CreateRoom — 同じ名前のグループ', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('★ 改善ループ 149: 「作成」を続けて 2 回押しても、作るのは 1 回 (同じ部屋が 2 つできていた)。作っている間は押せない', async () => {
+    let done: (v: unknown) => void = () => {};
+    createGroup.mockReturnValue(new Promise((r) => { done = r; }));
+    await create();
+    const button = screen.getByRole('button', { name: /作成/ });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(createGroup).toHaveBeenCalledTimes(1);
+    done({ room: { id: 'r-new' }, same_name_rooms: 0 });
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/rooms/r-new'));
+  });
+
+  it('作れなかったら、もう一度押せる', async () => {
+    createGroup.mockRejectedValueOnce(new Error('だめ'));
+    await create();
+    expect(await screen.findByText('だめ')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '作成' })).not.toBeDisabled();
+  });
+
   it('同じ名前の部屋が無ければ、今までどおりすぐ開く', async () => {
     createGroup.mockResolvedValue({ room: { id: 'r-new' }, same_name_rooms: 0 });
     const onClose = await create();

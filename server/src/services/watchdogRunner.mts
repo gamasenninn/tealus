@@ -9,7 +9,7 @@
  *   本体を再起動しても、止まったままなら 2 度は鳴らない。
  * ★★ 見張りが見張られる側と一緒に死なないよう、本体に置く (§4)。
  */
-import { skipWhileRunning } from '../utils/skipWhileRunning.mts';
+import { skipWhileRunning, skipNotice } from '../utils/skipWhileRunning.mts';
 import fs from 'node:fs';
 import { pool } from '../db/pool.mts';
 import { logger } from '../utils/logger.mts';
@@ -243,6 +243,24 @@ async function tick(configPath: string, warned: { signature: string }): Promise<
     if (r.posted || lastStates.get(r.id) !== r.state) logger[level](line);
     lastStates.set(r.id, r.state);
   }
+  // ★ 改善ループ 149: 1 時間に 1 回、見た数と状態の内訳を 1 行残す。状態が変わらない間は何も書かないので、
+  //   「ずっと ok」と「見張りが止まった」が記録で区別できなかった (業務メモへは出さない。docs/09 §6 の「正常の定期報告を作らない」は部屋の話)
+  const hour = Math.floor(Date.now() / 3_600_000);
+  if (hour !== lastSummaryHour) {
+    lastSummaryHour = hour;
+    logger.info(watchdogSummaryLine(results));
+  }
+}
+
+let lastSummaryHour = -1;
+
+/** 1 周の結果を 1 行に (見た数と、状態ごとの数。down はどれかも) */
+export function watchdogSummaryLine(results: Array<Pick<RunResult, 'id' | 'state'>>): string {
+  const counts = new Map<string, number>();
+  for (const r of results) counts.set(r.state, (counts.get(r.state) ?? 0) + 1);
+  const parts = [...counts.entries()].map(([state, n]) => `${state} ${n}`).join('・');
+  const down = results.filter((r) => r.state === 'down').map((r) => r.id);
+  return `[watchdogs] ${results.length} 件を見ました (${parts || 'なし'})${down.length ? ` — down: ${down.join(', ')}` : ''}`;
 }
 
 /**
@@ -256,7 +274,8 @@ export function startWatchdogs(configPath: string = CONFIG_PATH): void {
   const n = initial.config?.watches.filter((w) => w.enabled).length ?? 0;
   logger.info(`[watchdogs] ${n} 件を ${POLL_MS / 60_000} 分ごとに見ます${initial.config ? '' : ' (設定ファイルなし)'}`);
   // ★ 12-03 見直し A-5: 前の周が終わるまで次を始めない
-  const once = skipWhileRunning(() => tick(configPath, warned), () => logger.debug('[watchdogs] 前の周がまだ終わっていないので、この周は飛ばします'));
+  // ★ 改善ループ 149: 続けて 3 回 (15 分) 飛ばしたら warn。以前は周が固まっても debug だけで、見張りが止まったことが見えなかった
+  const once = skipWhileRunning(() => tick(configPath, warned), skipNotice('watchdogs', 3, `${POLL_MS / 60_000} 分`, logger));
   const run = () => { once().catch((err) => logger.warn(`[watchdogs] 1 周が失敗しました: ${errorText(err)}`)); };
   firstTimer = setTimeout(() => { firstTimer = null; run(); }, FIRST_RUN_MS);
   firstTimer.unref();

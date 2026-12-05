@@ -242,7 +242,10 @@ async function processLinkPreviews__inner(messageId: string, text: string | null
 
   try {
     const ogp = await fetchOgp(url);
-    if (!ogp) return;
+    // ★ 改善ループ 149: 付けた・付けなかったを debug に残す (「やって何も無かった」と「やっていない」が記録で同じだった)。URL は道より後ろを書かない
+    const host = (() => { try { return new URL(url).host; } catch { return '?'; } })();
+    if (!ogp) { logger.debug(`[link-preview] 付けませんでした (見出しが取れない・対象外): ${host}`); return; }
+    logger.debug(`[link-preview] 付けます: ${host}`);
 
     const result = await pool.query<LinkPreviewRow>(
       `INSERT INTO link_previews (message_id, url, title, description, image_url)

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useRoomStore } from '../../stores/roomStore';
 import { api } from '../../services/api';
@@ -17,6 +17,8 @@ function CreateRoom({ onClose }: CreateRoomProps) {
   const [error, setError] = useState('');
   // ★ 同じ名前のグループがほかにあった (2026-11-05 小野さん判断 2)。作ったうえで、閉じずに知らせる
   const [sameName, setSameName] = useState<{ roomId: string; count: number } | null>(null);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);   // 押した瞬間に効かせる (state は次の描き直しまで変わらない)
   const { createGroup, createDirect } = useRoomStore();
   const navigate = useNavigate();
 
@@ -39,6 +41,11 @@ function CreateRoom({ onClose }: CreateRoomProps) {
       setError('グループ名を入力してください');
       return;
     }
+    // ★ 改善ループ 149: 作っている間は 2 回目を受けない。以前は「作成」を続けて押すと同じ部屋が 2 つできた
+    //   (本体は同じ名前を数えるだけで、作るのは止めない)
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
     try {
       const data = await createGroup(groupName, selectedUsers);
       if ((data.same_name_rooms ?? 0) > 0) {
@@ -49,6 +56,9 @@ function CreateRoom({ onClose }: CreateRoomProps) {
       navigate(`/rooms/${data.room.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
     }
   };
 
@@ -124,7 +134,7 @@ function CreateRoom({ onClose }: CreateRoomProps) {
                 </div>
               ))}
             </div>
-            <button className="create-room-submit" onClick={handleCreateGroup}>作成</button>
+            <button className="create-room-submit" onClick={handleCreateGroup} disabled={creating}>{creating ? '作成中…' : '作成'}</button>
             <button className="create-room-cancel" onClick={() => setMode('select')}>戻る</button>
           </>
         )}

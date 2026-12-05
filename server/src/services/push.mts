@@ -239,12 +239,13 @@ export function startPushStaleSweep(): void {
   if (staleSweepTimer) return;
   const days = Number(process.env.PUSH_STALE_DAYS || 30);
   const deleteDays = Number(process.env.PUSH_INACTIVE_DELETE_DAYS || 90);
+  // ★ 改善ループ 149: 0 本でも 1 行残す (1 日 1 回)。以前は外した・消したときだけ書いていて、回ったかどうかを後から言えなかった
   const run = () => {
     deactivateStaleSubscriptions(days)
-      .then((n) => { if (n > 0) logger.info(`[push] ${days} 日送り直されていない宛先を ${n} 本外しました`); })
+      .then((n) => logger.info(`[push] ${days} 日送り直されていない宛先を ${n} 本外しました`))
       .catch((err) => logger.warn(`[push] 古い宛先の掃除に失敗: ${errorText(err)}`));
     deleteOldInactiveSubscriptions(deleteDays)
-      .then((n) => { if (n > 0) logger.info(`[push] 無効になってから ${deleteDays} 日たった宛先を ${n} 本消しました`); })
+      .then((n) => logger.info(`[push] 無効になってから ${deleteDays} 日たった宛先を ${n} 本消しました`))
       .catch((err) => logger.warn(`[push] 無効の宛先の削除に失敗: ${errorText(err)}`));
   };
   run();
