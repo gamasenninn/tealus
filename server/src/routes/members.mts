@@ -311,14 +311,18 @@ router.put('/:userId/role', authenticate, requireMemberOrSystemAdmin, requireGro
 
   try {
     // Check target is a member
-    const target = await pool.query<{ user_id: string; role: string; display_name: string }>(
-      `SELECT rm.user_id, rm.role, u.display_name FROM room_members rm
+    const target = await pool.query<{ user_id: string; role: string; display_name: string; user_role: string }>(
+      `SELECT rm.user_id, rm.role, u.display_name, u.role AS user_role FROM room_members rm
        JOIN users u ON u.id = rm.user_id
        WHERE rm.room_id = $1 AND rm.user_id = $2`,
       [roomId, targetUserId]
     );
     if (target.rows.length === 0) {
       return res.status(404).json({ error: 'メンバーが見つかりません' });
+    }
+    // ★ お客様 (guest) の口座はグループ管理者にしない (12-06、Q0 の 9 番)。なると、部屋の名前・アプリの登録・メンバーを外す、ができた
+    if (role === 'admin' && target.rows[0].user_role === 'guest') {
+      return res.status(400).json({ error: 'お客様のアカウントは、グループ管理者にできません' });
     }
     // ★ 最後のグループ管理者は解除できない (改善ループ 39)。退会には同じ守りがあるのに降格には無く、
     //   管理者のいない部屋が作れた

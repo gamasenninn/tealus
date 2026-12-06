@@ -92,7 +92,7 @@ test('★ 人に頼まれた便では、tealus の道具にその部屋の作業
   expect(path.resolve(cfg.tealus.env.TEALUS_FILE_ROOT)).toBe(path.resolve(ws));
 });
 
-test('★ 12-05: 依頼した人が分からない便 (トリガーなど) では渡さない (その便は送り先が頼んだ人の部屋に絞られないため)', () => {
+test('★ 12-05: 依頼した人が分からない便 (古い本体・印の無い便) では渡さない (その便は送り先が頼んだ人の部屋に絞られないため。トリガーの便は「トリガー」の口座が頼んだ人なので渡せる = 12-06 の判断)', () => {
   const cfg = buildLightV2McpConfig(ws) as Record<string, { env: Record<string, string> }>;
   expect(cfg.tealus.env.TEALUS_FILE_ROOT).toBeUndefined();
 });

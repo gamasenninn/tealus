@@ -1247,8 +1247,7 @@ router.post('/mark-read', async (req, res) => {
       seen.add(room_id);
       // ★ 改善ループ 69 / 143: 人の既読 (routes/read.mts) と同じく、位置が動いた範囲の「既読 N」を部屋へ配る。
       //   以前は進めるだけで配らず、142 で配り直しが範囲だけになってから、開いている画面に bot の既読が届かなかった
-      await markReadAndBroadcast(room_id, userId, id, created_at);
-      announceUnreadChanged(userId, room_id);
+      if (await markReadAndBroadcast(room_id, userId, id, created_at)) announceUnreadChanged(userId, room_id);   // 12-06: 位置が動いたときだけ
     }
 
     logger.info(`Bot mark-read: ${found.rows.length}/${message_ids.length} messages, ${seen.size} rooms`);

@@ -56,10 +56,12 @@ export async function advanceReadCursor(db: Queryable, roomId: string, userId: s
  * ★ 位置が動かなければ空 (配らない)。前の位置が無ければ下限なし。新しい 50 件まで (「すべて既読」と同じ)
  * ★ publishedOnly (お知らせをメンバーでない人が読んだ) なら公開された投稿だけ
  * ★ 位置は文字のまま受け渡す (JS の Date にするとマイクロ秒が落ち、境目の便が外れる)
+ * ★ moved = 位置そのものが動いたか (12-06)。未読の知らせを出すかどうかに使う。changed が空でも動くことがある
+ *   (間にあるのが自分の投稿・消した投稿だけ)。そのときは知らせる側に倒す
  */
 export async function advanceReadCursorAndListChanged(
   roomId: string, userId: string, messageId: string, createdAt: string | Date, publishedOnly = false,
-): Promise<string[]> {
+): Promise<{ changed: string[]; moved: boolean }> {
   const before = await pool.query<{ at: string }>(
     'SELECT last_read_at::text AS at FROM room_read_cursors WHERE room_id = $1 AND user_id = $2',
     [roomId, userId],
@@ -76,7 +78,11 @@ export async function advanceReadCursorAndListChanged(
       ORDER BY m.created_at DESC LIMIT 50`,
     [roomId, userId, old, publishedOnly],
   );
-  return changed.rows.map((r) => r.id);
+  const after = await pool.query<{ at: string }>(
+    'SELECT last_read_at::text AS at FROM room_read_cursors WHERE room_id = $1 AND user_id = $2',
+    [roomId, userId],
+  );
+  return { changed: changed.rows.map((r) => r.id), moved: (after.rows[0]?.at ?? null) !== old };
 }
 
 export interface ReadCountsPayload { room_id: string; read_counts: Record<string, number> }
@@ -90,12 +96,14 @@ export function emitReadCounts(payload: ReadCountsPayload): void {
  * 既読の位置を進め、動いた範囲の「既読 N」を配る (人の既読 REST・socket・AI の口の 3 か所の共通部分)。
  * ★ リファクタリングループ 12 (11-30): 3 か所に写しがあり、改善ループ 142 で REST を直したあと AI の口を 143 で直し直した。
  *   配る先の既定は部屋全員 (REST と AI の口)。socket の口は自分を除くので emit を渡す。動かなければ配らない
+ * ★ 返すのは「既読の位置が動いたか」(12-06、Q0 の 3 番)。呼ぶ側は、動いたときだけ自分の端末へ未読の知らせ (unread:changed) を出す。
+ *   同じ所をもう一度読むたびに、自分の全部の窓が部屋の一覧を取り直していた (取り直しの約 2 割)
  */
 export async function markReadAndBroadcast(
   roomId: string, userId: string, messageId: string, createdAt: string | Date,
   opts: { publishedOnly?: boolean; emit?: (payload: ReadCountsPayload) => void } = {},
-): Promise<void> {
-  const changed = await advanceReadCursorAndListChanged(roomId, userId, messageId, createdAt, opts.publishedOnly ?? false);
-  if (changed.length === 0) return;
-  (opts.emit ?? emitReadCounts)({ room_id: roomId, read_counts: await countReads(roomId, changed) });
+): Promise<boolean> {
+  const { changed, moved } = await advanceReadCursorAndListChanged(roomId, userId, messageId, createdAt, opts.publishedOnly ?? false);
+  if (changed.length > 0) (opts.emit ?? emitReadCounts)({ room_id: roomId, read_counts: await countReads(roomId, changed) });
+  return moved;
 }

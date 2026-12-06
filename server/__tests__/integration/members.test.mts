@@ -313,6 +313,22 @@ describe('Group Member Management', () => {
   // PUT /api/rooms/:id/members/:userId/role — グループ管理者変更
   // ============================================
   describe('PUT /api/rooms/:id/members/:userId/role', () => {
+    // ★ 12-06 (Q0 の 9 番): お客様 (guest) の口座を部屋の管理者にできた (なると、部屋の名前・アプリの登録・メンバーを外す、ができる)
+    it('★ お客様の口座はグループ管理者にできない (400)。メンバーのまま', async () => {
+      const guest = await createTestUser({ login_id: 'GUEST901', display_name: 'お客様' });
+
+      await getTestPool().query("UPDATE users SET role = 'guest' WHERE id = $1", [guest.user.id]);
+      await getTestPool().query("INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'member')", [groupId, guest.user.id]);
+      const res = await request(app)
+        .put(`/api/rooms/${groupId}/members/${guest.user.id}/role`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ role: 'admin' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('お客様のアカウントは、グループ管理者にできません');
+      const { rows } = await getTestPool().query('SELECT role FROM room_members WHERE room_id = $1 AND user_id = $2', [groupId, guest.user.id]);
+      expect(rows[0].role).toBe('member');
+    });
+
     it('should promote member to admin', async () => {
       const res = await request(app)
         .put(`/api/rooms/${groupId}/members/${user1.user.id}/role`)

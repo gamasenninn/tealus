@@ -85,16 +85,33 @@ describe('既読で配る「既読 N」は、位置が動いた範囲だけ (改
     expect(got).toEqual([{ room_id: roomId, read_counts: { [m3]: 1 } }]);
   });
 
-  it('★★ 位置が動かない (同じものをもう一度送った) なら message:read を配らない。未読の知らせは今までどおり', async () => {
+  // ★ 12-06 (Q0 の 3 番): 11-29 は「未読の知らせは今までどおり」と決めたが、同じ所をもう一度読むたびに自分の全部の窓が
+  //   部屋の一覧を取り直していた (取り直しの約 2 割)。位置が動かなければ未読の数も変わらないので、知らせない
+  it('★★ 位置が動かない (同じものをもう一度送った) なら message:read も、未読の知らせも出さない', async () => {
     const m1 = await insert(roomId, other.id, 1);
     await read(me.token, roomId, [m1]);
+    await settle(500);   // 1 回目の知らせ (まとめる間 300ms) をやり過ごす
     const got = await watch(other.token, roomId);
     const mine = await connect(me.token, roomId);
     const unread: unknown[] = []; mine.on('unread:changed', (d: unknown) => unread.push(d));
     expect((await read(me.token, roomId, [m1])).status).toBe(200);
-    await until(() => unread.length > 0);
+    await settle(700);
     expect(got).toEqual([]);
+    expect(unread).toEqual([]);
+  });
+
+  it('★★ 位置が動いたら、未読の知らせは出る (socket の口・AI の口でも同じ決まり)', async () => {
+    const m1 = await insert(roomId, other.id, 1);
+    const mine = await connect(me.token, roomId);
+    const unread: unknown[] = []; mine.on('unread:changed', (d: unknown) => unread.push(d));
+    mine.emit('message:read', { room_id: roomId, message_ids: [m1] });
+    await until(() => unread.length > 0);
     expect(unread).toEqual([{ room_id: roomId }]);
+    await settle(400);
+    unread.length = 0;
+    mine.emit('message:read', { room_id: roomId, message_ids: [m1] });   // 同じ所をもう一度
+    await settle(700);
+    expect(unread).toEqual([]);
   });
 
   it('★ 自分の投稿は範囲に入れない (自分の既読では自分の投稿の数は変わらない)', async () => {

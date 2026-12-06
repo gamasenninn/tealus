@@ -64,16 +64,18 @@ router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Re
       [message_ids.filter(isUuid), roomId, Boolean(res.locals.publishedOnly)]
     );
 
+    let moved = false;
     if (latestMsg.rows.length > 0) {
       // ★ 部屋を開いている人の「既読 N」へ (socket の message:read と同じ。ホームで読んだお知らせが投稿者の画面で動かなかった)
       // ★ 改善ループ 142 (承認 6): 配るのは既読の位置が動いた範囲の投稿だけ (送られた ID を全部ではない)。
       //   動かなければ配らない。画面は一番新しい 1 件だけを送ってくる
-      await markReadAndBroadcast(String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, {
+      moved = await markReadAndBroadcast(String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, {
         publishedOnly: Boolean(res.locals.publishedOnly),
       });
     }
 
-    announceUnreadChanged(userId, String(roomId));   // ★ #532
+    // ★ #532 自分の別の端末の一覧へ。★ 12-06: 位置が動いたときだけ (動かなければ未読の数は変わらない)
+    if (moved) announceUnreadChanged(userId, String(roomId));
     res.json({ success: true });
   } catch (err) {
     logger.error('Mark read error:', err);
@@ -142,7 +144,8 @@ router.post('/all', requireMember, async (req: Request, res: Response) => {
       emitReadCounts({ room_id: String(roomId), read_counts: counts });
     }
     logger.info(`Mark all read: ${userId} in room ${roomId} (${count} messages)`);
-    announceUnreadChanged(userId, String(roomId));   // ★ #532
+    // ★ #532。「すべて既読」は人が押す操作で、画面はこの知らせで一覧を取り直す。数が 0 でも知らせる (12-06 も変えない)
+    announceUnreadChanged(userId, String(roomId));
     res.json({ success: true, count });
   } catch (err) {
     logger.error('Mark all read error:', err);
