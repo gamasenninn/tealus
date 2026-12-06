@@ -18,7 +18,7 @@
 #           report\ (非公開の申し送り)・~\.claude\projects\*\memory (各班の AI の memory)・部屋の AI の作業場 (AGENT_WORKSPACE_ROOT)
 #           ★ 作業場の資格情報 (auth.json・.env・鍵・★ _codex-homes の config.toml = AI の Tealus のパスワードと API の鍵が入る) と
 #             _room-configs (3 の secrets に入る)・cache・.tmp (道具の一時置き) は除く
-#           ★ ~\.tealus の鍵 (WireGuard など) はまだ入れない。置き場を読める人を確かめてから (小野さん)
+#           ★ ~\.tealus の鍵と設定 (WireGuard・通行証・配達役の名簿など) は 3 の secrets に入る (2026-12-06。それまではどこにも写していなかった)
 # 5. 記録 : <置き先>\logs\backup-YYYYMMDD.log。失敗したら終了コード 1
 #           ★★ 最後の行の「=== 終了: 成功 ===」は**約束**。本体の見張り (docs/09) と doctor が
 #              server/src/services/backupLog.mts でこの文字列を読む。変えるならそちらも直す
@@ -161,6 +161,29 @@ if ($Parts -contains 'secrets') { try {
       Write-Log ("部屋の AI 設定 ok: {0} 本 → secrets\{1}\_room-configs" -f $n, $Stamp)
     } else { Write-Log "部屋の AI 設定: 置き場が無いので飛ばした ($roomCfg)" }
   } else { Write-Log "部屋の AI 設定: agent-server\.env に AGENT_WORKSPACE_ROOT が無いので飛ばした" }
+  # ★ ~\.tealus の鍵と設定 (2026-12-06 小野さん判断: 1 台目の「鍵と設定」に入れる)。それまではどこにも写っておらず、失うと作り直しだった:
+  #   配達役の名簿と鍵・読み終えた位置、アプリの通行証の鍵、通路 (WireGuard) の鍵、起動の設定、写しの口座の鍵、班の名簿、バックアップの殻
+  #   ★ 入れないもの: 記録 (logs・events)・控え (名前に .bak)・道具 (bin)・受け箱 (cc-queue)・画面の控え・大きいファイル (1MB 以上)
+  #   ★ 2 つ目の置き先 (30 日消せない写し) には行かない (殻が -Parts に secrets を渡していない)
+  $homeTealus = Join-Path $env:USERPROFILE '.tealus'
+  if (Test-Path $homeTealus) {
+    $picked = @()
+    foreach ($dir in 'app-pass', 'wireguard', 'startup', 'replication', 'backup') {
+      $p = Join-Path $homeTealus $dir
+      if (Test-Path $p) { $picked += @(Get-ChildItem $p -Recurse -File | Where-Object { $_.FullName -notmatch '\\logs\\' -and $_.Name -notmatch '\.bak' }) }
+    }
+    $cour = Join-Path $homeTealus 'courier'
+    if (Test-Path $cour) { $picked += @(Get-ChildItem $cour -File | Where-Object { (@('bridges.json', 'auth.json') -contains $_.Name) -or ($_.Name -like 'cursor-*.json') }) }
+    $picked += @(Get-ChildItem $homeTealus -File | Where-Object { $_.Name -notmatch '\.bak' -and $_.Length -lt 1MB -and (@('.json', '.env', '.ps1', '.txt') -contains $_.Extension) })
+    $hn = 0
+    foreach ($f in $picked) {
+      $dst = Join-Path (Join-Path $sdir '_home-tealus') $f.FullName.Substring($homeTealus.Length).TrimStart('\')
+      New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+      Copy-Item $f.FullName $dst -Force
+      $hn++
+    }
+    Write-Log ("~\.tealus の鍵と設定 ok: {0} 本 → secrets\{1}\_home-tealus" -f $hn, $Stamp)
+  } else { Write-Log "~\.tealus の鍵と設定: フォルダが無いので飛ばした ($homeTealus)" }
   $oldS = Get-ChildItem (Join-Path $Dest 'secrets') -Directory | Sort-Object Name -Descending | Select-Object -Skip $Keep
   foreach ($d in $oldS) { Remove-Item $d.FullName -Recurse -Force; Write-Log "鍵と設定 古いものを消した: $($d.Name)" }
 } catch {

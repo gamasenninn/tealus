@@ -936,7 +936,7 @@ docker exec -i tealus_postgres psql -U tealus tealus < backup.sql
 2. **表の権限は `--no-privileges` で落ちる。** `server/.env` に `DB_OWNER_USER` がある状態で `npm run migrate` を流すと、流す migration が無くても権限を渡し直す (`migrate.mts` の grantTo・grantAgentRole)。
    これを忘れると、本体は起動しても「何も見えない・書けない」(エラーではなく 0 行) になる。
    ★ このとき migrate は、053 が PUBLIC から外した 2 つ (決まりの関数を呼ぶ権限・一時の表を作る権限) も外し直す (12-06、`migrate.mts` の revokePublicDefaults。それまでは `--no-privileges` で戻すと、この 2 つが緩んだまま動き出した)
-3. **部屋ごとの AI の設定を戻す。** バックアップの `secrets\<日時>\_room-configs` を、`agent-server/.env` の `AGENT_WORKSPACE_ROOT` の下の `_room-configs` へ置く (置かないと、部屋の AI の設定が全部既定に見える)。`.claude/cc-tealus.*.json` (CC ブリッジの設定) も同じ `secrets` にある
+3. **部屋ごとの AI の設定を戻す。** バックアップの `secrets\<日時>\_room-configs` を、`agent-server/.env` の `AGENT_WORKSPACE_ROOT` の下の `_room-configs` へ置く (置かないと、部屋の AI の設定が全部既定に見える)。`.claude/cc-tealus.*.json` (CC ブリッジの設定) も同じ `secrets` にある。`~/.tealus` の鍵と設定 (配達役の名簿・アプリの通行証の鍵・通路の鍵・起動の設定) は `secrets\<日時>\_home-tealus` にある (2026-12-06 から。同じ並びで `~/.tealus` へ戻す)
 - RLS を効かせていない (口座 1 つ) なら、どちらも要らない
 
 ### 4. メディアを戻す
