@@ -13,6 +13,7 @@
 > **★ この版の影響範囲**: DB migration が **3 本** (`053`〜`055`) — **再起動の前に `npm run migrate`**。★ 口座が 1 つのまま (今までどおり) なら、流しても動きは何も変わらない。RLS を効かせるのは任意 (upgrade-guide「RLS を効かせる (任意)」)。client の再ビルド、agent-server の再起動
 
 ### Added
+- 受け箱 (`@cc-` の便の控え) の古い便を手で片付ける道具 `npm run cc-queue:trim` (server。見るだけが既定、`--apply` で実行。90 日より前・その班が読み終えた位置より前・新しい 200 件に入らない便だけを消す。使っていない受け箱は `--retire` で脇へ移す)。バックアップに `~/.tealus` の鍵と設定を足した
 - **RLS を効かせられるようにした** ([#673](https://github.com/gamasenninn/tealus/issues/673)・[#674](https://github.com/gamasenninn/tealus/issues/674)、docs/17) — 部屋に入っていない人には DB が行を見せない・書かせない。migrate 053〜055。効かせるには口座を分けて `RLS_CONTEXT=1` (任意。手順は upgrade-guide)。設定しなければ今までどおり
 - agent-server 専用の DB の口座 (`DB_AGENT_USER`、RLS を効かせるときだけ。読むのは 9 表・書くのは agent_contexts だけ)
 - **タスク一覧を部屋のアプリとして開ける** (docs/16 §5.2) — 部屋の設定の「アプリ」に `https://<本体>/tasks?room=here` を登録すると、その部屋のタスクだけが出る。見える範囲は今までどおり (本人のタスクと、その部屋で共有されたもの)
