@@ -133,6 +133,40 @@ describe('MediaGallery — 選んでまとめて転送する・移す', () => {
     expect(deleteMessage).not.toHaveBeenCalled();
   });
 
+  // ★ 改善ループ 154: 音声は転送の口が断る。選べてしまうと、古い順に進んだ途中で止まり、残りが送られなかった
+  it('★ 音声は選べない (押すと、できないことを伝える)。写真は選べる', async () => {
+    await open();
+    getMediaGallery.mockResolvedValue({ media: [
+      { ...photo('v1', 'm-v', 'me', '2026-12-05T04:00:00Z'), file_name: 'v1.webm', mime_type: 'audio/webm', message_type: 'voice' },
+      photo('p1', 'm-1', 'me', '2026-12-05T01:00:00Z'),
+    ], has_more: false });
+    fireEvent.click(screen.getByText(/クレーム/));   // 引き直す
+    const voice = await screen.findByText('v1.webm');
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(voice);
+    expect(screen.getByText('0 件を選択中')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('音声は、まとめて転送・移すことができません');
+    expect(voice.closest('.gallery-item')!.className).toContain('unselectable');
+    fireEvent.click(screen.getByAltText('p1.jpg'));
+    expect(screen.getByText('1 件を選択中')).toBeTruthy();
+  });
+
+  it('★ 途中で止まったら、済んだ分だけ選択から外し、残りは選んだまま (やり直しで二重に送らない)', async () => {
+    const { api } = await import('../../src/services/api');
+    const forwardMedia = vi.fn(async (_room: string, id: string) => { if (id === 'm-2') throw new Error('だめ'); return {}; });
+    Object.assign(api, { forwardMedia, deleteMessage: vi.fn(async () => ({})) });
+    const { answer } = await open();
+    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    for (const alt of ['p3.jpg', 'p2a.jpg', 'p1.jpg']) fireEvent.click(screen.getByAltText(alt));
+    fireEvent.click(screen.getByRole('button', { name: '転送' }));
+    fireEvent.click(screen.getByText('出品'));
+    await answer(true);
+    expect(await screen.findByText(/3 件中 1 件まで/)).toBeTruthy();
+    expect(screen.getByText('2 件を選択中')).toBeTruthy();   // m-1 は済んだので外れ、m-2・m-3 が残る
+    expect(screen.getByAltText('p1.jpg').closest('.gallery-item')!.className).not.toContain('selected');
+    expect(screen.getByAltText('p3.jpg').closest('.gallery-item')!.className).toContain('selected');
+  });
+
   it('送り先の一覧に、いまの部屋は出さない', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));

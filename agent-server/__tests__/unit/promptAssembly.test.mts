@@ -138,6 +138,10 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
     expect(out.endsWith('ユーザーの質問: Q1<<VOC>>')).toBe(true);
     expect(out).not.toContain('<<ORG>>');
     expect(out).toContain('要確認');
+    // ★ 改善ループ 154: 付けていない表 (organon) を「後述する」と指さない。指すのは実際に付く別名の表
+    expect(out).not.toContain('後述する organon');
+    expect(out).toContain('後述する「業務語彙の正規化');
+    expect(buildDeepPrompt('R1', 'Q1', '', '', '', true, true)).toContain('後述する organon polyseme entries');
   });
 
   it('★ 末尾は「質問 → organon → 語彙」の順 (★★ 並べ方は経路ごとに違うので固定する)', () => {

@@ -21,6 +21,17 @@ interface GalleryMediaItem {
   message_created_at?: string;
   message_id?: string;
   sender_id?: string;
+  /** 投稿の種類 (本体が 12-06 から返す。前の本体では無い) */
+  message_type?: string;
+}
+
+/**
+ * まとめて転送・移すことができる投稿か (改善ループ 154)。転送の口が受けるのは 画像・動画・ファイル だけで、音声は断られる。
+ * 以前は音声も選べて、古い順に進んだ途中の音声で止まり、残りが送られなかった。種類が分からない (前の本体) ときは中身の型で見る
+ */
+export function canBulkForward(m: { message_type?: string; mime_type?: string | null }): boolean {
+  if (m.message_type) return m.message_type === 'image' || m.message_type === 'video' || m.message_type === 'file';
+  return !m.mime_type?.startsWith('audio/');
 }
 
 interface ViewerState {
@@ -50,6 +61,7 @@ function MediaGallery() {
   const [bulkResult, setBulkResult] = useState<string | null>(null);
   const toggleSelected = (messageId: string | undefined) => {
     if (!messageId) return;
+    setBulkResult(null);
     setSelected((cur) => { const n = new Set(cur); if (n.has(messageId)) n.delete(messageId); else n.add(messageId); return n; });
   };
   const stopSelecting = () => { setSelecting(false); setSelected(new Set()); };
@@ -148,7 +160,7 @@ function MediaGallery() {
   };
 
   return (
-    <div className="gallery-container">
+    <div className={selecting ? 'gallery-container selecting' : 'gallery-container'}>
       <header className="gallery-header">
         <button className="icon-button" onClick={() => navigate(-1)}><ArrowLeft size={22} /></button>
         <h1>{roomName} — ファイル</h1>
@@ -208,10 +220,14 @@ function MediaGallery() {
           return (
             <div
               key={item.id || index}
-              className={selecting && item.message_id && selected.has(item.message_id) ? 'gallery-item selected' : 'gallery-item'}
+              className={!selecting ? 'gallery-item' : !canBulkForward(item) ? 'gallery-item unselectable' : item.message_id && selected.has(item.message_id) ? 'gallery-item selected' : 'gallery-item'}
               aria-pressed={selecting ? !!(item.message_id && selected.has(item.message_id)) : undefined}
               onClick={() => {
-                if (selecting) { toggleSelected(item.message_id); return; }   // 選んでいる間は、開かずに印を付け外しする
+                if (selecting) {
+                  if (!canBulkForward(item)) setBulkResult('音声は、まとめて転送・移すことができません。');
+                  else toggleSelected(item.message_id);
+                  return;
+                }   // 選んでいる間は、開かずに印を付け外しする
                 if (isImage) handleImageClick(imageIndex);
                 else if (isVideo) setVideoPlayer(item);
                 else if (isAudio) setVideoPlayer(item);
@@ -268,7 +284,15 @@ function MediaGallery() {
 
       {selecting && (
         <GalleryBulkBar roomId={roomId} items={selectedItems}
-          onDone={(text) => { setBulkResult(text); stopSelecting(); void loadMedia(0); }} />
+          onDone={(text, result) => {
+            setBulkResult(text);
+            // ★ 改善ループ 154: 途中で止まったら、済んだ分だけ選択から外して選んだままにする (残りをもう一度流せる)。
+            //   以前は選択が全部外れ、選び直して流すと済んだ分が二重に届いた
+            if (result.error && result.doneIds.length < result.total) {
+              setSelected((cur) => { const n = new Set(cur); for (const id of result.doneIds) n.delete(id); return n; });
+            } else stopSelecting();
+            void loadMedia(0);
+          }} />
       )}
 
       {viewerState && (

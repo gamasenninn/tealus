@@ -187,7 +187,7 @@ router.get('/gallery', authenticate, requireMember, async (req, res) => {
     const whereClause = conditions.join(' AND ');
 
     const query = `
-      SELECT mm.*, m.sender_id, m.created_at AS message_created_at,
+      SELECT mm.*, m.sender_id, m.type AS message_type, m.created_at AS message_created_at,
              u.display_name AS sender_display_name
       FROM message_media mm
       JOIN messages m ON m.id = mm.message_id

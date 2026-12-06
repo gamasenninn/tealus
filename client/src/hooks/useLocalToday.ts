@@ -25,7 +25,13 @@ export function notifyTasksChanged(): void {
   // ★ 改善ループ 151: 部屋のアプリの枠の中 (docs/16 §5.2) で済みにしたときは、外側の画面にも合図する。
   //   枠は別の window なので、以前は外側のメニューの期限切れの数が、日付が変わるか読み込み直すまで減らなかった。
   //   外側が別のサイトなら触れない (例外になる) ので、そのときは何もしない
+  // ★ 改善ループ 154: 1 つ上だけでなく、外側を全部たどる。マルチトークは「外側 → 部屋の枠 → 部屋のアプリの枠」の 3 段で、
+  //   1 つ上 (部屋の枠) にはメニューが無く、いちばん外のメニューの数が変わらなかった
   try {
-    if (window.parent && window.parent !== window) window.parent.dispatchEvent(new Event(TASKS_CHANGED));
+    let w: Window = window;
+    for (let i = 0; i < 5 && w.parent && w.parent !== w; i++) {
+      w = w.parent;
+      w.dispatchEvent(new Event(TASKS_CHANGED));
+    }
   } catch { /* 外側が別のサイト */ }
 }

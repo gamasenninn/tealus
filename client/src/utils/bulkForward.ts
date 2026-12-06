@@ -26,6 +26,11 @@ export interface BulkResult {
   kept: number;
   /** 途中で止まったときの理由。最後まで済んだら無し */
   error?: string;
+  /**
+   * 転送まで済んだ投稿 (改善ループ 154)。途中で止まったとき、呼ぶ側はこれを選択から外して残りだけを選んだままにする
+   * (以前は止まると選択が全部外れ、やり直すと済んだ分が二重に届いた)
+   */
+  doneIds: string[];
 }
 
 export interface BulkDeps {
@@ -46,11 +51,12 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 export async function runBulkForward(items: BulkItem[], move: boolean, deps: BulkDeps): Promise<BulkResult> {
   const list = uniqueOldestFirst(items);
-  const result: BulkResult = { total: list.length, forwarded: 0, removed: 0, kept: 0 };
+  const result: BulkResult = { total: list.length, forwarded: 0, removed: 0, kept: 0, doneIds: [] };
   for (const [i, it] of list.entries()) {
     try {
       await deps.forward(it.messageId);
       result.forwarded += 1;
+      result.doneIds.push(it.messageId);   // 元を消せなくても転送は済んでいる (もう一度送ると二重になる)
     } catch (err) {
       result.error = `転送に失敗しました: ${reason(err)}`;
       return result;
@@ -75,7 +81,7 @@ export async function runBulkForward(items: BulkItem[], move: boolean, deps: Bul
 }
 
 /** 結果を 1〜2 行の文にする */
-export function bulkResultText(r: BulkResult, move: boolean, roomName: string): string {
+export function bulkResultText(r: Omit<BulkResult, 'doneIds'>, move: boolean, roomName: string): string {
   const head = r.forwarded === r.total
     ? `${r.total} 件を「${roomName}」へ${move ? '移しました' : '転送しました'}`
     : `${r.total} 件中 ${r.forwarded} 件まで「${roomName}」へ転送しました`;

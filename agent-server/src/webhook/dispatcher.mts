@@ -284,9 +284,11 @@ export function buildLightPrompt(roomId: string, userPrompt: string, replyHint =
  */
 export function buildDeepPrompt(roomId: string, userPrompt: string, replyHint = '', requester = '', recent = '', knowledge = true, dbKnowledge = true): string {
   // ★ 改善ループ 148: 言葉の表を付けない依頼では、表を指す「議事録の決まり」も付けない (「後述する」表が無いのに「必ず参照」と書いていた)
+  // ★ 改善ループ 154: 社内 DB 用の表 (organon) を付けない依頼では、決まりが指す先を、実際に付く別名の表に言い換える
+  //   (12-05 に表を 2 つに分けたあと、議事録の依頼で「後述する organon …」がまた無い表を指していた)
   const minutesRule = knowledge ? `
 
-${MINUTES_RULE}` : '';
+${dbKnowledge ? MINUTES_RULE : MINUTES_RULE_VOCAB_ONLY}` : '';
   return `あなたは Tealus メッセンジャーの AI アシスタントです。
 Tealus MCP ツール（tealus サーバー）を使って情報を取得し、ユーザーの質問に回答してください。
 
@@ -304,6 +306,9 @@ ${coreRulesBlock()}${minutesRule}
 ユーザーの質問: ${userPrompt}${knowledgeSuffix('deep', knowledge, dbKnowledge)}`;
 }
 
+/** 社内 DB 用の表を付けないときの議事録の決まり (指す先を別名の表に) */
+const MINUTES_RULE_VOCAB_ONLY_FROM = ['後述する organon polyseme entries (= 業務語彙 + alias + mapping)', 'organon entry に類似 alias'] as const;
+
 /** 議事録の決まり (言葉の表の使い方)。言葉の表を付けるときだけ載せる */
 const MINUTES_RULE = `議事録 / 業務記録 生成時は、後述する organon polyseme entries (= 業務語彙 + alias + mapping) を参照し、以下の方針で **必ず** 出力してください:
 
@@ -311,6 +316,9 @@ const MINUTES_RULE = `議事録 / 業務記録 生成時は、後述する organ
 2. **推測可能 alias (= 確信度中)**: organon entry に類似 alias / sub-family pattern (= 「マ」prefix / 漢字頭部置換 / 業務句 hallucination 等) があれば、本文に **[要確認: 推測正規名 か、音声上は「元音声」]** 形式で記載 (例: 「[要確認: 山崎整備長 か、音声上は「上山」]」「[要確認: 三瓶 か、音声上は「三平」]」)。
 3. **未登録 / 確信度低**: 本文に **[要確認: 音声上「元音声」]** marker のみ (= 推測なし)。
 4. **末尾 section 必須**: 本文に [要確認] が 1 つでもあれば、議事録末尾に **「## organon 記法 注意事項」** section を **必ず** 追加してください。各 [要確認] 項目の reasoning (= 該当 organon entry / alias family / sub-family pattern / 揺らぎ pattern / 推測根拠 等) を集約。[要確認] が 0 件なら section 省略 OK。`;
+const MINUTES_RULE_VOCAB_ONLY = MINUTES_RULE
+  .replace(MINUTES_RULE_VOCAB_ONLY_FROM[0], '後述する「業務語彙の正規化 (= 別名 → 正規名)」の表')
+  .replace(MINUTES_RULE_VOCAB_ONLY_FROM[1], '表に類似 alias');
 
 /**
  * メッセージをディスパッチ

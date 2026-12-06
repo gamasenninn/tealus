@@ -57,7 +57,16 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   //   以前は開いたときの props から 1 回だけ取っていたので、古い一覧を作り替えて丸ごと上書きしえた
   const appUrlsRef = useRef<AppUrl[]>(currentRoom?.app_urls || []);
   const appSaveChain = useRef<Promise<boolean>>(Promise.resolve(true));
-  useEffect(() => { appUrlsRef.current = currentRoom?.app_urls || []; setAppUrls(currentRoom?.app_urls || []); }, [currentRoom?.id, currentRoom?.app_urls]);
+  useEffect(() => {
+    const list = currentRoom?.app_urls || [];
+    appUrlsRef.current = list; setAppUrls(list);
+    const editingApp = editingAppRef.current;
+    if (editingApp) {
+      const at = list.findIndex((a) => a.url === editingApp.url && (a.title || '') === editingApp.title);
+      if (at >= 0) setEditingAppIndex(at);
+      else { editingAppRef.current = null; setEditingAppIndex(null); setNewAppTitle(''); setNewAppUrl(''); }   // 直していたアプリが無くなった
+    }
+  }, [currentRoom?.id, currentRoom?.app_urls]);
   // ★ 構造改善 6-4 (2026-12-03): ほかの写しも同じく、部屋の中身が変わったら合わせ直す。
   //   以前は開いたときに 1 回だけ取っていたので、別の人・別の端末が変えても開いている画面は古い値のままだった
   useEffect(() => { setTranscriptionEdit(currentRoom?.allow_member_transcription_edit ? 'member' : 'sender'); }, [currentRoom?.id, currentRoom?.allow_member_transcription_edit]);
@@ -71,6 +80,9 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const [newAppTitle, setNewAppTitle] = useState('');
   const [newAppUrl, setNewAppUrl] = useState('');
   const [editingAppIndex, setEditingAppIndex] = useState<number | null>(null);
+  // ★ 改善ループ 154: 「直す」を開いたときのアプリ (番号ではなく中身)。一覧が変わったら (✕ で消した・ほかの人が変えた) 番号を引き直す。
+  //   以前は番号だけを覚えていて、直している途中に ✕ を押すと、「更新」が番号のずれた隣のアプリを書き換えた
+  const editingAppRef = useRef<{ url: string; title: string } | null>(null);
   const [error, setError] = useState('');
 
   // --- エージェント設定 (#156) ---
@@ -340,6 +352,7 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
       if (await saveApps({ kind: 'update', index: editingAppIndex, title: newAppTitle, url: newAppUrl })) {
         setNewAppTitle('');
         setNewAppUrl('');
+        editingAppRef.current = null;
         setEditingAppIndex(null);
       }
     } finally { appFormBusy.current = false; }
@@ -348,6 +361,7 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const handleEditApp = (index: number) => {
     setNewAppTitle(appUrls[index].title || '');
     setNewAppUrl(appUrls[index].url);
+    editingAppRef.current = { url: appUrls[index].url, title: appUrls[index].title || '' };
     setEditingAppIndex(index);
   };
 
@@ -512,7 +526,7 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
             {editingAppIndex !== null ? (
               <>
                 <button className="app-url-add-btn" onClick={handleUpdateApp} disabled={!newAppTitle.trim() || !newAppUrl.trim()}>更新</button>
-                <button className="app-url-cancel-btn" onClick={() => { setEditingAppIndex(null); setNewAppTitle(''); setNewAppUrl(''); }}>取消</button>
+                <button className="app-url-cancel-btn" onClick={() => { editingAppRef.current = null; setEditingAppIndex(null); setNewAppTitle(''); setNewAppUrl(''); }}>取消</button>
               </>
             ) : (
               <button className="app-url-add-btn" onClick={handleAddApp} disabled={!newAppTitle.trim() || !newAppUrl.trim()}>追加</button>

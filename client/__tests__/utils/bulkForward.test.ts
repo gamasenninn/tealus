@@ -18,7 +18,7 @@ describe('runBulkForward', () => {
     const r = await runBulkForward([item('b', '2026-12-05T02:00:00Z'), item('a', '2026-12-05T01:00:00Z')], false, d);
     expect(d.forward.mock.calls.map((c) => c[0])).toEqual(['a', 'b']);
     expect(d.remove).not.toHaveBeenCalled();
-    expect(r).toEqual({ total: 2, forwarded: 2, removed: 0, kept: 0 });
+    expect(r).toMatchObject({ total: 2, forwarded: 2, removed: 0, kept: 0 });
   });
 
   it('★ 移す: 転送してから元を消す。1 件ずつ、転送 → 削除の順 (先にまとめて消さない)', async () => {
@@ -27,14 +27,14 @@ describe('runBulkForward', () => {
       forward: async (id) => { order.push(`f:${id}`); }, remove: async (id) => { order.push(`r:${id}`); },
     });
     expect(order).toEqual(['f:a', 'r:a', 'f:b', 'r:b']);
-    expect(r).toEqual({ total: 2, forwarded: 2, removed: 2, kept: 0 });
+    expect(r).toMatchObject({ total: 2, forwarded: 2, removed: 2, kept: 0 });
   });
 
   it('★ 移す: 自分の投稿でないものは、転送だけして元を残す (消す口を呼ばない)', async () => {
     const d = deps();
     const r = await runBulkForward([item('a', '1', true), item('b', '2', false)], true, d);
     expect(d.remove.mock.calls.map((c) => c[0])).toEqual(['a']);
-    expect(r).toEqual({ total: 2, forwarded: 2, removed: 1, kept: 1 });
+    expect(r).toMatchObject({ total: 2, forwarded: 2, removed: 1, kept: 1 });
   });
 
   it('★ 転送の途中で失敗したら、そこで止める。済んだ分は取り消さず、どこまで済んだかを返す', async () => {
@@ -45,6 +45,7 @@ describe('runBulkForward', () => {
     expect(d.remove.mock.calls.map((c) => c[0])).toEqual(['a']);
     expect(r).toMatchObject({ total: 3, forwarded: 1, removed: 1 });
     expect(r.error).toContain('だめ');
+    expect(r.doneIds).toEqual(['a']);   // ★ 改善ループ 154: 済んだ投稿を返す (呼ぶ側が残りだけを選んだままにする)
   });
 
   it('★ 元を消せなかったら、そこで止める (続けると送り先にだけ増えていく)。元が残ったことを伝える', async () => {
@@ -54,6 +55,7 @@ describe('runBulkForward', () => {
     expect(d.forward).toHaveBeenCalledTimes(1);
     expect(r).toMatchObject({ total: 2, forwarded: 1, removed: 0, kept: 1 });
     expect(r.error).toContain('元を消せませんでした');
+    expect(r.doneIds).toEqual(['a']);   // 転送は済んでいる (やり直しで二重に送らない)
   });
 
   it('1 件済むたびに進み具合を知らせる', async () => {

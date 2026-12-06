@@ -10,15 +10,15 @@ import { api } from '../../services/api';
 import { useRoomStore } from '../../stores/roomStore';
 import { useConfirm } from '../../stores/confirmStore';
 import { roomDisplayName, filterRoomsByName } from '../../utils/roomName';
-import { runBulkForward, uniqueOldestFirst, bulkResultText, type BulkItem } from '../../utils/bulkForward';
+import { runBulkForward, uniqueOldestFirst, bulkResultText, type BulkItem, type BulkResult } from '../../utils/bulkForward';
 import type { Room } from '../../types';
 
 interface GalleryBulkBarProps {
   roomId: string;
   /** 選んだ投稿 (同じ投稿が何回入っていてもよい) */
   items: BulkItem[];
-  /** 終わった (途中で止まったときも)。結果の文を渡す */
-  onDone: (text: string) => void;
+  /** 終わった (途中で止まったときも)。結果の文と、どこまで済んだかを渡す */
+  onDone: (text: string, result: BulkResult) => void;
 }
 
 function GalleryBulkBar({ roomId, items, onDone }: GalleryBulkBarProps) {
@@ -50,7 +50,7 @@ function GalleryBulkBar({ roomId, items, onDone }: GalleryBulkBarProps) {
     });
     setProgress(null);
     setMode(null);
-    onDone(bulkResultText(result, move, name));
+    onDone(bulkResultText(result, move, name), result);
   };
 
   const candidates = filterRoomsByName(rooms.filter((r) => r.id !== roomId), search);
@@ -67,7 +67,8 @@ function GalleryBulkBar({ roomId, items, onDone }: GalleryBulkBarProps) {
       {mode && (
         <div className="modal-overlay z-high" onClick={() => progress === null && setMode(null)}>
           <div className="modal-box forward-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>{mode === 'move' ? '移す先' : '転送先'}を選択 ({posts.length} 件)</h3>
+            {/* 送っている間は、窓の中にも進み具合 (帯は窓の後ろで暗く、止まったように見えた。改善ループ 154) */}
+            <h3>{progress !== null ? `送っています ${progress}` : `${mode === 'move' ? '移す先' : '転送先'}を選択 (${posts.length} 件)`}</h3>
             <div className="forward-search-row">
               <Search size={16} className="forward-search-icon" />
               <input type="text" className="forward-search-input" placeholder="ルーム名で検索..." value={search} onChange={(e) => setSearch(e.target.value)} />

@@ -38,7 +38,13 @@ const DELIVERY_TOOLS = new Set(['send_file', 'send_image', 'send_text_as_file', 
 /** 道具の呼び出しが「ファイル・画像を渡した」か (成功したものだけ) */
 export function isDeliveryToolCall(item: ToolCallItemLike | null | undefined): boolean {
   if (!item || !item.tool || !DELIVERY_TOOLS.has(item.tool)) return false;
-  return !item.status || item.status === 'completed';
+  if (item.status && item.status !== 'completed') return false;
+  // ★ 改善ループ 154: tealus の道具は、断られたとき (渡せない種類・10MB 超) も status=completed のまま、本文を「エラー: …」/ isError で返す (#567)。
+  //   これを「渡した」に数えると、「PDF は送れなかったので本文で共有しました。」のような短い答えが締めとみなされて捨てられる
+  const result = item.result as { isError?: boolean; content?: Array<{ text?: string } | unknown> } | null | undefined;
+  if (result?.isError) return false;
+  const first = Array.isArray(result?.content) ? (result!.content.find((c) => typeof (c as { text?: unknown })?.text === 'string') as { text?: string } | undefined)?.text ?? '' : '';
+  return !/^\s*エラー/.test(first);
 }
 
 /**

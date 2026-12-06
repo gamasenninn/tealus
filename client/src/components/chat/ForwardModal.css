@@ -153,3 +153,7 @@
 .forward-toast-open:hover {
   background: var(--primary-dark, #008c7d);
 }
+
+/* ★ 改善ループ 154: キーボードが出たとき、題と検索欄が画面の上に切れないように (見えている高さに収める) */
+.forward-modal { max-height: calc(var(--vvh, 100vh) * 0.9); display: flex; flex-direction: column; }
+.forward-modal .forward-room-list { flex: 1 1 auto; min-height: 96px; max-height: none; overflow-y: auto; }

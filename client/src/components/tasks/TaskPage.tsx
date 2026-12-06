@@ -267,6 +267,11 @@ function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   // 足す先の選択肢: 自分が入っている部屋。引けるまでは、タスクのある部屋だけを出しておく (選んだ部屋が消えて見えないように)
   // ★ 改善ループ 153: 一覧が引けたあとは、もう入っていない部屋 (抜けた部屋のタスクが残っている) を足す先に出さない (本体が 403 で断る)
   const addRoomOptions: RoomOption[] = myRooms ?? rooms.filter((r) => r.key !== NO_ROOM).map((r) => ({ id: r.key, name: r.name }));
+  // 足す欄を開いたあとに部屋の一覧が届き、選んでいた部屋がもう入っていない部屋だったら、部屋なしに戻す
+  //   (選びは「部屋なし」に見えるのに、抜けた部屋へ送って断られた。改善ループ 154)
+  useEffect(() => {
+    if (!appRoom && myRooms && newRoom && !myRooms.some((m) => m.id === newRoom)) setNewRoom('');
+  }, [appRoom, myRooms, newRoom]);
   const canAddTo = (key: string) => key === NO_ROOM || myRooms === null || myRooms.some((m) => m.id === key);
   const newRoomName = newRoom ? addRoomOptions.find((r) => r.id === newRoom)?.name ?? '' : '';
 

@@ -124,3 +124,18 @@
 .task-add-more { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .task-add-more input[type="text"], .task-add-more > input { flex: 1 1 200px; min-width: 0; }
 .task-add-more label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+
+/* ★ 改善ループ 154: スマホの幅 (375 / 360px) で読み直した直し */
+/* 見出し: 長い部屋名で「3 件」が割れ、「＋」が上下にずれた */
+.task-group-title { gap: 8px; align-items: flex-start; }
+.task-group-title > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.task-group-right { flex-shrink: 0; white-space: nowrap; }
+/* 見出しの「＋」: 見た目は小さいまま、押せる範囲を広げる。薄すぎた (スマホでは hover が無く、常に薄い) */
+.task-group-add { opacity: 0.8; font-size: 20px; padding: 10px 12px; margin: -10px -10px -10px 0; }
+/* 「足す先」: 長い部屋名の選びが右にはみ出さない */
+.task-add-room-pick { min-width: 0; }
+.task-add-room-pick select { flex: 1 1 0; min-width: 0; max-width: 100%; }
+/* 「くわしく」: 押しやすく・期限の欄が空のとき iPhone で潰れない */
+.task-add-form .task-add-more-open { font-size: 14px; padding: 8px 6px; text-decoration: underline; }
+.task-add-more input[type="date"] { flex: 0 0 auto; min-width: 9.5em; min-height: 38px; }
+.task-add-form button.task-add-ok, .task-add-form button.task-add-cancel { min-height: 40px; }

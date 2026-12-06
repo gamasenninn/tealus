@@ -664,6 +664,23 @@ describe('TaskPage', () => {
       expect(api.listTasks.mock.calls.length).toBe(before + 1);   // 裏に回っている間は引かない
     });
 
+    it('★ 改善ループ 154: 30 秒ごとの引き直しで残りの数が変わったら、メニューの数にも知らせる (AI が足した分。「読み直す」の道しか確かめていなかった)', async () => {
+      const { TASKS_CHANGED } = await import('../../src/hooks/useLocalToday');
+      const heard = vi.fn();
+      window.addEventListener(TASKS_CHANGED, heard);
+      try {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        render(<MemoryRouter initialEntries={['/tasks?room=r1']}><TaskPage /></MemoryRouter>);
+        await screen.findByText('ビルドしてよいか');
+        api.listTasks.mockResolvedValue({ tasks: [...TASKS, { ...base, id: 't8', number: 8, title: 'AI が足した', section: 'do', room_id: 'r1', room_name: '開発' }] });
+        await vi.advanceTimersByTimeAsync(30_000);
+        await screen.findByText('AI が足した');
+        await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+      } finally {
+        window.removeEventListener(TASKS_CHANGED, heard);
+      }
+    });
+
     it('ふつうのタスクの画面は、時間では引き直さない (今までどおり)', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });   // 開く前から偽の時計に (開いたあとに替えると、仕掛けた間隔が鳴らず、壊しても通る)
       renderPage();

@@ -33,7 +33,9 @@ describe('sentToOwnRoom', () => {
     for (const rel of ['agents/lightV2.mts', 'agents/deepCodex.mts']) {
       const text = fs.readFileSync(path.join(import.meta.dirname, '../../src', rel), 'utf8');
       expect([rel, /sentToOwnRoom\(|ownRoomSentText\(/.test(text)]).toEqual([rel, true]);
-      expect([rel, /finalAlreadyDelivered\(/.test(text)]).toEqual([rel, true]);   // ★ 飛ばすかは中身で決める (2026-12-04 監査 4)
+      expect([rel, /finalAlreadyDelivered\([^)]*deliveredFile\)/.test(text)]).toEqual([rel, true]);
+      // ★ 改善ループ 154: 「ファイルを渡したか」を控える行と、それを渡す所まで見る (字があるだけの見張りだった)
+      expect([rel, /isDeliveryToolCall\(/.test(text)]).toEqual([rel, true]);   // ★ 飛ばすかは中身で決める (2026-12-04 監査 4)
       expect([rel, /parsed\?\.message\?\.room_id/.test(text)]).toEqual([rel, false]);
     }
   });
@@ -130,6 +132,10 @@ describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨て
       expect(isDeliveryToolCall({ tool: 'send_file', status: 'failed' })).toBe(false);
       expect(isDeliveryToolCall({ tool: 'send_message', status: 'completed' })).toBe(false);
       expect(isDeliveryToolCall(null)).toBe(false);
+      // ★ 改善ループ 154: 断られた呼び出し (status は completed のまま、本文が「エラー」/ isError) は渡していない
+      expect(isDeliveryToolCall({ tool: 'send_file', status: 'completed', result: { content: [{ type: 'text', text: 'エラー: この種類のファイルは渡せません' }] } as never })).toBe(false);
+      expect(isDeliveryToolCall({ tool: 'send_file', status: 'completed', result: { isError: true, content: [] } as never })).toBe(false);
+      expect(isDeliveryToolCall({ tool: 'send_file', status: 'completed', result: { content: [{ type: 'text', text: '{"message":{"id":"m1"}}' }] } as never })).toBe(true);
     });
 
     it('★ 途中経過のあとの長い答えは、中に「送りました」があっても捨てない (締めとみなすのは短い文だけ)', () => {

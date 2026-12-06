@@ -655,6 +655,33 @@ describe('RoomSettings — アプリ一覧の編集 (改善ループ 76)', () =>
     expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' }] });
   });
 
+  it('★ 改善ループ 154: 「直す」を開いたまま前のアプリを ✕ で消しても、「更新」は直していたアプリに効く (番号がずれて隣を書き換えていた)', async () => {
+    const apps = [{ title: 'A', url: 'https://a.example/' }, { title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' }];
+    const room = { id: 'room-1', type: 'group', app_urls: apps } as unknown as Room;
+    const view = render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    fireEvent.click(screen.getAllByText('編集')[1]);   // B を直す
+    fireEvent.click(screen.getAllByTitle('削除')[0]);   // その間に A を消す
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(1));
+    // 保存のあと、部屋の中身が新しい一覧になって届く
+    view.rerender(<RoomSettings {...baseProps} currentRoom={{ ...room, app_urls: apps.slice(1) } as unknown as Room} isAdmin={true} isSysAdmin={false} />);
+    fireEvent.change(screen.getByDisplayValue('B'), { target: { value: 'B2' } });
+    fireEvent.click(screen.getByText('更新'));
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledTimes(2));
+    expect(api.updateRoom).toHaveBeenLastCalledWith('room-1', { app_urls: [{ title: 'B2', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' }] });
+  });
+
+  it('★ 改善ループ 154: 直していたアプリそのものが消えたら、直すのをやめる (「更新」が別のアプリに効かない)', async () => {
+    const apps = [{ title: 'A', url: 'https://a.example/' }, { title: 'B', url: 'https://b.example/' }];
+    const room = { id: 'room-1', type: 'group', app_urls: apps } as unknown as Room;
+    const view = render(<RoomSettings {...baseProps} currentRoom={room} isAdmin={true} isSysAdmin={false} />);
+    await screen.findByText('A');
+    fireEvent.click(screen.getAllByText('編集')[0]);
+    expect(screen.getByText('更新')).toBeTruthy();
+    view.rerender(<RoomSettings {...baseProps} currentRoom={{ ...room, app_urls: apps.slice(1) } as unknown as Room} isAdmin={true} isSysAdmin={false} />);
+    await waitFor(() => expect(screen.queryByText('更新')).toBeNull());
+  });
+
   it('★ 改善ループ 152: 「✕」のすぐ後に別のアプリのチェックを押しても、番号がずれて隣のアプリに効かない', async () => {
     const room = { id: 'room-1', type: 'group', app_urls: [
       { title: 'A', url: 'https://a.example/' }, { title: 'B', url: 'https://b.example/' }, { title: 'C', url: 'https://c.example/' },

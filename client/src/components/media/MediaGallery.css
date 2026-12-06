@@ -276,9 +276,22 @@
 .gallery-select-toggle { background: rgba(255, 255, 255, 0.2); color: #fff; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 6px; padding: 4px 12px; font-size: 14px; cursor: pointer; }
 .gallery-item.selected { outline: 3px solid var(--primary); outline-offset: -3px; }
 .gallery-item.selected::after { content: '✓'; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; line-height: 22px; text-align: center; }
+/* 改善ループ 154: まとめて転送できない種類 (音声) は、選んでいる間は薄くする */
+.gallery-item.unselectable { opacity: 0.4; }
 .gallery-bulk-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #fff; border-top: 1px solid #ddd; box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.08); }
 .gallery-bulk-bar button { min-height: 40px; padding: 6px 18px; border-radius: 6px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font-size: 15px; cursor: pointer; }
 .gallery-bulk-bar button:disabled { opacity: 0.5; cursor: default; }
 .gallery-bulk-count { flex: 1; font-size: 14px; }
 .gallery-bulk-progress { font-size: 13px; color: #555; }
 .gallery-bulk-result { margin: 8px 16px; padding: 8px 12px; border-radius: 6px; background: #f0f7f4; border: 1px solid #b7d9cb; font-size: 14px; white-space: pre-wrap; }
+
+/* ★ 改善ループ 154: スマホの幅 (375 / 360px) で読み直した直し */
+/* 長い部屋名で「選ぶ / やめる」が縦に割れた */
+.gallery-select-toggle { flex-shrink: 0; white-space: nowrap; min-height: 36px; }
+/* 下の帯: iPhone の下の余白 (ホームバー)・狭い幅で件数の字が折れる・ボタンの高さ */
+.gallery-bulk-bar { position: static; flex-shrink: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.gallery-bulk-bar button { min-height: 44px; flex-shrink: 0; white-space: nowrap; }
+.gallery-bulk-count { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 選んでいる間は、まだ選んでいない写真にも「押せる」印 (空の丸)。選んだ印は白い縁で、緑の多い写真でも埋もれない */
+.gallery-container.selecting .gallery-item:not(.unselectable):not(.selected)::after { content: ''; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, 0.25); }
+.gallery-item.selected::after { border: 2px solid #fff; box-sizing: border-box; line-height: 18px; }
