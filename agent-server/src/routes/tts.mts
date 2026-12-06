@@ -29,7 +29,7 @@ router.post('/synthesize', async (req, res) => {
   const { text, room_id, model_uuid } = req.body as { text?: string; room_id?: string; model_uuid?: string };
 
   if (!text || typeof text !== 'string' || !text.trim()) {
-    return res.status(400).json({ error: 'text is required' });
+    return res.status(400).json({ error: '読み上げる文がありません' });
   }
 
   // ★ 2026-09-26: ルームの設定 (エンジン・声) に従う。自動の読み上げ (speakMessage) と同じ決め方
@@ -45,7 +45,7 @@ router.post('/synthesize', async (req, res) => {
   // 6/13 14:56 業務メモ user voice 確定)
   const cleaned = preprocessText(text, { truncate: false });
   if (!cleaned) {
-    return res.status(400).json({ error: 'text is empty after preprocessing' });
+    return res.status(400).json({ error: '読み上げる文がありません (記号や URL だけの投稿は読み上げられません)' });
   }
 
   try {
@@ -57,6 +57,6 @@ router.post('/synthesize', async (req, res) => {
   } catch (err) {
     logger.error(`[TTS] synthesize error: ${errorText(err)}`);
     // ★ 合成エンジンの失敗文は記録にだけ残す (セキュリティチェックループ 3 回目)
-    res.status(500).json({ error: 'TTS synthesis failed' });
+    res.status(500).json({ error: '読み上げの音声を作れませんでした' });
   }
 });

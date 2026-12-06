@@ -252,7 +252,8 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
     if (!roomId) return;
     (pin ? api.pinPrompt(roomId, item.content) : api.unpinPrompt(roomId, item.content))
       .then(() => refreshPromptHistory())
-      .catch(() => {});
+      // ★ 改善ループ 153: 失敗を黙って捨てていた (「固定できるのは 1 部屋 50 本まで」も圏外も、押して何も起きないだけだった)
+      .catch((err) => { void notifyFailure(pin ? '指示の固定' : '指示の固定を外す操作', err); });
   }, [roomId, refreshPromptHistory]);
 
   // #358 変動する部分 (穴) があれば、そこを選択状態にして入れる。打てば置き換わり、
@@ -487,7 +488,11 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
       } else if (e.name === 'NotReadableError') {
         message = 'マイクが他のアプリで使用中の可能性があります。他のアプリを閉じて再度お試しください。';
       } else {
-        message = `マイクの利用に失敗しました: ${e.message || e.name || 'unknown error'}`;
+        // ★ 改善ループ 153: ブラウザの英語の例外文をそのまま出していた (アプリ内ブラウザでは「undefined is not an object…」)
+        console.error('[mic] getUserMedia failed:', e.name, e.message);
+        message = (navigator as { mediaDevices?: unknown }).mediaDevices
+          ? 'マイクを使えませんでした。もう一度お試しください。'
+          : 'このブラウザではマイクを使えません。Tealus のアプリか、Safari・Chrome で開いてください。';
       }
       showUploadError(message, 8000);
     }

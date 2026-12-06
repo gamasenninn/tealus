@@ -34,6 +34,16 @@ export const VOICE_CHAT_TOOL_TIMEOUT_MS = 35_000;
 export const TIMEOUT_ERROR_MESSAGE = '時間がかかりすぎました。電波を確かめて、もう一度お試しください';
 
 /** つながらない (TypeError) / 時間切れ (AbortError) を日本語の案内に置き換える。それ以外はそのまま */
+/**
+ * ★ 改善ループ 153: 本体の手前 (中継) が返す失敗を、利用者に読める文にする。
+ *   本体を再起動している間などに「非JSON応答 (status 502)」「status 502」「リクエストに失敗しました (502)」がそのまま画面に出ていた
+ */
+export const SERVER_BUSY_TEXT = 'サーバーにつながりにくくなっています (再起動中か、混み合っています)。少し待ってもう一度お試しください';
+const GATEWAY_STATUS = new Set([502, 503, 504]);
+function statusText(status: number): string {
+  return GATEWAY_STATUS.has(status) ? SERVER_BUSY_TEXT : `リクエストに失敗しました (${status})`;
+}
+
 function friendlyNetworkError(err: unknown): unknown {
   if (err instanceof Error && err.name === 'AbortError') return new Error(TIMEOUT_ERROR_MESSAGE);
   if (err instanceof TypeError) return new Error(NETWORK_ERROR_MESSAGE);
@@ -277,17 +287,17 @@ class ApiClient {
         } catch {
           // 非JSON応答（プロキシの HTML エラーページ等）。GET の transient status のみリトライ。
           if (isGet && RETRY_STATUS.has(res.status)) {
-            lastError = new Error(`非JSON応答 (status ${res.status})`);
+            lastError = new Error(statusText(res.status));
             continue;
           }
-          throw Object.assign(new Error(res.ok ? '応答の解析に失敗しました' : `リクエストに失敗しました (${res.status})`), { status: res.status });
+          throw Object.assign(new Error(res.ok ? '応答を読めませんでした。もう一度お試しください' : statusText(res.status)), { status: res.status });
         }
 
         if (!res.ok) {
           // ★ #539 ログイン中の 401 = 期限切れ・無効。ログイン画面での打ち間違い (/auth/login) は除く
           if (res.status === 401 && this.token && !path.startsWith('/auth/login')) this.onUnauthorized?.();
           if (isGet && RETRY_STATUS.has(res.status)) {
-            lastError = new Error(data?.error || `status ${res.status}`);
+            lastError = new Error(data?.error || statusText(res.status));
             continue;
           }
           // ★ #600 status も載せる (403 外された・404 消された を圏外と見分ける。覚えた部屋の中身を捨てるか決める)
@@ -428,7 +438,7 @@ class ApiClient {
    */
   synthesizeTts(text: string, roomId: string): Promise<Blob> {
     // ★ 長い文の合成は数十秒かかる (500 字で 33 秒の実例)。会話モードの開始と同じ 60 秒 (改善ループ 14 回目)
-    return this._agentApi<Blob>('POST', '/tts/synthesize', { text, room_id: roomId }, { as: 'blob', errorMessage: 'TTS に失敗しました', timeoutMs: VOICE_CHAT_START_TIMEOUT_MS });
+    return this._agentApi<Blob>('POST', '/tts/synthesize', { text, room_id: roomId }, { as: 'blob', errorMessage: '読み上げの音声を作れませんでした', timeoutMs: VOICE_CHAT_START_TIMEOUT_MS });
   }
 
   // === #405 Realtime 音声会話 (docs/08 §12) — agent-server /voice-chat/... proxy 経由 ===
@@ -500,7 +510,7 @@ class ApiClient {
     body?: unknown,
     extra: { as?: 'json' | 'blob'; fallback?: T; errorMessage?: string; timeoutMs?: number } = {},
   ): Promise<T> {
-    const { as = 'json', fallback, errorMessage = 'agent-server リクエストに失敗しました', timeoutMs = this.requestTimeoutMs } = extra;
+    const { as = 'json', fallback, errorMessage = 'アシスタントのサーバーにつながりませんでした。少し待ってもう一度お試しください', timeoutMs = this.requestTimeoutMs } = extra;
     try {
       const opts: RequestInit & { headers: Record<string, string> } = {
         method,

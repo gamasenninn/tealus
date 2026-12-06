@@ -26,14 +26,17 @@ function DateJumpCalendar({ roomId, initialDate, today = todayKey(), onPick, onC
   const [year, setYear] = useState(Number(initialDate.slice(0, 4)));
   const [month, setMonth] = useState(Number(initialDate.slice(5, 7)));   // 1〜12
   const [days, setDays] = useState<Set<string>>(new Set());
+  // ★ 改善ループ 153: 読めなかったのに「その月は投稿が 1 日も無い」ように見えていた (どの日も押せないだけで、失敗とは分からない)
+  const [loadError, setLoadError] = useState(false);
   const monthKey = `${year}-${pad(month)}`;
 
   useEffect(() => {
     let alive = true;
     setDays(new Set());
+    setLoadError(false);
     api.getMessageDays(roomId, monthKey)
       .then((r) => { if (alive) setDays(new Set(r.days)); })
-      .catch(() => {});
+      .catch(() => { if (alive) setLoadError(true); });
     return () => { alive = false; };
   }, [roomId, monthKey]);
 
@@ -56,6 +59,7 @@ function DateJumpCalendar({ roomId, initialDate, today = todayKey(), onPick, onC
           <button type="button" aria-label="次の月" onClick={() => move(1)} disabled={isThisMonthOrLater}><ChevronRight size={20} /></button>
           <button type="button" aria-label="閉じる" className="date-jump-close" onClick={onClose}><X size={18} /></button>
         </div>
+        {loadError && <div className="date-jump-error" role="alert">投稿のある日を読み込めませんでした。月を切り替えるか、開き直してください。</div>}
         <div className="date-jump-grid">
           {WEEKDAYS.map((w) => <span key={w} className="date-jump-weekday">{w}</span>)}
           {Array.from({ length: firstWeekday }, (_, i) => <span key={`b${i}`} className="date-jump-blank" />)}

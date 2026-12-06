@@ -738,6 +738,76 @@ describe('TaskPage', () => {
     });
   });
 
+  describe('お客様・読み込みの失敗 (改善ループ 153)', () => {
+    it('★ お客様 (guest) には案内 1 枚だけ。一覧を引きに行かず、足す欄も出さない', async () => {
+      const { useAuthStore } = await import('../../src/stores/authStore');
+      useAuthStore.setState({ user: { id: 'g1', role: 'guest', display_name: '客' } } as never);
+      try {
+        api.listTasks.mockClear();
+        renderPage();
+        expect(screen.getByText('タスクは社員用の機能です。')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /足す/ })).toBeNull();
+        await new Promise((r) => setTimeout(r, 20));
+        expect(api.listTasks).not.toHaveBeenCalled();
+      } finally {
+        useAuthStore.setState({ user: null } as never);
+      }
+    });
+
+    it('★ 読み込みに失敗したら理由だけを出し、「残っているタスクはありません」は出さない', async () => {
+      api.listTasks.mockReset().mockRejectedValue(new Error('サーバーにつながりにくくなっています'));
+      renderPage();
+      expect(await screen.findByText('サーバーにつながりにくくなっています')).toBeTruthy();
+      expect(screen.queryByText('残っているタスクはありません')).toBeNull();
+    });
+  });
+
+  describe('昨日の直しの見直し (改善ループ 153)', () => {
+    it('★ 絞りが「済み」のまま足したら、残りに戻す (足したものが見えず、欄が閉じるだけだった)', async () => {
+      renderPage();
+      await screen.findByText('ビルドしてよいか');
+      fireEvent.click(screen.getByRole('button', { name: '済み' }));
+      await waitFor(() => expect(api.listTasks).toHaveBeenLastCalledWith({ status: 'done' }));
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      fireEvent.change(screen.getByPlaceholderText('やること'), { target: { value: '新しい用事' } });
+      fireEvent.click(screen.getByRole('button', { name: '追加' }));
+      await waitFor(() => expect(api.listTasks).toHaveBeenLastCalledWith({}));
+      expect(screen.getByRole('button', { name: '残り' }).className).toContain('active');
+    });
+
+    it('★ もう入っていない部屋の見出しには「＋」を出さず、足す先にも出さない (部屋の一覧が引けたあと)', async () => {
+      api.listTasks.mockResolvedValue({ tasks: [...TASKS, { ...base, id: 't9', number: 9, title: '抜けた部屋の用事', section: 'do', room_id: 'gone', room_name: '昔の部屋' }] });
+      renderPage();
+      await screen.findByText('抜けた部屋の用事');
+      fireEvent.click(screen.getByRole('button', { name: /足す/ }));
+      const sel = screen.getByLabelText('足す先の部屋');
+      await waitFor(() => expect(within(sel).getByRole('option', { name: '検査' })).toBeTruthy());
+      expect(within(sel).queryByRole('option', { name: '昔の部屋' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '昔の部屋 に追加' })).toBeNull();
+      expect(screen.getByRole('button', { name: '開発 に追加' })).toBeTruthy();
+    });
+
+    it('★ 「読み直す」で残りの数が変わっていたら、メニューの数にも知らせる (AI が足した分が出なかった)', async () => {
+      const { TASKS_CHANGED } = await import('../../src/hooks/useLocalToday');
+      const heard = vi.fn();
+      window.addEventListener(TASKS_CHANGED, heard);
+      try {
+        renderPage();
+        await screen.findByText('ビルドしてよいか');
+        api.listTasks.mockResolvedValue({ tasks: [...TASKS, { ...base, id: 't8', number: 8, title: 'AI が足した', section: 'do', room_id: 'r1', room_name: '開発' }] });
+        fireEvent.click(screen.getByRole('button', { name: /読み直す/ }));
+        await screen.findByText('AI が足した');
+        await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+        // 数が変わらない読み直しでは知らせない
+        fireEvent.click(screen.getByRole('button', { name: /読み直す/ }));
+        await new Promise((r) => setTimeout(r, 30));
+        expect(heard).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener(TASKS_CHANGED, heard);
+      }
+    });
+  });
+
   describe('足す先の部屋を選ぶ (12-05 小野さんのタスク 119、docs/16 §5)', () => {
     const open = async () => { renderPage(); await screen.findByText('ビルドしてよいか'); };
     const typeAndAdd = (title: string) => {

@@ -300,7 +300,7 @@ router.get('/rooms/:agentId', async (req, res) => {
  */
 router.get('/room/:roomId/settings', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   try {
     const text = readRoomConfig(ws, 'room_settings.json');
     if (text !== null) {
@@ -318,7 +318,7 @@ router.get('/room/:roomId/settings', (req, res) => {
  */
 router.put('/room/:roomId/settings', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { settings } = req.body as { settings?: RoomSettingsFile };
   if (!settings) return res.status(400).json({ error: 'settings が必要です' });
   try {
@@ -338,7 +338,7 @@ router.put('/room/:roomId/settings', (req, res) => {
  */
 router.patch('/room/:roomId/settings', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { patch } = req.body as { patch?: unknown };
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return res.status(400).json({ error: 'patch (項目と値のオブジェクト) が必要です' });
   try {
@@ -361,7 +361,7 @@ router.patch('/room/:roomId/settings', (req, res) => {
  */
 router.get('/room/:roomId/claude-md', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   try {
     res.json({ content: readRoomConfig(ws, 'CLAUDE.md') ?? '' });
   } catch (err) {
@@ -374,7 +374,7 @@ router.get('/room/:roomId/claude-md', (req, res) => {
  */
 router.put('/room/:roomId/claude-md', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { content } = req.body as { content?: string };
   if (content === undefined) return res.status(400).json({ error: 'content が必要です' });
   try {
@@ -391,7 +391,7 @@ router.put('/room/:roomId/claude-md', (req, res) => {
  */
 router.get('/room/:roomId/light-prompt', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   try {
     res.json({ content: readRoomConfig(ws, 'light_prompt.md') ?? '' });
   } catch (err) {
@@ -404,7 +404,7 @@ router.get('/room/:roomId/light-prompt', (req, res) => {
  */
 router.put('/room/:roomId/light-prompt', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { content } = req.body as { content?: string };
   if (content === undefined) return res.status(400).json({ error: 'content が必要です' });
   try {
@@ -421,7 +421,7 @@ router.put('/room/:roomId/light-prompt', (req, res) => {
  */
 router.get('/room/:roomId/mcp', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   try {
     const text = readRoomConfig(ws, 'mcp_config.json');
     if (text !== null) {
@@ -439,7 +439,7 @@ router.get('/room/:roomId/mcp', (req, res) => {
  */
 router.put('/room/:roomId/mcp', (req, res) => {
   const ws = resolveRoomWorkspace(req.params.roomId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { mcpConfig } = req.body as { mcpConfig?: object };
   if (!mcpConfig) return res.status(400).json({ error: 'mcpConfig が必要です' });
   try {

@@ -29,6 +29,8 @@ import { roomDisplayName } from '../../utils/roomName';
 import { sourceTarget, type SourceTarget } from '../../utils/taskSource';
 import { roomFromParam, isFramed, sourceUrlForParent } from '../../utils/taskRoomParam';
 import { useConfirm } from '../../stores/confirmStore';
+import { useAuthStore } from '../../stores/authStore';
+import { isGuest } from '../../utils/permissions';
 
 const SECTIONS: { key: TaskSection; label: string }[] = [
   { key: 'decide', label: '決める' },
@@ -79,7 +81,18 @@ interface TaskPageProps {
   onOpenSource?: (src: { id: string; name: string; msgId: string }) => void;
 }
 
-function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
+/**
+ * ★ 改善ループ 153: お客様 (guest) には一覧も足す欄も出さず、案内 1 枚だけ (引きにも行かない)。
+ *   部屋のアプリに置いたタスクをお客様が開くと、赤字「お客様の口座ではタスクを使えません」の下に
+ *   「残っているタスクはありません」と「足す」が並び、30 秒ごとに断られる引き直しを続けていた
+ */
+function TaskPage(props: TaskPageProps = {}) {
+  const user = useAuthStore((s) => s.user);
+  if (isGuest(user)) return <div className="task-page"><div className="task-empty">タスクは社員用の機能です。</div></div>;
+  return <TaskPageInner {...props} />;
+}
+
+function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [status, setStatus] = useState<string | undefined>(undefined);
@@ -147,7 +160,18 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   useEffect(() => { fetchWith(status, setLoading); }, [fetchWith, status]);
 
   // タスク 32: AI が足したものは開き直さないと出なかった。今の絞りのまま引き直し、引いている間も一覧は消さない
-  const reload = () => fetchWith(status, setReloading);
+  // ★ 改善ループ 153: 引き直しで残りの数が変わったら、メニューの「残り」の数にも知らせる。以前は AI が足した分・別の端末で
+  //   済みにした分がメニューに出ず、この画面の見出しと数が違って見えた (人がこの窓で足す・済みにしたときだけ知らせていた)
+  const refetched = useRef(false);
+  const lastOpen = useRef<number | null>(null);
+  useEffect(() => {
+    if (status !== undefined) return;
+    const n = tasks.filter((t) => t.status !== 'done' && t.section !== 'held').length;
+    if (refetched.current && lastOpen.current !== null && lastOpen.current !== n) notifyTasksChanged();
+    refetched.current = false;
+    lastOpen.current = n;
+  }, [tasks, status]);
+  const reload = () => { refetched.current = true; return fetchWith(status, setReloading); };
 
   // ★ 改善ループ 151 (docs/16 §5.2): 開いたままでも新しくする。画面が表に戻ったときと、部屋のアプリとして開いているときは
   //   見えている間 30 秒ごとに、静かに引き直す (「読んでいます」を出さない)。以前は開いたとき・絞りを変えたとき・「読み直す」だけで、
@@ -156,6 +180,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const quietRef = useRef<() => void>(() => {});
   quietRef.current = () => {
     if (document.visibilityState !== 'visible' || editing !== null || adding || loading || reloading) return;
+    refetched.current = true;
     void fetchBoth(status).then((used) => { if (used) { setLoadedAt(new Date()); setError(''); } }).catch(() => { /* 次の回でまた引く。出ている一覧はそのまま */ });
   };
   useEffect(() => {
@@ -212,7 +237,9 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       await api.addTask({ title, section: newSection, room_id: newRoom || null, ...(note ? { note } : {}), ...(newDue ? { due_date: newDue } : {}) });
       closeAdd();
       notifyTasksChanged();
-      fetchWith(status, setLoading);
+      // ★ 改善ループ 153: 絞りが「済み」などのまま足すと、足したもの (残りに入る) が見えず、欄が閉じるだけだった → 残りに戻す
+      if (status !== undefined) setStatus(undefined);
+      else fetchWith(status, setLoading);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -231,13 +258,16 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
 
   /** 足す欄を開く。at = 部屋の見出しの「＋」から開いたときのその見出し (無ければ下の「足す」)。足す先は開くたびに決め直す (前の部屋を引きずらない) */
   const openAdd = (at: string | null) => {
+    if (addingRef.current) return;   // 追加を送っている間は開き直さない (終わった時点で、打ち始めた中身ごと閉じていた。改善ループ 153)
     setNewRoom(at === null ? (addRoom ? addRoom.key : '') : at === NO_ROOM ? '' : at);
     setAddAt(at);
     setAdding(true);
     if (myRooms === null) loadMyRooms();   // 足す先の選択肢 (「直す」と同じ一覧)。引くのは 1 回だけ
   };
   // 足す先の選択肢: 自分が入っている部屋。引けるまでは、タスクのある部屋だけを出しておく (選んだ部屋が消えて見えないように)
-  const addRoomOptions: RoomOption[] = [...(myRooms ?? []), ...rooms.filter((r) => r.key !== NO_ROOM && !(myRooms ?? []).some((m) => m.id === r.key)).map((r) => ({ id: r.key, name: r.name }))];
+  // ★ 改善ループ 153: 一覧が引けたあとは、もう入っていない部屋 (抜けた部屋のタスクが残っている) を足す先に出さない (本体が 403 で断る)
+  const addRoomOptions: RoomOption[] = myRooms ?? rooms.filter((r) => r.key !== NO_ROOM).map((r) => ({ id: r.key, name: r.name }));
+  const canAddTo = (key: string) => key === NO_ROOM || myRooms === null || myRooms.some((m) => m.id === key);
   const newRoomName = newRoom ? addRoomOptions.find((r) => r.id === newRoom)?.name ?? '' : '';
 
   const startEdit = (t: Task) => {
@@ -402,9 +432,10 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
       {loading ? (
         <div className="task-empty">読み込み中...</div>
       ) : viewShared ? (
-        sharedShown.length === 0 ? <div className="task-empty">共有されたタスクはありません</div> : renderShared(sharedShown)
+        sharedShown.length === 0 ? (error ? null : <div className="task-empty">共有されたタスクはありません</div>) : renderShared(sharedShown)
       ) : shown.length === 0 ? (
-        <div className="task-empty">{status === undefined ? '残っているタスクはありません' : 'タスクはありません'}</div>
+        // 読み込みに失敗したとき (上に赤字) は「ありません」を出さない (失敗と空を同じ画面にしない。改善ループ 153)
+        error ? null : <div className="task-empty">{status === undefined ? '残っているタスクはありません' : 'タスクはありません'}</div>
       ) : (
         shown.map((g) => (
           <section key={g.key} className="task-group" role="region" aria-label={g.name}>
@@ -412,7 +443,7 @@ function TaskPage({ embedded = false, onOpenSource }: TaskPageProps = {}) {
               <span className="task-group-right">
                 <span className="task-group-count">{g.tasks.length} 件</span>
                 {/* ★ 12-05 タスク 119: 見出しの右端の小さい「＋」。その部屋に足す (目立たせない・印刷に出さない・部屋のアプリでは出さない) */}
-                {!appRoom && <button type="button" className="task-group-add no-print" aria-label={`${g.name} に追加`} onClick={() => openAdd(g.key)}>＋</button>}
+                {!appRoom && canAddTo(g.key) && <button type="button" className="task-group-add no-print" aria-label={`${g.name} に追加`} onClick={() => openAdd(g.key)}>＋</button>}
               </span>
             </h2>
             {bandAdd === g.key && <div className="task-add task-add-inline no-print">{addForm()}</div>}

@@ -13,6 +13,7 @@ import { useCapabilityStore } from '../stores/capabilityStore';
 import { getSharedAudioContext, unlockAudio } from '../services/audioContext';
 import { waitForSignal } from '../utils/transceiverSignal';
 import { readVoiceVolume } from '../utils/voiceVolume';
+import { notify } from '../stores/confirmStore';
 
 export type TransceiverState = 'idle' | 'connecting' | 'connected' | 'producing' | 'error';
 
@@ -316,6 +317,8 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
     } catch (err) {
       console.error('[transceiver] connect error:', err);
       setState('error');
+      // ★ 改善ループ 153: 失敗が画面に出なかった (ボタンの色が変わらないだけで、理由も「失敗した」も無かった)
+      void notify('トランシーバーにつながりませんでした。少し待ってもう一度お試しください。');
       cleanup();
     }
   }, [roomId, token, state, send, waitForMessage, consumeProducer, stopAudioLevelMonitor]);

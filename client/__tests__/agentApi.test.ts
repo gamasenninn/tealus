@@ -38,7 +38,7 @@ describe('_agentApi (集約ヘルパー)', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonRes(500, { error: 'サーバー都合' })));
     await expect(api._agentApi('GET', '/x')).rejects.toThrow('サーバー都合');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonRes(500, {})));
-    await expect(api._agentApi('GET', '/x')).rejects.toThrow('agent-server リクエストに失敗しました');
+    await expect(api._agentApi('GET', '/x')).rejects.toThrow('アシスタントのサーバーにつながりませんでした');
   });
 
   it('errorMessage 指定で既定文言を差し替え', async () => {
@@ -79,12 +79,12 @@ describe('agent-api 公開メソッド (振る舞い保存)', () => {
     await expect(api.getAgentIdentity()).resolves.toEqual({ user_id: null, display_name: null });
   });
 
-  it('synthesizeTts: 成功は Blob、!ok は「TTS に失敗しました」', async () => {
+  it('synthesizeTts: 成功は Blob、!ok は「読み上げの音声を作れませんでした」', async () => {
     const b = new Blob(['audio']);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(blobRes(200, b)));
     await expect(api.synthesizeTts('hi', 'r1')).resolves.toBe(b);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonRes(500, {})));
-    await expect(api.synthesizeTts('hi', 'r1')).rejects.toThrow('TTS に失敗しました');
+    await expect(api.synthesizeTts('hi', 'r1')).rejects.toThrow('読み上げの音声を作れませんでした');
   });
 
   it('cancelAgent: !ok は「中断リクエストに失敗しました」', async () => {

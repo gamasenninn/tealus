@@ -33,8 +33,20 @@ export function sentToOwnRoom(item: ToolCallItemLike | null | undefined, roomId:
   return ownRoomSentText(item, roomId) !== null;
 }
 
-/** 途中経過らしい語。短い文 (空白を除いて 80 字まで) にこれがあれば、途中経過とみなす */
-const PROGRESS = /調べ|確認し|お待ち|少々|しばらく|取りかか|探し|検索し|読み取り中|読み込み中|作業中|処理中|作成します|進めます|始めます|開始します|見てみ/;
+/** ファイル・画像を部屋へ渡す道具 (答えが文でなく別の形で届く) */
+const DELIVERY_TOOLS = new Set(['send_file', 'send_image', 'send_text_as_file', 'generate_and_send_image']);
+/** 道具の呼び出しが「ファイル・画像を渡した」か (成功したものだけ) */
+export function isDeliveryToolCall(item: ToolCallItemLike | null | undefined): boolean {
+  if (!item || !item.tool || !DELIVERY_TOOLS.has(item.tool)) return false;
+  return !item.status || item.status === 'completed';
+}
+
+/**
+ * 途中経過らしい語。短い文 (空白を除いて 80 字まで) にこれがあれば、途中経過とみなす。
+ * ★ 改善ループ 153: これからやる形・最中の形だけ。以前は語幹 (調べ・確認し・探し…) で、過去形の短い答え
+ *   (「確認しました。在庫は 3 台です。」「調べたところ…」) まで途中経過に数え、締めの「以上です。」を 2 通目に出していた
+ */
+const PROGRESS = /調べ(ます|ています|てみます|てきます)|調査(します|中)|確認(します|しています|してみます|いたします|中)|お待ち|少々|しばらく|取りかか|探(します|しています|してみます)|検索(します|しています|中)|読み取り中|読み込み中|作業中|処理中|作成します|進めます|始めます|開始します|見てみます|時間をください|お知らせします/;
 /** 最後の答えが「もう別の形で届けた」ことを言う締め */
 const DONE_NOTE = /投稿しました|送りました|送信しました|お送りしました|添付しました|共有しました|回答しました/;
 /** 空白を除いた文が、途中経過か */
@@ -58,7 +70,7 @@ const FINAL_IS_MAIN_RATIO = 1.5;
  *   - それ以外 (答えを自分で送って、最後は「投稿しました」などの一言・同じくらいの長さの言い直し) → 届いている
  *     ★ 迷う所は「飛ばす」側に倒す。本番ではこの形が多く (2026-11-20〜12-04 の 26 回中 8 回)、一言まで投稿すると毎回 2 通になる
  */
-export function finalAlreadyDelivered(finalText: string, sentTexts: string[]): boolean {
+export function finalAlreadyDelivered(finalText: string, sentTexts: string[], deliveredFile = false): boolean {
   if (sentTexts.length === 0) return false;
   const norm = (t: string) => t.replace(/\s+/g, '');
   const final = norm(finalText);
@@ -67,9 +79,11 @@ export function finalAlreadyDelivered(finalText: string, sentTexts: string[]): b
   if (sent.some((t) => t.includes(final))) return true;
   // ★ 12-05 小野さん判断: 送ったのが途中経過だけ (どれも短く「調べます」「お待ちください」の類) なら、答えは短くても届いていない。
   //   下の長さの決まりだけだと、答えが途中経過より短いとき (「在庫は 3 台です」) に必ず「届いている」になり、答えが捨てられた。
-  //   最後が「投稿しました」「添付しました」の締めなら、答えは別の形 (ファイルなど) で届いているので、今までどおり飛ばす
+  //   最後が「添付しました」などの締めで、実際にファイル・画像を渡していれば (deliveredFile)、答えは別の形で届いているので飛ばす
   //   (締めとみなすのは短い文だけ。長い答えの中にたまたま「送りました」があっても、答えとして投稿する)
-  if (sent.every(isProgressNote)) return final.length <= 60 && DONE_NOTE.test(finalText);
+  // ★ 改善ループ 153: 締めの語だけで決めていたので、「見積もりは山田さんが昨日送りました。」のような短い本物の答えや、
+  //   別の部屋へ送って「営業部の部屋に投稿しました。」と締める形が捨てられ、「確認します」で止まって見えた。渡した事実も見る
+  if (sent.every(isProgressNote)) return deliveredFile && final.length <= 60 && DONE_NOTE.test(finalText);
   const sentTotal = sent.reduce((n, t) => n + t.length, 0);
   return final.length <= sentTotal * FINAL_IS_MAIN_RATIO;
 }

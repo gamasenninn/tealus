@@ -61,7 +61,10 @@ function RoomList() {
   useEffect(() => {
     const on = () => setTasksTick((n) => n + 1);
     window.addEventListener(TASKS_CHANGED, on);
-    return () => window.removeEventListener(TASKS_CHANGED, on);
+    // ★ 改善ループ 153: 画面が表に戻ったときも数え直す (AI が足した分・別の端末で済みにした分が、日付が変わるまで出なかった)
+    const onVisible = () => { if (document.visibilityState === 'visible') on(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.removeEventListener(TASKS_CHANGED, on); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   useEffect(() => {
     if (!user?.id || guest) return;
@@ -247,7 +250,8 @@ function RoomList() {
         );
         return (
       <div className="room-list">
-        {filteredRooms.length === 0 && hiddenRooms.length === 0 && (
+        {/* 読み込みに失敗したとき (上に帯) は「トークがありません」を出さない (失敗と空を同じ画面にしない。改善ループ 153) */}
+        {filteredRooms.length === 0 && hiddenRooms.length === 0 && !(error && rooms.length === 0) && (
           <div className="room-list-empty">
             {rooms.length === 0 ? (
               // ★ 部屋を作れない人 (ゲスト) には + が無いので、招待を待つ文にする (2026-10-29 小野さん判断 6)

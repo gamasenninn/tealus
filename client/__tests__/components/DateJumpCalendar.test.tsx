@@ -34,6 +34,18 @@ describe('DateJumpCalendar (#476)', () => {
     expect(getMessageDays).toHaveBeenCalledWith('room1', '2026-09');
   });
 
+  it('★ 読めなかったら、そのことを出す (投稿が 1 日も無い月と同じ見た目にしない。月を変えて読めたら消える)', async () => {
+    getMessageDays.mockImplementation(async (_r: string, month: string) => {
+      if (month === '2026-09') throw new Error('圏外');
+      return { days: ['2026-08-31'] };
+    });
+    open();
+    expect((await screen.findByRole('alert')).textContent).toContain('読み込めませんでした');
+    fireEvent.click(screen.getByRole('button', { name: '前の月' }));
+    await waitFor(() => expect((dayButton(31) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('★ 日を押すと、その日付を返す', async () => {
     const { onPick } = open();
     await waitFor(() => expect((dayButton(3) as HTMLButtonElement).disabled).toBe(false));

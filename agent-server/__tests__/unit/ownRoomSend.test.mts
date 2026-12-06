@@ -39,7 +39,7 @@ describe('sentToOwnRoom', () => {
   });
 });
 
-import { ownRoomSentText, finalAlreadyDelivered } from '../../src/lib/ownRoomSend.mts';
+import { ownRoomSentText, finalAlreadyDelivered, isDeliveryToolCall } from '../../src/lib/ownRoomSend.mts';
 
 describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨てるかどうか (2026-12-04 監査 4)', () => {
   const sent = (roomId: string, content: string) => ({ tool: 'send_message', status: 'completed', result: { content: [{ type: 'text', text: JSON.stringify({ message: { id: 'm1', room_id: roomId, content } }) }] } });
@@ -103,8 +103,33 @@ describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨て
     });
 
     it('★ 途中経過だけを送り、最後が「送りました」の締めなら捨てる (答えは別の形 = ファイルなどで届いている)', () => {
-      expect(finalAlreadyDelivered('PDF を添付しました。', ['作成します。少々お待ちください。'])).toBe(true);
-      expect(finalAlreadyDelivered('部屋に投稿しました。', ['確認します'])).toBe(true);
+      expect(finalAlreadyDelivered('PDF を添付しました。', ['作成します。少々お待ちください。'], true)).toBe(true);
+    });
+
+    // ★ 改善ループ 153: 締めの語だけで決めると、短い本物の答えが捨てられた。ファイル・画像を実際に渡したときだけ締めとみなす
+    it('★ 途中経過だけを送り、ファイルを渡していなければ、「送りました」を含む短い答えも投稿する', () => {
+      expect(finalAlreadyDelivered('見積もりは山田さんが昨日送りました。', ['確認します'])).toBe(false);
+      expect(finalAlreadyDelivered('営業部の部屋に投稿しました。', ['確認します'])).toBe(false);
+      expect(finalAlreadyDelivered('PDF を添付しました。', ['作成します。少々お待ちください。'], false)).toBe(false);
+    });
+
+    it('★ 過去形の短い答えは途中経過ではない (自分で答えを送ったあとの「以上です。」は捨てる。2 通返さない)', () => {
+      expect(finalAlreadyDelivered('以上です。', ['確認しました。在庫は 3 台です。'])).toBe(true);
+      expect(finalAlreadyDelivered('回答は以上です。', ['調べたところ、納品は 12 月 10 日の予定です。'])).toBe(true);
+      expect(finalAlreadyDelivered('以上です。', ['探しましたが、見つかりませんでした。'])).toBe(true);
+    });
+
+    it('★ 語の表に無かった途中経過の言い方 (時間をください・お知らせします) のあとの短い答えも投稿する', () => {
+      expect(finalAlreadyDelivered('3 件です。', ['少し時間をください'])).toBe(false);
+      expect(finalAlreadyDelivered('3 件です。', ['対応します。完了したらお知らせします'])).toBe(false);
+    });
+
+    it('isDeliveryToolCall: ファイル・画像を渡す道具の成功だけ', () => {
+      expect(isDeliveryToolCall({ tool: 'send_file', status: 'completed' })).toBe(true);
+      expect(isDeliveryToolCall({ tool: 'send_image' })).toBe(true);
+      expect(isDeliveryToolCall({ tool: 'send_file', status: 'failed' })).toBe(false);
+      expect(isDeliveryToolCall({ tool: 'send_message', status: 'completed' })).toBe(false);
+      expect(isDeliveryToolCall(null)).toBe(false);
     });
 
     it('★ 途中経過のあとの長い答えは、中に「送りました」があっても捨てない (締めとみなすのは短い文だけ)', () => {

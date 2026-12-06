@@ -21,7 +21,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { logger } from '../lib/logger.mts';
 import { promptForLog } from '../lib/promptText.mts';
-import { sentToOwnRoom, ownRoomSentText, finalAlreadyDelivered } from '../lib/ownRoomSend.mts';
+import { sentToOwnRoom, ownRoomSentText, finalAlreadyDelivered, isDeliveryToolCall } from '../lib/ownRoomSend.mts';
 import * as botApi from '../lib/botApi.mts';
 import * as deepRegistry from './deepRegistry.mts';
 import * as config from '../config.mts';
@@ -523,6 +523,7 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
     // #292 follow-up: LLM が自 room へ send_message tool で post した場合、最終 auto-post を skip (= 2 件返信防止)
     let llmSentToOwnRoom = false;
     const ownRoomSent: string[] = [];
+    let deliveredFile = false;   // ファイル・画像を渡す道具が成功したか (改善ループ 153、lightV2 と同じ)
     // ★ #645 この回で画像を部屋に出したか / 始めた時刻 (時間切れのとき、作った画像を拾うため)
     let imagesPosted = 0;
     const startedAt = Date.now();
@@ -576,6 +577,7 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
         }
         if (isImagePostToolCall(event)) imagesPosted++;
         // #292 follow-up: 自 room send_message tool 検出 (= 2 件返信防止 flag)
+        if (event?.type === 'item.completed' && event.item?.type === 'mcp_tool_call' && isDeliveryToolCall(event.item)) deliveredFile = true;
         const ownSent = ownRoomSentTextOfEvent(event, roomId);
         if (ownSent !== null) ownRoomSent.push(ownSent);
         if (!llmSentToOwnRoom && ownSent !== null) {
@@ -608,6 +610,7 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
           const text = extractAgentMessageText(event);
           if (text && text.trim()) lastAgentMessage = text;
         }
+        if (event?.type === 'item.completed' && event.item?.type === 'mcp_tool_call' && isDeliveryToolCall(event.item)) deliveredFile = true;
         const ownSent = ownRoomSentTextOfEvent(event, roomId);
         if (ownSent !== null) ownRoomSent.push(ownSent);
         if (!llmSentToOwnRoom && ownSent !== null) {
@@ -666,7 +669,7 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
         // #295: 委譲経由は自室投稿せず本文を return (デリゲーターが委譲元へ配送)
         if (suppressAutoPost) {
           logger.info(`[DeepCodex] suppressAutoPost: return ${lastAgentMessage.length} chars without posting to room ${roomId} (delegation)`);
-        } else if (llmSentToOwnRoom && finalAlreadyDelivered(lastAgentMessage, ownRoomSent)) {
+        } else if (llmSentToOwnRoom && finalAlreadyDelivered(lastAgentMessage, ownRoomSent, deliveredFile)) {
           // ★ 送ったのが途中経過だけで、最後の答えが本体のときは飛ばさない (2026-12-04 監査 4)
           // #292 follow-up: LLM が tool で自 room へ既に投函済の場合 auto-post を skip (= 2 件返信防止)
           logger.info(`[DeepCodex] skip auto-post: LLM already sent_message to own room ${roomId} (final response ${lastAgentMessage.length} chars skipped)`);

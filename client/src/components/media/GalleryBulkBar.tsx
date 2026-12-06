@@ -38,7 +38,8 @@ function GalleryBulkBar({ roomId, items, onDone }: GalleryBulkBarProps) {
     const move = mode === 'move';
     const name = roomDisplayName(target);
     const body = move
-      ? `${posts.length} 件を「${name}」へ移しますか? 転送したあと、元の投稿を消します。${notOwn > 0 ? `\n自分の投稿でない ${notOwn} 件は、転送だけして元を残します。` : ''}`
+      ? `${posts.length} 件を「${name}」へ移しますか? 転送したあと、元の投稿を消します。
+タグとリアクションは、移した先には付きません。${notOwn > 0 ? `\n自分の投稿でない ${notOwn} 件は、転送だけして元を残します。` : ''}`
       : `${posts.length} 件を「${name}」へ転送しますか?`;
     if (!(await confirm({ body, okLabel: move ? '移す' : '転送', danger: move }))) return;
     setProgress(`0 / ${posts.length}`);

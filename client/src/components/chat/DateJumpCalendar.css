@@ -104,3 +104,6 @@
   color: #999;
   text-align: center;
 }
+
+/* 改善ループ 153: 投稿のある日を読めなかったとき */
+.date-jump-error { padding: 6px 12px; font-size: 13px; color: #b3261e; }

@@ -2,6 +2,7 @@ import { useRef, memo } from 'react';
 import { Volume2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../stores/confirmStore';
+import { withReason } from '../../utils/errorText';
 import * as browserTts from '../../services/browserTts';
 import { getConfig } from '../../services/clientConfig';
 import { playTtsSrc, stopCurrentTts as stopTtsPlayback, isCurrentTts, ttsGeneration } from '../../services/ttsAudioPlayer';
@@ -92,7 +93,7 @@ function TtsButton({ text, roomId }: TtsButtonProps) {
       audioRef.current = audio;
     } catch (err) {
       console.error('TTS error:', err);
-      notify('読み上げに失敗しました: ' + (err instanceof Error ? err.message : ''));
+      notify(withReason('読み上げに失敗しました', err));   // 理由が無いとき「: 」で切れていた (改善ループ 153)
     } finally {
       busyRef.current = false;
     }

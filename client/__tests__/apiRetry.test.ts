@@ -78,6 +78,21 @@ describe('api.request 耐性 (#322)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3); // 1 + 2 retries
   });
 
+  // ★ 改善ループ 153: 本体の再起動中に「非JSON応答 (status 502)」がそのまま画面に出ていた
+  it('★ 非JSON の 502 が続いたら、利用者に読める文で失敗する (番号や「非JSON」を出さない)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(htmlRes(502)));
+    const err = await api.request('GET', '/rooms').catch((e) => e as Error);
+    expect((err as Error).message).toContain('再起動中か、混み合っています');
+    expect((err as Error).message).not.toMatch(/JSON|status|502/);
+  });
+
+  it('★ GET 以外の 503 (中身が JSON でない) も同じ文。404 などは番号つきのまま', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(htmlRes(503)));
+    await expect(api.request('POST', '/rooms', {})).rejects.toThrow('再起動中か、混み合っています');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(htmlRes(404)));
+    await expect(api.request('POST', '/rooms', {})).rejects.toThrow('リクエストに失敗しました (404)');
+  });
+
   it('GET は非JSON応答(502)をリトライし、回復後 200 を返す', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(htmlRes(502))
