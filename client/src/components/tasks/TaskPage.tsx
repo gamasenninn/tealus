@@ -165,7 +165,7 @@ function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const refetched = useRef(false);
   const lastOpen = useRef<number | null>(null);
   useEffect(() => {
-    if (status !== undefined) return;
+    if (status !== undefined) { refetched.current = false; return; }   // 残り以外の絞りでは数えない。印も下ろす (戻した瞬間に余分な合図が飛んだ。157)
     const n = tasks.filter((t) => t.status !== 'done' && t.section !== 'held').length;
     if (refetched.current && lastOpen.current !== null && lastOpen.current !== n) notifyTasksChanged();
     refetched.current = false;
@@ -234,7 +234,11 @@ function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
     try {
       // ひとことと期限は、入れたときだけ送る (「くわしく」を開かなければ今までと同じ中身)
       const note = newNote.trim();
+      const addedTo = newRoom || NO_ROOM;
       await api.addTask({ title, section: newSection, room_id: newRoom || null, ...(note ? { note } : {}), ...(newDue ? { due_date: newDue } : {}) });
+      // ★ 157: 部屋で絞ったまま、足す先に別の部屋を選んで足すと、足したものが絞りの外で見えなかった → 絞りを足した先に合わせる
+      //   (部屋のアプリは足す先を選べないので変わらない)
+      if (!appRoom && room && room !== addedTo) { setRoom(addedTo); setRoomLabel(addedTo === NO_ROOM ? '' : newRoomName); }
       closeAdd();
       notifyTasksChanged();
       // ★ 改善ループ 153: 絞りが「済み」などのまま足すと、足したもの (残りに入る) が見えず、欄が閉じるだけだった → 残りに戻す
@@ -251,7 +255,9 @@ function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
   const loadMyRooms = useCallback(() => {
     api.getRooms()
       .then((d) => setMyRooms((d.rooms || []).map((r) => ({ id: r.id, name: roomDisplayName(r, '1 対 1') }))))
-      .catch((err) => { setMyRooms([]); setError(err instanceof Error ? err.message : String(err)); });
+      // ★ 157: 失敗のときは「まだ引いていない」のままにする (次に「直す」「足す」を開いたとき引き直す)。空の一覧を入れると
+      //   「どの部屋にも入っていない」と読まれ、見出しの「＋」が全部消え、足す先が黙って部屋なしに変わった
+      .catch((err) => { setError(err instanceof Error ? err.message : String(err)); });
   }, []);
   // 部屋のアプリ: まだタスクの無い部屋でも名前を出せるように、最初に引いておく
   useEffect(() => { if (appRoom) loadMyRooms(); }, [appRoom, loadMyRooms]);

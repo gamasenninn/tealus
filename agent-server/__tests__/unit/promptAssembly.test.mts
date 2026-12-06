@@ -141,6 +141,7 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
     // ★ 改善ループ 154: 付けていない表 (organon) を「後述する」と指さない。指すのは実際に付く別名の表
     expect(out).not.toContain('後述する organon');
     expect(out).toContain('後述する「業務語彙の正規化');
+    expect(out).not.toContain('organon entry に類似');   // 2 つ目の言い換えも当たっていること (元の文が変わると黙って外れる)
     expect(buildDeepPrompt('R1', 'Q1', '', '', '', true, true)).toContain('後述する organon polyseme entries');
   });
 

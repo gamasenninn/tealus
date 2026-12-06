@@ -316,9 +316,13 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       setState('connected');
     } catch (err) {
       console.error('[transceiver] connect error:', err);
-      setState('error');
       // ★ 改善ループ 153: 失敗が画面に出なかった (ボタンの色が変わらないだけで、理由も「失敗した」も無かった)
-      void notify('トランシーバーにつながりませんでした。少し待ってもう一度お試しください。');
+      // ★ 157: 自分で切った・部屋を出た (つなぎかけを閉じた) ときは失敗ではない。知らせを出さず、'idle' を 'error' で上書きもしない
+      //   (つなぎかけで部屋を移ると、失敗していないのに「つながりませんでした」が、遅いと 15 秒後に別の画面の上に出た)
+      if (!intentionalCloseRef.current) {
+        setState('error');
+        void notify('トランシーバーにつながりませんでした。少し待ってもう一度お試しください。');
+      }
       cleanup();
     }
   }, [roomId, token, state, send, waitForMessage, consumeProducer, stopAudioLevelMonitor]);

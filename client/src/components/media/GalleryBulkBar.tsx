@@ -17,11 +17,13 @@ interface GalleryBulkBarProps {
   roomId: string;
   /** 選んだ投稿 (同じ投稿が何回入っていてもよい) */
   items: BulkItem[];
+  /** 送り始めた (前の結果の文を消すのに使う) */
+  onStart?: () => void;
   /** 終わった (途中で止まったときも)。結果の文と、どこまで済んだかを渡す */
   onDone: (text: string, result: BulkResult) => void;
 }
 
-function GalleryBulkBar({ roomId, items, onDone }: GalleryBulkBarProps) {
+function GalleryBulkBar({ roomId, items, onStart, onDone }: GalleryBulkBarProps) {
   const { rooms, fetchRooms } = useRoomStore();
   const confirm = useConfirm();
   const [mode, setMode] = useState<'forward' | 'move' | null>(null);
@@ -42,6 +44,7 @@ function GalleryBulkBar({ roomId, items, onDone }: GalleryBulkBarProps) {
 タグとリアクションは、移した先には付きません。${notOwn > 0 ? `\n自分の投稿でない ${notOwn} 件は、転送だけして元を残します。` : ''}`
       : `${posts.length} 件を「${name}」へ転送しますか?`;
     if (!(await confirm({ body, okLabel: move ? '移す' : '転送', danger: move }))) return;
+    onStart?.();
     setProgress(`0 / ${posts.length}`);
     const result = await runBulkForward(posts, move, {
       forward: (messageId) => api.forwardMedia(target.id, messageId),

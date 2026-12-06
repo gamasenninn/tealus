@@ -224,7 +224,7 @@ function MediaGallery() {
               aria-pressed={selecting ? !!(item.message_id && selected.has(item.message_id)) : undefined}
               onClick={() => {
                 if (selecting) {
-                  if (!canBulkForward(item)) setBulkResult('音声は、まとめて転送・移すことができません。');
+                  if (!canBulkForward(item)) setBulkResult(item.mime_type?.startsWith('audio/') || item.message_type === 'voice' ? '音声は、まとめて転送・移すことができません。' : 'この種類は、まとめて転送・移すことができません。');
                   else toggleSelected(item.message_id);
                   return;
                 }   // 選んでいる間は、開かずに印を付け外しする
@@ -283,7 +283,7 @@ function MediaGallery() {
       )}
 
       {selecting && (
-        <GalleryBulkBar roomId={roomId} items={selectedItems}
+        <GalleryBulkBar roomId={roomId} items={selectedItems} onStart={() => setBulkResult(null)}
           onDone={(text, result) => {
             setBulkResult(text);
             // ★ 改善ループ 154: 途中で止まったら、済んだ分だけ選択から外して選んだままにする (残りをもう一度流せる)。

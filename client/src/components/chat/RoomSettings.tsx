@@ -64,7 +64,8 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
     if (editingApp) {
       const at = list.findIndex((a) => a.url === editingApp.url && (a.title || '') === editingApp.title);
       if (at >= 0) setEditingAppIndex(at);
-      else { editingAppRef.current = null; setEditingAppIndex(null); setNewAppTitle(''); setNewAppUrl(''); }   // 直していたアプリが無くなった
+      // 自分の「更新」を保存している最中は、見出しが変わって見つからないのが当たり前 (終わったら更新の側が片づける)
+      else if (!appFormBusy.current) { editingAppRef.current = null; setEditingAppIndex(null); setNewAppTitle(''); setNewAppUrl(''); setError('直していたアプリが変わったので、直すのをやめました。もう一度「編集」から始めてください'); }   // 直していたアプリが無くなった・ほかの人が変えた
     }
   }, [currentRoom?.id, currentRoom?.app_urls]);
   // ★ 構造改善 6-4 (2026-12-03): ほかの写しも同じく、部屋の中身が変わったら合わせ直す。

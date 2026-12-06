@@ -466,8 +466,13 @@ function MessageInput({ roomId, transceiver, collapsible = false, onOverlapChang
   const handleMicClick = async () => {
     unlockAudio();   // ★ #562 タップの中で (await より前に) 音量ゲージの AudioContext を動かし始める (iPhone)
     // 事前チェック: insecure context (HTTPS 未対応) では mediaDevices が undefined になる
-    if (!window.isSecureContext || !navigator.mediaDevices) {
+    if (!window.isSecureContext) {
       showUploadError('マイクの利用には HTTPS 接続が必要です。HTTPS で再度アクセスするか、管理者に確認してください。', 8000);
+      return;
+    }
+    // ★ 157: 安全な接続なのにマイクの口が無い (LINE などのアプリ内ブラウザ)。以前は上と同じ「HTTPS 接続が必要です」が出ていた
+    if (!navigator.mediaDevices) {
+      showUploadError('このブラウザではマイクを使えません。Tealus のアプリか、Safari・Chrome で開いてください。', 8000);
       return;
     }
 

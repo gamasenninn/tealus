@@ -48,16 +48,32 @@ export function isDeliveryToolCall(item: ToolCallItemLike | null | undefined): b
 }
 
 /**
- * 途中経過らしい語。短い文 (空白を除いて 80 字まで) にこれがあれば、途中経過とみなす。
- * ★ 改善ループ 153: これからやる形・最中の形だけ。以前は語幹 (調べ・確認し・探し…) で、過去形の短い答え
- *   (「確認しました。在庫は 3 台です。」「調べたところ…」) まで途中経過に数え、締めの「以上です。」を 2 通目に出していた
+ * 途中経過か。短い文 (空白を除いて 80 字まで) で、次のどちらか:
+ *   - 待ってもらう言い方がある (お待ち・少々・時間がかかる・分かり次第 …)
+ *   - 調べる・確かめる・探す の語があり、かつ「答えの形」でない
+ * 「答えの形」= 済んだ言い方 (〜ました。/ 〜ましたが、/ 〜たところ、/ 〜た結果、) のあとに、中身の文 (…です・…ます・…ません) が続く。
+ *   例: 「確認しました。在庫は 3 台です。」「調べたところ、納品は 12 月 10 日の予定です。」「探しましたが、見つかりませんでした。」
+ *
+ * ★ 12-06 の経緯: 朝 (改善ループ 153) は語幹 (調べ・確認し・探し) だけで見ていて、過去形の短い答えまで途中経過に数え、
+ *   締めの「以上です。」を 2 通目に出していた → 語を「これからやる形」(調べます・確認します…) に絞った。
+ *   すると丁寧な言い方 (お調べします・確認しております・お探しします・確認してきます) が表から漏れ、そのあとの短い答えがまた
+ *   捨てられた (157 の見直し)。言い方を並べ尽くすのは無理なので、語幹に戻し、答えの形のほうを外す。
+ *   迷う形は途中経過の側に倒す (答えを捨てるより、締めの一言が 2 通目に出るほうが害が小さい)
  */
-const PROGRESS = /調べ(ます|ています|てみます|てきます)|調査(します|中)|確認(します|しています|してみます|いたします|中)|お待ち|少々|しばらく|取りかか|探(します|しています|してみます)|検索(します|しています|中)|読み取り中|読み込み中|作業中|処理中|作成します|進めます|始めます|開始します|見てみます|時間をください|お知らせします/;
+const WAIT = /お待ち|少々|しばらく|時間がかか|時間をください|お時間|分かり次第|後ほど|のちほど/;
+const WORKING = /調べ|確認|探し|検索|チェック|取りかか|読み取り中|読み込み中|作業中|処理中|作成します|進めます|始めます|開始します|見てみ|対応します/;
+const ANSWER_SHAPED = /(ました|ましたが|たところ|た結果)[、。].*(です|ます|ません|でした)/;
 /** 最後の答えが「もう別の形で届けた」ことを言う締め */
 const DONE_NOTE = /投稿しました|送りました|送信しました|お送りしました|添付しました|共有しました|回答しました/;
 /** 空白を除いた文が、途中経過か */
-function isProgressNote(textWithoutSpaces: string): boolean {
-  return textWithoutSpaces.length > 0 && textWithoutSpaces.length <= 80 && PROGRESS.test(textWithoutSpaces);
+export function isProgressNote(textWithoutSpaces: string): boolean {
+  if (textWithoutSpaces.length === 0 || textWithoutSpaces.length > 80) return false;
+  return WAIT.test(textWithoutSpaces) || (WORKING.test(textWithoutSpaces) && !ANSWER_SHAPED.test(textWithoutSpaces));
+}
+
+/** 文の数 (句点・感嘆符・疑問符で区切る)。締めの一言か、中身のある答えかを分けるのに使う */
+function sentenceCount(textWithoutSpaces: string): number {
+  return textWithoutSpaces.split(/[。！？!?]/).filter((part) => part.length > 0).length;
 }
 
 /** 最後の答えが、送った文の合計のこの倍より長ければ「答えの本体はまだ届いていない」とみなす */
@@ -89,7 +105,8 @@ export function finalAlreadyDelivered(finalText: string, sentTexts: string[], de
   //   (締めとみなすのは短い文だけ。長い答えの中にたまたま「送りました」があっても、答えとして投稿する)
   // ★ 改善ループ 153: 締めの語だけで決めていたので、「見積もりは山田さんが昨日送りました。」のような短い本物の答えや、
   //   別の部屋へ送って「営業部の部屋に投稿しました。」と締める形が捨てられ、「確認します」で止まって見えた。渡した事実も見る
-  if (sent.every(isProgressNote)) return deliveredFile && final.length <= 60 && DONE_NOTE.test(finalText);
+  // ★ 改善ループ 157: 締めとみなすのは 1 文だけのとき。「画像を送りました。在庫は 3 台です。」のように中身が続くなら、答えとして投稿する
+  if (sent.every(isProgressNote)) return deliveredFile && final.length <= 60 && sentenceCount(final) <= 1 && DONE_NOTE.test(finalText);
   const sentTotal = sent.reduce((n, t) => n + t.length, 0);
   return final.length <= sentTotal * FINAL_IS_MAIN_RATIO;
 }

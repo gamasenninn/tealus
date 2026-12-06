@@ -126,6 +126,23 @@ describe('★ 自分の部屋へ送ったあとの「最後の答え」を捨て
       expect(finalAlreadyDelivered('3 件です。', ['対応します。完了したらお知らせします'])).toBe(false);
     });
 
+    // ★ 改善ループ 157: 語を「これからやる形」に絞った直しが、丁寧な言い方を表から漏らした (途中経過のあとの短い答えがまた捨てられた)
+    it('★ 丁寧な言い方の途中経過のあとも、短い答えを投稿する', () => {
+      for (const note of ['お調べします。', 'お調べいたします。', '確認しております。', '調べております。', '確認させていただきます。', 'お探しします。',
+        '確認してきます。', '検索いたします。', 'チェックします。', '調べてみましょう。', '確認しました。少し時間がかかりそうです。']) {
+        expect([note, finalAlreadyDelivered('在庫は3台です。', [note])]).toEqual([note, false]);
+      }
+    });
+
+    it('★ 「お知らせします」で始まる短い答えは途中経過ではない (締めの一言を 2 通目に出さない)', () => {
+      expect(finalAlreadyDelivered('以上です。', ['年末の休みをお知らせします。12/29〜1/3 です。'])).toBe(true);
+    });
+
+    it('★ ファイルを渡していても、中身が続く答えは投稿する (締めとみなすのは 1 文だけのとき)', () => {
+      expect(finalAlreadyDelivered('画像を送りました。在庫は3台です。', ['確認します。'], true)).toBe(false);
+      expect(finalAlreadyDelivered('PDF を添付しました。', ['確認します。'], true)).toBe(true);
+    });
+
     it('isDeliveryToolCall: ファイル・画像を渡す道具の成功だけ', () => {
       expect(isDeliveryToolCall({ tool: 'send_file', status: 'completed' })).toBe(true);
       expect(isDeliveryToolCall({ tool: 'send_image' })).toBe(true);

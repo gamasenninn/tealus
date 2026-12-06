@@ -155,5 +155,6 @@
 }
 
 /* ★ 改善ループ 154: キーボードが出たとき、題と検索欄が画面の上に切れないように (見えている高さに収める) */
-.forward-modal { max-height: calc(var(--vvh, 100vh) * 0.9); display: flex; flex-direction: column; }
-.forward-modal .forward-room-list { flex: 1 1 auto; min-height: 96px; max-height: none; overflow-y: auto; }
+/* ★ 157: .modal-box.forward-modal と重ねて書く。束ねた CSS では common.css の .modal-box { max-height: 80vh } が後ろに来て、同じ強さだと負けた */
+.modal-box.forward-modal { max-height: calc(var(--vvh, 100vh) * 0.9); display: flex; flex-direction: column; }
+.modal-box.forward-modal .forward-room-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }

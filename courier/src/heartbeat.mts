@@ -22,7 +22,7 @@ export function heartbeatInfo(reports: BridgeReport[], now: number, startedAt?: 
   const problems: string[] = [];
   // ★ 改善ループ 155: 名簿にあるのに配っていない班 (鍵を取れなかった・auth.json が無い) を知らせる。以前は記録に 1 行出るだけで、
   //   全部の班が外れても「始めます: (なし)」のまま正常な鼓動を送り続け、見張りは鳴らなかった (便は黙って溜まる)
-  if (notDelivering.length) problems.push(`名簿にあるのに配っていない班があります: ${notDelivering.join(', ')} (起動のときに鍵を取れなかった・設定が足りない。courier.log の「配りません」)`);
+  if (notDelivering.length) problems.push(`名簿にあるのに配っていない班があります: ${notDelivering.join(', ')} (起動のときに鍵を取れなかった・設定が足りない。配達役が 2 つ起きていないかも見てください。courier.log の「配りません」)`);
   const bridges: Record<string, BridgeBeat> = {};
   for (const r of reports) {
     bridges[r.project] = r.since === null

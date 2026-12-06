@@ -159,6 +159,7 @@ describe('quietQuery (記録に書く URL)', () => {
     expect(quietQuery('/api/bot/search?q=%E5%B1%B1%E7%94%B0&limit=10')).toBe('/api/bot/search?q=<2 字>&limit=10');
     expect(quietQuery('/api/rooms/r1/prompts/history?targets=a,b,c&limit=5')).toBe('/api/rooms/r1/prompts/history?targets=<5 字>&limit=5');
     expect(quietQuery('/api/bot/search?q=a+b')).toBe('/api/bot/search?q=<3 字>');
+    expect(quietQuery('/api/admin/dictionary?search=abc&page=2')).toBe('/api/admin/dictionary?search=<3 字>&page=2');   // 改善ループ 157
   });
 
   it('問い合わせの無い URL・値の無い鍵・崩れた形はそのまま通す (落ちない)', () => {

@@ -60,13 +60,16 @@ function deniedReason(body: unknown): string {
  * 記録に書く URL。検索語 (q) と宛先の並び (targets) の値は字数だけにする (改善ループ 155)。
  * ★ 以前は問い合わせの文字列ごと書いていたので、AI が探した語 (人名・品名) が記録に残った。ほかの鍵 (limit・since など) は調べるのに要るのでそのまま
  */
+/** 人が打った文がそのまま入る鍵 (検索語・宛先の並び・管理画面の辞書の検索) */
+const FREE_TEXT_KEYS = new Set(['q', 'targets', 'search']);
 export function quietQuery(url: string): string {
   const at = url.indexOf('?');
   if (at < 0) return url;
   const kept = url.slice(at + 1).split('&').map((pair) => {
     const eq = pair.indexOf('=');
-    const key = eq < 0 ? pair : pair.slice(0, eq);
-    if (eq < 0 || (key !== 'q' && key !== 'targets')) return pair;
+    let key = eq < 0 ? pair : pair.slice(0, eq);
+    try { key = decodeURIComponent(key); } catch { /* 崩れた鍵はそのまま比べる */ }
+    if (eq < 0 || !FREE_TEXT_KEYS.has(key)) return pair;
     let value = pair.slice(eq + 1);
     try { value = decodeURIComponent(value.replace(/[+]/g, ' ')); } catch { /* 形が崩れていたら、そのままの長さで数える */ }
     return `${key}=<${value.length} 字>`;
