@@ -42,6 +42,10 @@ export const NON_AUTH_PATTERNS: AuthFailPattern[] = [
   //   2026-09-11 の採用者環境では、この 400 本文の**あとに** codex_models_manager の行が出た。
   //   後ろの両義な行に先に当たると、**確実に言えることを曖昧な案内に落としてしまう**。
   { kind: 'model_not_supported', re: /not supported when using Codex with a ChatGPT account/i },
+  // ★ 2026-12-06 (サポート班から、採用者の環境): 回線が細いと、モデル一覧の取得は「時間切れ」で失敗する。
+  //   その行にも codex_models_manager が付くので、下の両義な形より先に見る (でないと「codex を更新して」と案内し、
+  //   更新しても直らない)。★ `Reconnecting...` の行では決めない (サインイン切れのときにも出る)
+  { kind: 'models_refresh_timed_out', re: /failed to refresh available models:[^\n]{0,200}?(?:timed out|timeout)/i },
   // ★★★ #431: 名前を `cli_outdated` から変えた。**これは観測であって、原因ではない。**
   //   2026-09-06 は確かに CLI が古かったが、2026-09-11 は **CLI は新しく、モデルが使えなかった**。
   //   ★ 同じ行が 2 つの原因で出る以上、名前でも案内でも原因を断定しない。
@@ -110,6 +114,11 @@ export function buildCodexErrorUserMessage(result: CodexAuthErrorResult): string
     // ★ 断定してよい形。相手 (OpenAI) が「使えない」と名指ししている
     return 'そのモデルは ChatGPT アカウントの codex では使えません。'
       + 'サーバーの設定 (AGENT_LIGHT_MODEL / AGENT_DEEP_CODEX_MODEL) を確認してください。';
+  }
+  if (result.kind === 'models_refresh_timed_out') {
+    // ★ 通信が遅いだけ。モデル名も codex の版も指さない (指すと、直らない作業に回す)
+    return 'OpenAI との通信が時間内に終わりませんでした (モデル一覧の取得)。少し待ってから、もう一度送ってください。'
+      + '続くときはサーバーの回線を確認してください。';
   }
   if (result.kind === 'models_refresh_failed') {
     // ★★★ #431: 両義なので両方出す。★ 順番は「安い方から」——

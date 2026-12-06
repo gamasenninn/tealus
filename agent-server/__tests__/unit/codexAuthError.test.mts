@@ -293,3 +293,42 @@ describe('道具 (MCP) が起動しなかった', () => {
     expect(msg).not.toMatch(/required MCP/);
   });
 });
+
+/**
+ * 2026-12-06 サポート班から (採用者の環境): 回線が細く、モデル一覧の取得が時間切れになっていた。
+ *   行に codex_models_manager が付くので「モデル名を確かめて・codex を更新して」と案内し、
+ *   採用者が codex の更新を 2 回試した (直らない)。時間切れは別の案内にする
+ */
+describe('detectCodexAuthError — モデル一覧の取得の時間切れは、codex の更新に回さない (2026-12-06)', () => {
+  const TIMED_OUT =
+    '2026-12-06T03:10:11.000000Z ERROR codex_models_manager::manager: failed to refresh available models: request timed out';
+
+  test('★★ 時間切れは models_refresh_timed_out と分類する (認証切れでもない)', () => {
+    const r = detectCodexAuthError(TIMED_OUT);
+    expect(r.isAuth).toBe(false);
+    expect(r.kind).toBe('models_refresh_timed_out');
+  });
+
+  test('★★ 案内は「待ってもう一度」で、codex の更新・モデル名・ログインを指さない', () => {
+    const msg = buildCodexErrorUserMessage(detectCodexAuthError(TIMED_OUT));
+    expect(msg).toMatch(/時間内に終わりませんでした/);
+    expect(msg).toMatch(/もう一度/);
+    expect(msg).not.toMatch(/codex を更新|AGENT_LIGHT_MODEL|サインイン|ログイン/);
+  });
+
+  test('★ 解釈できなかったほう (decode) は、これまでどおり models_refresh_failed', () => {
+    const r = detectCodexAuthError('ERROR codex_models_manager::manager: failed to refresh available models: '
+      + 'stream disconnected before completion: failed to decode models response: unknown variant `max`');
+    expect(r.kind).toBe('models_refresh_failed');
+  });
+
+  test('★ 「使えないモデル」と名指しされているときは、時間切れの行が混ざってもそちらを言う', () => {
+    const r = detectCodexAuthError("The 'x' model is not supported when using Codex with a ChatGPT account.\n" + TIMED_OUT);
+    expect(r.kind).toBe('model_not_supported');
+  });
+
+  test('★ 再接続の行だけでは決めない (サインイン切れのときにも出る)', () => {
+    expect(detectCodexAuthError('Reconnecting... 2/5').kind).toBe(null);
+    expect(detectCodexAuthError('Reconnecting... 5/5\nFailed to refresh token: Your session has ended').isAuth).toBe(true);
+  });
+});
