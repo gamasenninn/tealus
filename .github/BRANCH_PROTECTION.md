@@ -17,6 +17,8 @@ Tealus は v0.1.0 公開前まで Private のため、公開時に Public 化と
 - ✅ CI 9 ジョブ（server-test の RLS なし・あり / client-build / dashboard-build / agent-server-test / courier-test / rtc-server-typecheck / cli-test / upgrade-walk）の green を必須化
   - ★ upgrade-walk (前のタグの DB から上げる道) は 2026-12-03 18:1x に足した (12-03 に 6 回とも緑・1 回 30 秒ほど。小野さん「OK すすめて」)
 - ★ ジョブの名前は matrix の値で決まる (例: `server-test (24, off)`)。matrix を変えたら名前も変わるので、ここと GitHub の設定を合わせて直す (2026-12-02: #673 で server-test に rls の matrix を足してから、必須の `server-test (24)` がどの実行にも無くなっていた)
+- ★ 2026-12-06: server-test は 3 つに割って並べる (RLS なし・あり × 3 = 6 本)。必須にするのは、6 本の結果をまとめる `server-test-all` の 1 本 (割る数を変えても、ここと GitHub の設定を直さなくてよい)。
+  ★ 保護の設定を変える順: 新しい workflow の commit を枝 `ci` で緑にする → 保護を入れ替える (下の適用コマンド) → main へ進める。先に保護だけ変えると、どの commit も main に入らなくなる
 - ✅ Linear history のみ（squash / rebase merge、merge commit 不可）
 - ✅ Force push / branch 削除を禁止
 - ✅ `enforce_admins: true`: 管理者 (owner) も CI が緑の commit しか main に入れられない。★ 緊急で外すときは GitHub の設定で一時的に false にし、戻す
@@ -38,7 +40,7 @@ gh api -X PUT repos/gamasenninn/tealus/branches/main/protection \
 
 ```bash
 gh api repos/gamasenninn/tealus/branches/main/protection | jq '.required_status_checks.contexts'
-# → ["server-test (24, off)", "server-test (24, on)", ...]
+# → ["server-test-all", "client-build (24)", ...]
 ```
 
 ## 関連リポ

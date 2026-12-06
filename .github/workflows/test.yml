@@ -17,6 +17,9 @@ jobs:
         node-version: [24]
         # #673 RLS: off = 今の本番と同じ 1 つの口座 / on = 口座 3 つ・RLS を効かせる (docs/17)。並べて流す
         rls: ['off', 'on']
+        # ★ 2026-12-06: テストを 3 つに割って並べる (jest --shard)。1 本で約 7 分かかり、CI 1 回のほぼ全部を占めていた。
+        #   割り方はファイルの道から決まる (毎回同じ)。main の保護は下の server-test-all 1 本を必須にする (割る数を変えても保護を直さなくてよい)
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16-alpine
@@ -46,10 +49,12 @@ jobs:
         run: npm ci
 
       - name: License check (fail on GPL/AGPL)
+        if: matrix.shard == 1   # 割った 3 本で同じ確かめをくり返さない
         working-directory: server
         run: npm run license-fail-on-gpl
 
       - name: Typecheck server (tsc --noEmit)
+        if: matrix.shard == 1
         working-directory: server
         run: npm run typecheck
 
@@ -83,7 +88,20 @@ jobs:
           # OpenAI SDK がモジュール load 時に apiKey を要求するため dummy 値を設定
           # テストは実 API を叩かない（モックまたはスキップ）
           OPENAI_API_KEY: dummy-key-for-ci
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/3
+
+  # ★ server-test の 6 本 (RLS なし・あり × 3 つ割り) の結果を 1 本にまとめる。main の保護が必須にするのはこの 1 本。
+  #   ★ if: always() が要る: 無いと、前の job が落ちたときこの job は「飛ばした」になり、GitHub は飛ばした必須チェックを通してしまう
+  server-test-all:
+    if: always()
+    needs: server-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All server-test shards passed
+        run: |
+          echo "server-test: ${{ needs.server-test.result }}"
+          test "${{ needs.server-test.result }}" = "success"
 
   client-build:
     runs-on: ubuntu-latest
