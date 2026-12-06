@@ -170,6 +170,8 @@ router.get('/gallery', authenticate, requireMember, async (req, res) => {
     let paramIdx = 2;
 
     if (tag) {
+      // ID の形でない値は 400 (改善ループ 156。以前は DB が断って 500 になった)
+      if (typeof tag !== 'string' || !isUuid(tag)) return res.status(400).json({ error: badIdMessage(String(tag)) });
       conditions.push(`mt.tag_id = $${paramIdx++}`);
       params.push(tag);
     }

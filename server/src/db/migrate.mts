@@ -78,6 +78,31 @@ export async function grantAppRole(client: pg.PoolClient, roles: string | string
 }
 
 /**
+ * 053 が PUBLIC から外した 2 つを、外し直す (改善ループ 156)。何度流しても同じ結果。
+ *
+ * ★ バックアップから `pg_restore --no-privileges` で戻すと (docs/upgrade-guide「壊れたときの復元」)、関数は PUBLIC から呼べる状態に戻り、
+ *   DB 単位の「一時の表を作る権限」はもともとダンプに入らない。台帳には 053 が適用済みと残るので 053 は流れず、
+ *   下の grantAppRole は渡すだけだった → 壊れはしないが、守りが黙って緩んだ状態で動き出す。権限を渡し直すときに、ここも外し直す
+ */
+export async function revokePublicDefaults(client: pg.PoolClient): Promise<void> {
+  await client.query(`DO $$
+DECLARE f record;
+BEGIN
+  FOR f IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND left(p.proname, 4) = 'app_' LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f.sig);
+  END LOOP;
+END $$`);
+  await client.query(`DO $$
+BEGIN
+  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'REVOKE TEMPORARY できませんでした (DB の持ち主で流してください)';
+END $$`);
+}
+
+/**
  * #674 agent-server 専用の口座 (12-02 小野さん A): agent-server が使う表だけを渡す。
  * ★ agent-server の表を足したら AGENT_READ / AGENT_WRITE にも足す (足さないと agent-server が permission denied で落ちる)
  */
@@ -153,7 +178,7 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
     }
 
     if (pending.length === 0) {
-      if (opts.grantTo) await grantAppRole(client, opts.grantTo);
+      if (opts.grantTo) { await revokePublicDefaults(client); await grantAppRole(client, opts.grantTo); }
       if (opts.grantAgent) await grantAgentRole(client, opts.grantAgent);
       log('適用済みです (未適用の migration はありません)');
       return;
@@ -175,7 +200,7 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
       }
       log(`  Done: ${file}`);
     }
-    if (opts.grantTo) await grantAppRole(client, opts.grantTo);
+    if (opts.grantTo) { await revokePublicDefaults(client); await grantAppRole(client, opts.grantTo); }
     if (opts.grantAgent) await grantAgentRole(client, opts.grantAgent);
     log(`${pending.length} 件の migration を適用しました。`);
   } finally {

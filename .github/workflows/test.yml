@@ -10,6 +10,7 @@ on:
 jobs:
   server-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +87,7 @@ jobs:
 
   client-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -122,6 +124,7 @@ jobs:
 
   dashboard-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -159,6 +162,7 @@ jobs:
 
   agent-server-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -196,6 +200,7 @@ jobs:
   courier-test:
     # 配達役 (docs/12、2026-11-19)。本体・agent-server とは別の包み
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -229,6 +234,7 @@ jobs:
 
   rtc-server-typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -276,6 +282,7 @@ jobs:
 
   cli-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     strategy:
       fail-fast: false
       matrix:
@@ -306,6 +313,7 @@ jobs:
   #   ★ 2026-12-03 18:1x に必須のチェックに入れた (6 回とも緑を見てから。.github/branch-protection.json)
   upgrade-walk:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     steps:
       - uses: actions/checkout@v7
         with:
@@ -329,6 +337,7 @@ jobs:
   #   本体は e2e/start-server.mts が使い捨ての DB (名前が e2e で始まるものだけ) で起こす。★ まだ必須のチェックには入れていない
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
     services:
       postgres:
         image: postgres:16-alpine

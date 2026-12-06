@@ -18,6 +18,18 @@ describe('AIの班', () => {
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
   });
 
+  // ★ 改善ループ 156: 鼓動の中身は送った側の自己申告。形の違う行で画面ごと落ちていた
+  it('★ 形の違う鼓動 (班の中身が無い・problem が文字でない) が混ざっても落ちず、読める行だけを出す', async () => {
+    api.getAdminCourier.mockResolvedValue({ couriers: [{
+      user_id: 'c9', display_name: '形の違う送り主', last_seen: new Date(NOW - 30_000).toISOString(),
+      info: { bridges: { x: null, y: 'idle', lp: { state: 'idle', pending: 0 } }, problem: { a: 1 } },
+    }] });
+    render(<CourierStatus />);
+    expect(await screen.findByText('lp')).toBeTruthy();
+    expect(screen.queryByText('x')).toBeNull();
+    expect(document.body.textContent).not.toContain('object Object');
+  });
+
   it('★ 班ごとに状態を日本語で、新着と「いつから」を並べる。problem を上に出す', async () => {
     api.getAdminCourier.mockResolvedValue({ couriers: [{
       user_id: 'c1', display_name: '配達役', last_seen: new Date(NOW - 30_000).toISOString(),

@@ -913,6 +913,8 @@ docker compose up -d postgres
 docker exec -it tealus_postgres psql -U tealus -c "ALTER USER tealus PASSWORD '<server/.env の DB_PASSWORD>'"
 ```
 
+★ **RLS を効かせている (`RLS_CONTEXT=1`) なら、ここで入れるのは `DB_OWNER_PASSWORD` の値** (12-06 追記)。`tealus` は表の持ち主の口座で、`DB_PASSWORD` は本体用の口座 (下の `rls-roles.sql` で作る) のものです。取り違えると、次の `npm run migrate` が接続できません。
+
 ★ この節の `tealus_postgres` も、本番用の構成では `tealus_postgres_prod` です (上の「コンテナ名は構成で違います」)。
 
 ダンプを戻します (形式で 2 通り):
@@ -929,10 +931,12 @@ docker exec -i tealus_postgres psql -U tealus tealus < backup.sql
 そのあと `cd server && npm run migrate`。ダンプには適用済みの台帳 (`schema_migrations`) も入っているので、ダンプより新しい migration だけが流れます。
 
 ★ **RLS を効かせている (`RLS_CONTEXT=1`) なら、戻したあと 2 つ足す** (2026-12-03、docs/17 §3.1):
-1. **口座はダンプに入らない。** 新しい DB の入れ物に戻したときは、口座を作り直す (前と同じパスワードを `server/.env`・`agent-server/.env` から写して渡す):
+1. **口座はダンプに入らない。** 新しい DB の入れ物に戻したときは、口座を作り直す (前と同じパスワードを `.env` から写して渡す。`app_password` = `server/.env` の `DB_PASSWORD`、`system_password` = `server/.env` の `DB_SYSTEM_PASSWORD`、`agent_password` = `agent-server/.env` の `DB_PASSWORD`):
    `psql -v app_password='…' -v system_password='…' -v agent_password='…' -f server/scripts/rls-roles.sql` (表の持ち主で)
 2. **表の権限は `--no-privileges` で落ちる。** `server/.env` に `DB_OWNER_USER` がある状態で `npm run migrate` を流すと、流す migration が無くても権限を渡し直す (`migrate.mts` の grantTo・grantAgentRole)。
-   これを忘れると、本体は起動しても「何も見えない・書けない」(エラーではなく 0 行) になる
+   これを忘れると、本体は起動しても「何も見えない・書けない」(エラーではなく 0 行) になる。
+   ★ このとき migrate は、053 が PUBLIC から外した 2 つ (決まりの関数を呼ぶ権限・一時の表を作る権限) も外し直す (12-06、`migrate.mts` の revokePublicDefaults。それまでは `--no-privileges` で戻すと、この 2 つが緩んだまま動き出した)
+3. **部屋ごとの AI の設定を戻す。** バックアップの `secrets\<日時>\_room-configs` を、`agent-server/.env` の `AGENT_WORKSPACE_ROOT` の下の `_room-configs` へ置く (置かないと、部屋の AI の設定が全部既定に見える)。`.claude/cc-tealus.*.json` (CC ブリッジの設定) も同じ `secrets` にある
 - RLS を効かせていない (口座 1 つ) なら、どちらも要らない
 
 ### 4. メディアを戻す

@@ -73,14 +73,18 @@ function CourierStatus() {
       {error && <div className="admin-error">{error}</div>}
       {items.length === 0 ? <p>配達役の鼓動がまだありません (配達役が動いていないか、動き出したばかりです)</p> : items.map((c) => {
         const stale = now - new Date(c.last_seen).getTime() >= STALE_MS;
-        const bridges: Array<[string, CourierBridgeBeat]> = Object.entries(c.info?.bridges ?? {});
+        // ★ 改善ループ 156: 鼓動の中身は送った側の自己申告。形の違う行 (班の中身が無い・状態が文字でない) は飛ばす
+        //   (形が違うと、ここで例外になって「AIの班」の画面ごと落ちた)
+        const rawBridges = c.info?.bridges && typeof c.info.bridges === 'object' ? c.info.bridges : {};
+        const bridges = (Object.entries(rawBridges) as Array<[string, CourierBridgeBeat]>).filter(([, b]) => !!b && typeof b === 'object' && typeof b.state === 'string');
+        const problem = typeof c.info?.problem === 'string' ? c.info.problem : '';
         return (
           <div key={c.user_id} style={{ marginBottom: 24 }}>
             <p>
               {c.display_name} の最後の鼓動: {formatAdminDateTime(c.last_seen, { year: false })}
             </p>
             {stale && <div className="admin-error">★ 鼓動が 5 分以上来ていません。配達役が止まっているかもしれません (下の一覧は止まる前の様子です)</div>}
-            {c.info?.problem && <div className="admin-error">★ {c.info.problem}</div>}
+            {problem && <div className="admin-error">★ {problem}</div>}
             {bridges.length === 0 ? <p>届けている班がありません</p> : (
               <div className="admin-user-list"><table>
                 <thead><tr><th>班</th><th>状態</th><th>新着</th><th>この状態はいつから</th></tr></thead>

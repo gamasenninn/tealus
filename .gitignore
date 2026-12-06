@@ -5,6 +5,9 @@ node_modules/
 .env
 .env.local
 .env.test
+# 手で取った .env の控え (鍵が入る。この repo は公開。12-06 に server/.env.bak-… が未追跡で見えていた)
+.env.bak*
+*.env.bak*
 scripts/.env.trx
 
 # MCP / Agent server secrets

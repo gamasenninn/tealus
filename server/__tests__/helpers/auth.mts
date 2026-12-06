@@ -33,13 +33,26 @@ interface TestUser {
  *   role は 'user' (個別テストで admin が必要なら DB UPDATE する)。
  * ★ app を読み込むのは、本体の設定 (src/env.mts など) をテストと同じ順で確定させるため。
  */
+/**
+ * 同じパスワードのハッシュは、テストのファイルの中で 1 回だけ作って使い回す (改善ループ 156)。
+ * ★ CI 1 回 約 9 分 45 秒のほぼ全部が server のテストで、利用者を作るたびの bcrypt (本物と同じ 10 段、1 回 40〜60ms) が
+ *   1 周で約 2,700 回 = 推定 160 秒を占めていた。段数は本物のまま (ログインのとき「段数が足りないので作り直す」道を踏ませない)。
+ *   同じハッシュを何人かが持つだけで、確かめる中身 (ログインできる・できない) は変わらない
+ */
+const hashCache = new Map<string, Promise<string>>();
+function hashOnce(password: string): Promise<string> {
+  let hash = hashCache.get(password);
+  if (!hash) { hash = bcrypt.hash(password, SALT_ROUNDS); hashCache.set(password, hash); }
+  return hash;
+}
+
 export async function createTestUser(overrides: CreateTestUserOverrides = {}): Promise<TestUser> {
   const data = {
     login_id: overrides.login_id || 'EMP' + Math.random().toString(36).slice(2, 8).toUpperCase(),
     display_name: overrides.display_name || 'テストユーザー',
     password: overrides.password || 'password123',
   };
-  const password_hash = await bcrypt.hash(data.password, SALT_ROUNDS);
+  const password_hash = await hashOnce(data.password);
   const { rows: [user] } = await getTestPool().query<TestUser['user']>(
     `INSERT INTO users (login_id, display_name, password_hash, role)
      VALUES ($1, $2, $3, 'user')
