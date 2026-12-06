@@ -134,9 +134,8 @@ export function describeToolCall(item: ToolCallLike): { level: 'info' | 'warn'; 
     return { level: 'warn', line: `[LightV2] mcp_tool_call TOOL_ERROR: server=${server} tool=${tool} status=${status} text=${firstText.slice(0, 200)}` };
   }
   const json = item.result ? JSON.stringify(item.result) : '';
-  const resultPreview = json ? json.slice(0, 200) : '(no result)';
   // ★ 結果の大きさを残す (改善ループ 15 回目)。毎段の入力に積まれるので、費用の主な出どころを後から言えるように
-  return { level: 'info', line: `[LightV2] mcp_tool_call OK: server=${server} tool=${tool} status=${status} bytes=${Buffer.byteLength(json)} result=${resultPreview}` };
+  return { level: 'info', line: `[LightV2] mcp_tool_call OK: server=${server} tool=${tool} status=${status} bytes=${Buffer.byteLength(json)}${json ? '' : ' (no result)'}` };   // ★ 改善ループ 155: 成功した結果の頭 200 字 (投稿の本文・文字起こし・資料の中身) は書かない。大きさで足りる
 }
 
 /**
@@ -428,7 +427,7 @@ ${todayLine()}`;
             if (mapped) {
               await botApi.pushStatus(roomId, mapped.status, mapped.message).catch(() => {});
               const startedItem = event.item as ThreadItem & { tool?: string; command?: string };
-              logger.info(`[LightV2] tool start: ${event.item.type} (${startedItem.tool || startedItem.command || ''})`);
+              logger.info(`[LightV2] tool start: ${event.item.type} (${(startedItem.tool || startedItem.command || '').slice(0, 120)})`);   // シェルの文は切っていなかった (最大 723 字。改善ループ 155)
             }
           } else if (event.type === 'item.completed') {
             if (event.item.type === 'agent_message') {

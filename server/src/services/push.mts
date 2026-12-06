@@ -99,7 +99,7 @@ async function sendPushToUser__inner(userId: string, payload: PushPayload): Prom
         WHERE ps.user_id = $1 AND ps.is_active = true AND u.is_active = true`,
       [userId]
     );
-    logger.debug(`push: user=${userId} subscriptions=${result.rows.length} title=${payload.title}`);
+    logger.debug(`push: user=${userId} subscriptions=${result.rows.length}`);   // 題 (送り主の名前・部屋名) は書かない (改善ループ 155)
     // ★ 送り先が無ければ未読も数えない (2026-09-28)。数えていた頃は送らない人の分まで集計が走り、
     //   テストでは裏に残ったこの集計が次のテストの TRUNCATE とデッドロックしていた
     if (result.rows.length === 0) return;

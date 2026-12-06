@@ -8,7 +8,7 @@
  */
 import express from 'express';
 import request from 'supertest';
-import { requestLog } from '../../src/middleware/requestLog.mts';
+import { requestLog, quietQuery } from '../../src/middleware/requestLog.mts';
 import { logger } from '../../src/utils/logger.mts';
 import { resetRequestFlood } from '../../src/middleware/requestFlood.mts';
 
@@ -150,5 +150,20 @@ describe('成功した鼓動は記録に書かない (改善ループ 149)', () 
     expect(isQuietSuccess('POST', '/api/bot/heartbeat', 500)).toBe(false);
     expect(isQuietSuccess('GET', '/api/bot/heartbeat', 200)).toBe(false);
     expect(isQuietSuccess('POST', '/api/bot/push', 200)).toBe(false);
+  });
+});
+
+// ★ 改善ループ 155: 記録に書く URL から、検索語と宛先の並びの中身を落とす (字数だけ残す)
+describe('quietQuery (記録に書く URL)', () => {
+  it('★ q と targets の値は字数だけ。ほかの鍵はそのまま', () => {
+    expect(quietQuery('/api/bot/search?q=%E5%B1%B1%E7%94%B0&limit=10')).toBe('/api/bot/search?q=<2 字>&limit=10');
+    expect(quietQuery('/api/rooms/r1/prompts/history?targets=a,b,c&limit=5')).toBe('/api/rooms/r1/prompts/history?targets=<5 字>&limit=5');
+    expect(quietQuery('/api/bot/search?q=a+b')).toBe('/api/bot/search?q=<3 字>');
+  });
+
+  it('問い合わせの無い URL・値の無い鍵・崩れた形はそのまま通す (落ちない)', () => {
+    expect(quietQuery('/api/rooms')).toBe('/api/rooms');
+    expect(quietQuery('/api/x?q')).toBe('/api/x?q');
+    expect(quietQuery('/api/x?q=%E5')).toBe('/api/x?q=<3 字>');
   });
 });

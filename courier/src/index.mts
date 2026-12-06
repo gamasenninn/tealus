@@ -66,10 +66,12 @@ async function main(): Promise<void> {
   if (authProblem) log(`★ ${authProblem} (HTTP で取り寄せる班・鼓動は動きません)`);
   const bridges: Bridge[] = [];
   const httpProjects: string[] = [];
+  /** 名簿にあるのに配らない班 (鼓動で知らせる。改善ループ 155) */
+  const notDelivering: string[] = [];
   for (const b of loaded.bridges) {
     // ★ 段階 3 は取り寄せにログインが要る。auth.json が無ければその班は配らない (古い写しで配り続けない)
-    if (b.queue === 'http' && !auth) { log(`${b.project}: 便を HTTP で取り寄せる班ですが auth.json が無い・使えないので配りません`); continue; }
-    if (!acquireLock(COURIER_DIR, b.project)) { log(`${b.project}: 別の配達役が鍵を持っているので配りません`); continue; }
+    if (b.queue === 'http' && !auth) { log(`${b.project}: 便を HTTP で取り寄せる班ですが auth.json が無い・使えないので配りません`); notDelivering.push(b.project); continue; }
+    if (!acquireLock(COURIER_DIR, b.project)) { log(`${b.project}: 別の配達役が鍵を持っているので配りません`); notDelivering.push(b.project); continue; }
     // ★ herdr-ssh (docs/12 §13): 相手の PC の herdr を SSH で呼ぶ。判断 (状態の読み方・打ち方) は手元の herdr と同じ
     const courier = b.adapter === 'herdr-ssh'
       ? herdrCourier(sshRun(run, { host: b.host!, user: b.user! }), b.agent, { bin: b.herdr! })
@@ -123,7 +125,7 @@ async function main(): Promise<void> {
     if (sendHb && (since >= HEARTBEAT_MS || (changed && since >= HEARTBEAT_MIN_GAP_MS))) {
       lastHb = Date.now();
       changed = false;
-      const ok = await sendHb(heartbeatInfo([...latest.values()], Date.now(), STARTED_AT));
+      const ok = await sendHb(heartbeatInfo([...latest.values()], Date.now(), STARTED_AT, notDelivering));
       if (!ok) log('鼓動を送れませんでした (配達は続けます)');
     }
     await new Promise((r) => setTimeout(r, TICK_MS));

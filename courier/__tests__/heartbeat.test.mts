@@ -25,6 +25,11 @@ describe('heartbeatInfo', () => {
     expect(heartbeatInfo([rep('lp', 'idle', 90)], now).started_at).toBeUndefined();
   });
 
+  it('★ 改善ループ 155: 名簿にあるのに配っていない班があれば problem に入れる (全部外れても正常な鼓動を送り続けていた)', () => {
+    expect(heartbeatInfo([rep('lp', 'idle', 90)], now, undefined, []).problem).toBeUndefined();
+    expect(heartbeatInfo([], now, undefined, ['tealus', 'support']).problem).toMatch(/配っていない班.*tealus, support/);
+  });
+
   it('★ 確認待ちが 10 分を超えたら problem に入れる (10 分未満は入れない)', () => {
     expect(BLOCKED_ALERT_MS).toBe(10 * 60_000);
     expect(heartbeatInfo([rep('panedeck', 'blocked', 9, 1)], now).problem).toBeUndefined();

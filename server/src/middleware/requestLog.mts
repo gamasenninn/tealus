@@ -56,6 +56,24 @@ function deniedReason(body: unknown): string {
 }
 
 /** 成功したら記録に書かない口 (定期の鼓動)。失敗 (4xx・5xx) は書く */
+/**
+ * 記録に書く URL。検索語 (q) と宛先の並び (targets) の値は字数だけにする (改善ループ 155)。
+ * ★ 以前は問い合わせの文字列ごと書いていたので、AI が探した語 (人名・品名) が記録に残った。ほかの鍵 (limit・since など) は調べるのに要るのでそのまま
+ */
+export function quietQuery(url: string): string {
+  const at = url.indexOf('?');
+  if (at < 0) return url;
+  const kept = url.slice(at + 1).split('&').map((pair) => {
+    const eq = pair.indexOf('=');
+    const key = eq < 0 ? pair : pair.slice(0, eq);
+    if (eq < 0 || (key !== 'q' && key !== 'targets')) return pair;
+    let value = pair.slice(eq + 1);
+    try { value = decodeURIComponent(value.replace(/[+]/g, ' ')); } catch { /* 形が崩れていたら、そのままの長さで数える */ }
+    return `${key}=<${value.length} 字>`;
+  });
+  return `${url.slice(0, at)}?${kept.join('&')}`;
+}
+
 export function isQuietSuccess(method: string, path: string, status: number): boolean {
   return method === 'POST' && path === '/api/bot/heartbeat' && status >= 200 && status < 300;
 }
@@ -72,7 +90,7 @@ export function requestLog(req: Request, res: Response, next: NextFunction): voi
     const status = res.statusCode;
     const path = url.split('?')[0];
     // ★ 改善ループ 149: 成功した鼓動 (1 分ごと × 機械の数 = 1 日 5,800 行) は書かない。最後の時刻は DB にあり、止まれば見張りが知らせる。失敗は今までどおり書く
-    if (!isQuietSuccess(req.method, path, status)) logger.debug(`${req.method} ${url} ${status} ${ms}ms user=${who(req)}`);
+    if (!isQuietSuccess(req.method, path, status)) logger.debug(`${req.method} ${quietQuery(url)} ${status} ${ms}ms user=${who(req)}`);
     const flood = noteRequestForFlood(floodKey(req), `${req.method} ${path}`, Date.now(), `${req.method} ${url}`);
     if (flood) logger.warn(`${flood} ua=${clip(req.headers['user-agent'], 120)}`);
 

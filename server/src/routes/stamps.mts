@@ -13,7 +13,6 @@ import { insertSystemMessage } from '../services/systemMessage.mts';
 import { MEDIA_ROOT } from '../middleware/upload.mts';
 import { generateStampPack, saveStampFiles, checkDailyLimit } from '../services/stamp/index.mts';
 import { formatLocalTime } from '../lib/localTime.mts';
-import { errorText } from '../utils/logFormat.mts';
 import { rejectBadUuidParam } from '../utils/uuid.mts';
 
 export const router = express.Router();
@@ -165,7 +164,8 @@ router.post('/generate', async (req, res) => {
       }
 
       try {
-        io.to(`user:${userId}`).emit('stamp:error', { jobId, error: errorText(err) });
+        // ★ 改善ループ 155: 失敗の中身 (外部の AI や DB の英語の文) は記録にだけ残す (上の logger.error)。画面には決まった文を出す
+        io.to(`user:${userId}`).emit('stamp:error', { jobId, error: 'スタンプを作れませんでした。別の言い方でもう一度お試しください。' });
       } catch {
         // Socket may be gone, ignore
       }

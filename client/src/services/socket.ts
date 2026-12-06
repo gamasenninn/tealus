@@ -3,6 +3,7 @@ import { useCapabilityStore } from '../stores/capabilityStore';
 import { useRoomStore, fetchRoomsFromEvent } from '../stores/roomStore';
 import { applyUserUpdated } from './userProfileSync';
 import { api } from './api';
+import { BUILD_ID } from '../utils/buildVersion';
 
 /** #539 本体の socket の認証で断られたときの文言 (server/src/socket/index.mts の next(new Error(...)) と同じ) */
 const SOCKET_AUTH_ERRORS = new Set(['認証トークンがありません', 'ユーザーが見つかりません', 'トークンが無効です']);
@@ -50,7 +51,8 @@ export function connectSocket(token: string): Socket {
   socket = io('/', {
     // ★ つなぎ直すたびに最新の鍵を渡す (2026-11-12、docs/05 §5)。以前は io() に渡した鍵を持ち続け、
     //   鍵を延ばしても、つなぎ直したときに古い (切れた) 鍵で断られた。差し替えは updateSocketToken
-    auth: (cb) => cb({ token: socketToken }),
+    // build: この窓の画面の版 (改善ループ 155)。本体が接続の記録に残すだけ (開きっぱなしの古い版の窓を記録から見つけるため)
+    auth: (cb) => cb({ token: socketToken, build: BUILD_ID }),
     transports: ['websocket', 'polling'],
   });
 

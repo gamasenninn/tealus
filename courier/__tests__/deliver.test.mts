@@ -139,6 +139,20 @@ describe('配る輪 (tickBridge)', () => {
     expect(t - (later.since as number)).toBeGreaterThanOrEqual(10 * 60_000);
   });
 
+  it('★ 改善ループ 155: 「見つからない」(missing) と「分からない」(unknown) を行き来しても、「いつから」は続きで数える (10 分の知らせに届かなかった)', async () => {
+    saveCursor(stateDir, 'pd', id(1));
+    writeQueue(1, 2);
+    const first = await tickBridge({ project: 'pd', courier: fake('missing') }, deps());
+    t += 6 * 60_000;
+    const second = await tickBridge({ project: 'pd', courier: fake('unknown') }, deps());
+    t += 6 * 60_000;
+    const third = await tickBridge({ project: 'pd', courier: fake('missing') }, deps());
+    expect([second.state, second.since, third.since]).toEqual(['unknown', first.since, first.since]);
+    // 作業中に変わったら数え直す (別の話)
+    const busy = await tickBridge({ project: 'pd', courier: fake('busy') }, deps());
+    expect(busy.since).toBe(t);
+  });
+
   it('★ 読めない (無い) ときは何もしない (新着ともカーソルの消失ともみなさない)', async () => {
     saveCursor(stateDir, 'pd', id(1));
     const c = fake('idle');

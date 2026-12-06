@@ -1041,7 +1041,7 @@ router.get('/search', async (req, res) => {
       escapedQ, limit: parsedLimit, offset: parsedOffset,
     });   // SQL の組み立ては services/botSearchQuery.mts (改善ループ 121)
 
-    logger.debug(`bot search: q=${q || ''} room=${room_id || 'all'} sender=${sender_id || ''} type=${type || ''} tags=${tagNameList.join(',') || ''} since=${since || ''} until=${until || ''}`);
+    logger.debug(`bot search: q=${q ? `<${String(q).length} 字>` : ''} room=${room_id || 'all'} sender=${sender_id || ''} type=${type || ''} tags=${tagNameList.join(',') || ''} since=${since || ''} until=${until || ''}`);
 
     const result = await pool.query<SearchResultRow>(query, params);
     const rows = result.rows;

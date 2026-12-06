@@ -141,7 +141,9 @@ async function handleMessageCreated(payload: WebhookPayload): Promise<void> {
     return;
   }
 
-  logger.info(`Message received: "${(message.content || '(media)').slice(0, 50)}" in room ${room.name || room.id}`);
+  // ★ 改善ループ 155: 本文の頭 50 字は書かない。AI 宛てでない投稿も全部ここを通り、30 日で 6,576 行 (約 53 万字) の本文が記録に残っていた
+  //   (頭にメールアドレスが入った行もあった)。調べるのに要るのは「どの投稿が届いたか」なので、id・種類・字数にする
+  logger.info(`Message received: msg=${message.id ?? '-'} type=${message.type ?? 'text'} len=${(message.content || '').length} in room ${room.name || room.id}`);
 
   // ディスパッチ
   await waitForAgentInit();   // ★ #589
@@ -248,7 +250,7 @@ async function handleTranscriptionCompleted(payload: WebhookPayload): Promise<vo
   }
 
   const text = transcription?.formatted_text || transcription?.raw_text;
-  logger.info(`Transcription completed: "${(text || '').slice(0, 50)}" in room ${room.id}`);
+  logger.info(`Transcription completed: msg=${message?.id ?? '-'} len=${(text || '').length} in room ${room.id}`);   // 文字起こしの頭は書かない (改善ループ 155)
 
   // 文字起こしテキスト付きでディスパッチ
   await waitForAgentInit();   // ★ #589

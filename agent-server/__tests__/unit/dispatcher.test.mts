@@ -9,6 +9,8 @@ jest.mock('../../src/lib/botApi.mts', () => ({
   getRooms: jest.fn(),
   pushStatus: jest.fn().mockResolvedValue(undefined),
   isRoomMember: jest.fn().mockResolvedValue(true),
+  // ★ 改善ループ 155: これが無かったので、直近を読む所 (loadRecent) が毎回 TypeError → 「読めず」の道しか通っていなかった
+  getBotUserId: jest.fn(() => 'agent1'),
 }));
 
 jest.mock('../../src/router/index.mts', () => ({
@@ -411,6 +413,52 @@ describe('Dispatcher', () => {
       // user prompt と room ID は維持されている
       expect(prompt).toContain('ユーザーの質問:');
       expect(prompt).toContain('room1');
+    });
+
+    // ★ 改善ループ 155: 配線のテスト。部品 (knowledgeNeed・recentContext・requesterContext) にはテストがあるが、
+    //   dispatcher が「渡す 1 行」を落としても全部通っていた
+    describe('配線: 依頼した人・直近・言葉の表を Light へ渡す (改善ループ 155)', () => {
+      const botApi = require('../../src/lib/botApi');
+      const { currentRequester } = require('../../src/lib/requesterContext');
+      const run = async (content: string) => {
+        route.mockResolvedValueOnce({ tier: 'light', prompt: content });
+        const { processLight } = require('../../src/agents/light');
+        processLight.mockClear();
+        let seen: string | null = 'unset';
+        processLight.mockImplementationOnce(async () => { seen = currentRequester(); });
+        botApi.getMessages.mockResolvedValueOnce({ messages: [
+          { id: 'msg-wire-1', type: 'text', sender_id: 'user1', sender_display_name: '小野哲', content, created_at: '2026-12-06T02:00:00.000Z' },
+          { id: 'msg-old', type: 'text', sender_id: 'user2', sender_display_name: '田中', content: 'おはようございます', created_at: '2026-12-06T01:00:00.000Z' },
+        ] });
+        await dispatch({
+          message: { id: 'msg-wire-1', content, created_at: '2026-12-06T02:00:00.000Z', sender: { id: 'user1', display_name: '小野哲' } },
+          room: { id: 'room1', name: null, member_count: 2 },
+          agentId: 'agent1',
+          agentName: 'アシスタント',
+        });
+        return { args: processLight.mock.calls[0][0], seen };
+      };
+
+      test('★ Light の中で「依頼した人」が見える (この 1 行が抜けると、AI の道具が bot の入っている全部の部屋を読める。#564)', async () => {
+        const { seen } = await run('今日は何日?');
+        expect(seen).toBe('user1');
+        expect(currentRequester()).toBeNull();   // 外には漏れない
+      });
+
+      test('★ 文字だけの部屋で「今日は何日?」→ 言葉の表は載せない。直近と「★今回の依頼」の印は依頼文に入る', async () => {
+        const { args } = await run('今日は何日?');
+        expect([args.knowledge, args.dbKnowledge]).toEqual([false, false]);
+        expect(args.prompt).toContain('この部屋の直近');
+        expect(args.prompt).toContain('★今回の依頼');
+        expect(args.prompt).toContain('おはようございます');
+      });
+
+      test('★ 「議事録にして」→ 別名の表だけ / 「売上を集計して」→ 社内 DB 用の表も (2 つを取り違えない)', async () => {
+        const a = (await run('さっきの話を議事録にして')).args;
+        expect([a.knowledge, a.dbKnowledge]).toEqual([true, false]);
+        const b = (await run('今月の売上を集計して')).args;
+        expect([b.knowledge, b.dbKnowledge]).toEqual([true, true]);
+      });
     });
 
     test('★ 依頼文に「誰が頼んだか・どの投稿が依頼か」が入る (2026-12-04 監査 3。以前は部屋の ID と本文だけで、「私のタスク」の「私」が分からなかった)', async () => {

@@ -73,9 +73,15 @@ function cursorFor(d: TickDeps, project: string): { get(): string | null; set(id
   };
 }
 
+/** 「届け先が見つからない」はひとまとめ (missing と unknown)。鼓動の知らせも 2 つを同じに扱う (heartbeat.mts) */
+const sinceGroup = (state: BridgeState): string => (state === 'missing' || state === 'unknown' ? 'absent' : state);
+
 function report(project: string, state: BridgeState, pending: number, now: number): BridgeReport {
   const prev = stateSince.get(project);
-  if (!prev || prev.state !== state) stateSince.set(project, { state, at: now });
+  // ★ 改善ループ 155: 「いつから」は状態の名前が変わるたびに戻していたので、missing ↔ unknown を行き来すると
+  //   10 分の知らせに届かなかった (11-20・11-26・11-29 に行き来した跡。どれも短時間)。見つからない 2 つは続きとして数える
+  if (!prev || sinceGroup(prev.state as BridgeState) !== sinceGroup(state)) stateSince.set(project, { state, at: now });
+  else if (prev.state !== state) stateSince.set(project, { state, at: prev.at });
   return { project, state, pending, since: stateSince.get(project)!.at };
 }
 

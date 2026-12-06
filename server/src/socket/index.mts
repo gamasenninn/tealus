@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import type { Server } from 'socket.io';
-import { clientLabel } from './clientLabel.mts';
+import { clientLabel, buildLabel } from './clientLabel.mts';
 import { logger } from '../utils/logger.mts';
 import { pool } from '../db/pool.mts';
 import { JWT_SECRET } from '../middleware/auth.mts';
@@ -72,7 +72,7 @@ export function setupSocketHandlers(io: Server): void {
   });
 
   io.on('connection', (socket) => {
-    logger.info(`Client connected: ${socket.user.display_name} (${socket.id}) ${clientLabel(socket.handshake, socket.conn.transport?.name)}`);
+    logger.info(`Client connected: ${socket.user.display_name} (${socket.id}) ${clientLabel(socket.handshake, socket.conn.transport?.name)} ${buildLabel(socket.handshake.auth)}`);
 
     const userId = socket.user.id;
 

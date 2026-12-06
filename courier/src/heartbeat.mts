@@ -18,8 +18,11 @@ export interface BridgeBeat { state: string; pending: number; since?: string }
 /** started_at: 配達役の起動時刻。それより前の状態は覚えていないので、画面は since がこれと同じなら「○時より前から」と出す (2026-11-20) */
 export type HeartbeatInfo = { bridges?: Record<string, BridgeBeat>; problem?: string; started_at?: string };
 
-export function heartbeatInfo(reports: BridgeReport[], now: number, startedAt?: number): HeartbeatInfo {
+export function heartbeatInfo(reports: BridgeReport[], now: number, startedAt?: number, notDelivering: string[] = []): HeartbeatInfo {
   const problems: string[] = [];
+  // ★ 改善ループ 155: 名簿にあるのに配っていない班 (鍵を取れなかった・auth.json が無い) を知らせる。以前は記録に 1 行出るだけで、
+  //   全部の班が外れても「始めます: (なし)」のまま正常な鼓動を送り続け、見張りは鳴らなかった (便は黙って溜まる)
+  if (notDelivering.length) problems.push(`名簿にあるのに配っていない班があります: ${notDelivering.join(', ')} (起動のときに鍵を取れなかった・設定が足りない。courier.log の「配りません」)`);
   const bridges: Record<string, BridgeBeat> = {};
   for (const r of reports) {
     bridges[r.project] = r.since === null

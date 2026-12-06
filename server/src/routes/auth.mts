@@ -149,7 +149,8 @@ router.post('/login', createLoginThrottleMiddleware(), async (req, res) => {
       if (throttleKey) loginThrottle.recordFailure(throttleKey);
       // ★ ip を添える (#362): TRUST_PROXY が効いていれば実 client の IP、効いていなければ
       //   前段プロキシの IP がそのまま並ぶ = 設定が効いたかをログで確かめられる
-      logger.debug(`login: fail login_id=${login_id} ip=${req.ip} reason=${user ? 'bad_password' : 'not_found'}`);
+      // ★ 改善ループ 155: 打ち込んだ ID をそのまま書いていた (ID の欄にパスワードを打つと記録に残る)。知らない ID は字数だけにする
+      logger.debug(`login: fail login_id=${user ? String(login_id).slice(0, 40) : `<${String(login_id ?? '').length} 字>`} ip=${req.ip} reason=${user ? 'bad_password' : 'not_found'}`);
       return res.status(401).json({ error: E.AUTH_INVALID_CREDENTIALS });
     }
 

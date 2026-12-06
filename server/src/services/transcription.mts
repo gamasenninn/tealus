@@ -229,7 +229,7 @@ async function transcribeMessage__inner(
       });
     } else if (rawText.length < MIN_FORMATTING_LENGTH) {
       // 短い: AI 整形 skip、raw_text を formatted_text に採用
-      logger.info(`[transcribe] short raw_text (${rawText.length} chars), skipping AI formatting for message ${messageId}: "${rawText}"`);
+      logger.info(`[transcribe] short raw_text (${rawText.length} chars), skipping AI formatting for message ${messageId}`);   // 文字起こしの全文は書かない (改善ループ 155)
       await pool.query(
         `UPDATE voice_transcriptions SET status = 'done', formatted_text = $1 WHERE message_id = $2 AND version = $3`,
         [rawText, messageId, version]

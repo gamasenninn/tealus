@@ -1,9 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { ArrowLeft } from 'lucide-react';
 import './StampGenerator.css';
+
+/** できあがりの知らせを待つ上限。これを過ぎたら「生成中」をやめて、一覧で確かめるよう案内する */
+const STAMP_GIVE_UP_MS = 5 * 60 * 1000;
 
 const DEFAULT_LABELS = [
   '了解です', 'おはよう', 'OK!', 'おやすみ',
@@ -29,7 +32,24 @@ function StampGenerator({ onClose }: StampGeneratorProps) {
   const [name, setName] = useState('');
   const [labels, setLabels] = useState<string[]>([...DEFAULT_LABELS]);
   const [showLabels, setShowLabels] = useState(false);
-  const [generating, setGenerating] = useState(false);
+  const [generating, setGeneratingState] = useState(false);
+  // ★ 改善ループ 155: 続けて 2 回押すと生成が 2 回走った (画像の生成は費用がかかる)。state は次の描き直しまで変わらないので ref でも見る。
+  //   できあがりの知らせ (socket) が届かないと「生成中...」のまま戻らなかったので、時間切れも置く
+  const generatingRef = useRef(false);
+  const giveUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setGenerating = (on: boolean) => {
+    generatingRef.current = on;
+    setGeneratingState(on);
+    if (giveUpTimer.current) { clearTimeout(giveUpTimer.current); giveUpTimer.current = null; }
+    if (on) {
+      giveUpTimer.current = setTimeout(() => {
+        generatingRef.current = false;
+        setGeneratingState(false);
+        setError('時間がかかっています。できあがっているかもしれないので、スタンプの一覧を開き直して確かめてください。');
+      }, STAMP_GIVE_UP_MS);
+    }
+  };
+  useEffect(() => () => { if (giveUpTimer.current) clearTimeout(giveUpTimer.current); }, []);
   const [result, setResult] = useState<StampGenerateResult | null>(null);
   const [error, setError] = useState('');
 
@@ -63,7 +83,7 @@ function StampGenerator({ onClose }: StampGeneratorProps) {
   };
 
   const handleGenerate = async () => {
-    if (!prompt.trim() || generating) return;
+    if (!prompt.trim() || generating || generatingRef.current) return;
     const activeLabels = labels.filter(l => l.trim());
     if (activeLabels.length < 2) {
       setError('ラベルは最低2つ必要です');
