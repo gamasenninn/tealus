@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 import { TEALUS_MCP_PACKAGE } from '../../src/lib/mcpPackages.mts';
-import { entryFromNpxBinDir, pinnedVersion, tealusMcpLaunch, setTealusMcpEntryForTest } from '../../src/lib/tealusMcpLaunch.mts';
+import { entryFromNpxBinDir, pinnedVersion, tealusMcpLaunch, setTealusMcpEntryForTest, npxWarmArgs } from '../../src/lib/tealusMcpLaunch.mts';
 
 const BIN = path.join('C:', 'cache', '_npx', 'abc', 'node_modules', '.bin');
 const PKG_DIR = path.join('C:', 'cache', '_npx', 'abc', 'node_modules', 'tealus-mcp');
@@ -60,5 +60,16 @@ describe('tealusMcpLaunch', () => {
   it('★ 調べたあとで写しが消えていたら npx に戻る (npm の掃除で消えることがある)', () => {
     setTealusMcpEntryForTest(path.join(__dirname, 'no-such-file.js'));
     expect(tealusMcpLaunch()).toEqual({ command: 'npx', args: ['-y', TEALUS_MCP_PACKAGE] });
+  });
+});
+
+/**
+ * 2026-12-07 サポート班から (採用者#2): npx の手元の写しが作りかけだと、依頼のたびに取り込みが 60 秒を越え、
+ *   途中で打ち切られてまた最初から、をくり返す。tealus は起動時に取り込むが、filesystem の道具は毎回 npx のままだった
+ */
+describe('npxWarmArgs: 起動時に取り込んでおく道具', () => {
+  test('★ 道具そのものは起こさず、取り込みだけを最後まで流す形', () => {
+    expect(npxWarmArgs('@modelcontextprotocol/server-filesystem@2026.1.14'))
+      .toEqual(['exec', '-y', '--package=@modelcontextprotocol/server-filesystem@2026.1.14', '--', 'node', '-p', 'process.env.PATH']);
   });
 });

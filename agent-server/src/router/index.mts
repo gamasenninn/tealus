@@ -123,10 +123,14 @@ function classifyByRules(content: string): RouteResult | null {
 /**
  * 第2段: LLM による分類
  */
+/** temperature を断ったモデルの名前 (gpt-5 系の一部は既定値しか受け付けない)。断られたら次からは付けない (2026-12-07) */
+const noTemperatureModels = new Set<string>();
+
 async function classifyByLLM(content: string): Promise<RouteResult> {
   try {
-    const response = await openai.chat.completions.create({
-      model: config.AGENT_ROUTER_MODEL,
+    const model = config.AGENT_ROUTER_MODEL;
+    const ask = (withTemperature: boolean) => openai.chat.completions.create({
+      model,
       messages: [
         {
           role: 'system',
@@ -142,8 +146,18 @@ deep: 複雑なコード生成・リファクタリング・デバッグ、長�
       // #256: max_tokens は新 model (o1/o3/gpt-5 系) で reject される、
       // max_completion_tokens に rename。旧 model (gpt-4o 系) も両対応。
       max_completion_tokens: 10,
-      temperature: 0,
+      ...(withTemperature ? { temperature: 0 } : {}),
     });
+    let response;
+    try {
+      response = await ask(!noTemperatureModels.has(model));
+    } catch (err) {
+      // ★ temperature を断られたときだけ、外してやり直す。それまでは毎回 400 で、振り分けが効かず全部 Light になっていた
+      if (noTemperatureModels.has(model) || !/temperature/i.test(errorText(err))) throw err;
+      noTemperatureModels.add(model);
+      logger.warn(`Router: ${model} は temperature を受け付けないので、付けずに送ります`);
+      response = await ask(false);
+    }
 
     const tier = response.choices[0]?.message?.content?.trim().toLowerCase();
     if (tier === 'deep') {

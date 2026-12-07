@@ -10,6 +10,7 @@ import {
   buildAuthFailUserMessage,
   buildCodexErrorUserMessage,
   buildKnownCauseUserMessage,
+  strongerCause,
   AUTH_FAIL_PATTERNS,
 } from '../../src/lib/codexAuthError.mts';
 
@@ -330,5 +331,44 @@ describe('detectCodexAuthError — モデル一覧の取得の時間切れは、
   test('★ 再接続の行だけでは決めない (サインイン切れのときにも出る)', () => {
     expect(detectCodexAuthError('Reconnecting... 2/5').kind).toBe(null);
     expect(detectCodexAuthError('Reconnecting... 5/5\nFailed to refresh token: Your session has ended').isAuth).toBe(true);
+  });
+});
+
+/**
+ * 2026-12-07 サポート班から (採用者#2 の実物): 12-06 の「時間切れ」は本当の原因ではなかった。
+ *   道具 (tealus) が 60 秒で起動しきれず codex が落ちていて、モデル一覧の時間切れの行は一緒に出ていただけ。
+ *   → 時間切れ・取得の失敗は「一緒に出る行」。ほかに断定できる原因があれば、そちらを言う
+ */
+describe('detectCodexAuthError — 道具が起動しないのが原因のとき、モデル一覧の行に負けない (2026-12-07)', () => {
+  const TIMED_OUT = 'ERROR codex_models_manager::manager: failed to refresh available models: request timed out';
+  const MCP_FAILED = 'required MCP servers failed to initialize: tealus: request timed out after 60s';
+
+  test('★★ 同じ文に両方あれば、道具の起動の失敗と分類する', () => {
+    expect(detectCodexAuthError(`${TIMED_OUT}\n${MCP_FAILED}`).kind).toBe('mcp_startup_failed');
+    expect(detectCodexAuthError(`${MCP_FAILED}\n${TIMED_OUT}`).kind).toBe('mcp_startup_failed');
+  });
+
+  test('★★ strongerCause: 一緒に出るだけの行は、断定できる原因を上書きしない', () => {
+    const mcp = detectCodexAuthError(MCP_FAILED);
+    const timedOut = detectCodexAuthError(TIMED_OUT);
+    expect(strongerCause(mcp, timedOut)?.kind).toBe('mcp_startup_failed');
+    expect(strongerCause(timedOut, mcp)?.kind).toBe('mcp_startup_failed');
+    expect(strongerCause(null, timedOut)?.kind).toBe('models_refresh_timed_out');
+    expect(strongerCause(timedOut, detectCodexAuthError('見たことのない何か'))?.kind).toBe('models_refresh_timed_out');
+  });
+
+  test('★ 断定できる原因どうしなら、あとから来たほう (今までどおり)', () => {
+    const model = detectCodexAuthError('not supported when using Codex with a ChatGPT account');
+    expect(strongerCause(model, detectCodexAuthError(MCP_FAILED))?.kind).toBe('mcp_startup_failed');
+  });
+
+  test('★ 時間切れの案内は、続くときにログも見てもらう (回線だけのせいにしない)', () => {
+    expect(buildCodexErrorUserMessage(detectCodexAuthError(TIMED_OUT))).toMatch(/ログ/);
+  });
+
+  test('★ 道具の起動の失敗の案内は、続くときの手当てを言う (待っても直らない形がある)', () => {
+    const msg = buildCodexErrorUserMessage(detectCodexAuthError(MCP_FAILED));
+    expect(msg).toMatch(/tealus/);
+    expect(msg).toMatch(/再起動/);
   });
 });

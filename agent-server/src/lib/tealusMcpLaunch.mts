@@ -56,6 +56,30 @@ export function tealusMcpLaunch(): { command: string; args: string[] } {
   return { command: 'npx', args: ['-y', TEALUS_MCP_PACKAGE] };
 }
 
+/** npx に写しを用意させるだけの引数 (道具そのものは起こさない。PATH を 1 行出して終わる) */
+export function npxWarmArgs(spec: string): string[] {
+  return ['exec', '-y', `--package=${spec}`, '--', 'node', '-p', 'process.env.PATH'];
+}
+
+/**
+ * tealus 以外の、毎回 npx で起こす道具 (filesystem) の写しを、起動時に最後まで取り込んでおく (2026-12-07)。
+ * ★ 写しが作りかけだと、依頼のたびに取り込みが起動の待ち (60 秒) を越え、打ち切られてまた最初から、をくり返す
+ *   (採用者#2 の tealus-mcp で起きた)。ここは待ちの外で、最後まで流す。起こし方は変えない (npx のまま)。失敗しても投げない
+ */
+export function warmNpxPackage(spec: string): Promise<void> {
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const child = spawn('npm', npxWarmArgs(spec), { shell: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => resolve());
+    child.on('close', (code) => {
+      const ms = Date.now() - started;
+      if (code === 0) logger.info(`[mcpWarm] ${spec} の写しを確かめました (${ms}ms)`);
+      else logger.warn(`[mcpWarm] ${spec} を取り込めませんでした (code=${code}、${ms}ms)。道具が付かないときは、手で npx -y ${spec} を最後まで流してください`);
+      resolve();
+    });
+  });
+}
+
 /**
  * 起動時に 1 回呼ぶ。npx に写しを用意させ (無ければここで取り込まれる)、その場所を覚える。
  * 失敗しても投げない (npx のままで動く)。最後まで流す (途中で止めると写しが壊れる。2026-10-31)
@@ -66,7 +90,7 @@ export function warmTealusMcpLaunch(): Promise<void> {
   const started = Date.now();
   return new Promise((resolve) => {
     let out = '';
-    const child = spawn('npm', ['exec', '-y', `--package=${TEALUS_MCP_PACKAGE}`, '--', 'node', '-p', 'process.env.PATH'], {   // ★ 引用符の要る式を渡さない (shell が引用符を落とす)
+    const child = spawn('npm', npxWarmArgs(TEALUS_MCP_PACKAGE), {   // ★ 引用符の要る式を渡さない (shell が引用符を落とす)
       shell: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
     });
     child.stdout?.on('data', (d: Buffer) => { out += d.toString(); });

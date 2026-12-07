@@ -175,6 +175,22 @@ describe('Router', () => {
       expect(result.tier).toBe('deep');
     });
 
+    // 2026-12-07 サポート班から: temperature を受け付けないモデル (gpt-5.5 など) を選ぶと毎回 400 で、振り分けが効かず全部 Light になっていた
+    test('★ temperature を断るモデルでは、temperature を外してやり直す (次からは最初から付けない)', async () => {
+      mockCreate.mockRejectedValueOnce(new Error("400 Unsupported value: 'temperature' does not support 0 with this model."));
+      mockCreate.mockResolvedValue({ choices: [{ message: { content: 'deep' } }] });
+
+      const result = (await classifyByLLM('月次レポートをまとめて分析して'))!;
+      expect(result.tier).toBe('deep');
+      expect(mockCreate).toHaveBeenCalledTimes(2);
+      expect(mockCreate.mock.calls[0][0]).toHaveProperty('temperature', 0);
+      expect(mockCreate.mock.calls[1][0]).not.toHaveProperty('temperature');
+
+      await classifyByLLM('もう 1 件');
+      expect(mockCreate).toHaveBeenCalledTimes(3);
+      expect(mockCreate.mock.calls[2][0]).not.toHaveProperty('temperature');
+    });
+
     test('LLM呼び出し失敗時は Light にフォールバック', async () => {
       mockCreate.mockRejectedValueOnce(new Error('API error'));
 

@@ -42,6 +42,11 @@ export const NON_AUTH_PATTERNS: AuthFailPattern[] = [
   //   2026-09-11 の採用者環境では、この 400 本文の**あとに** codex_models_manager の行が出た。
   //   後ろの両義な行に先に当たると、**確実に言えることを曖昧な案内に落としてしまう**。
   { kind: 'model_not_supported', re: /not supported when using Codex with a ChatGPT account/i },
+  // ★ 改善ループ 9 回目の H (2026-10-23): #606 で tealus の道具を required にしたので、道具が起動しないと
+  //   codex はこの行で止まる。案内の表に無く、英語の生の文が部屋に出ていた
+  // ★ 2026-12-07: モデル一覧の 2 つより先に見る。採用者#2 では道具が 60 秒で起動しきれずに落ちていて、
+  //   モデル一覧の時間切れの行は一緒に出ていただけだった (12-06 はそちらを原因と読んだ)
+  { kind: 'mcp_startup_failed', re: /required MCP servers failed to initialize/i },
   // ★ 2026-12-06 (サポート班から、採用者の環境): 回線が細いと、モデル一覧の取得は「時間切れ」で失敗する。
   //   その行にも codex_models_manager が付くので、下の両義な形より先に見る (でないと「codex を更新して」と案内し、
   //   更新しても直らない)。★ `Reconnecting...` の行では決めない (サインイン切れのときにも出る)
@@ -50,9 +55,6 @@ export const NON_AUTH_PATTERNS: AuthFailPattern[] = [
   //   2026-09-06 は確かに CLI が古かったが、2026-09-11 は **CLI は新しく、モデルが使えなかった**。
   //   ★ 同じ行が 2 つの原因で出る以上、名前でも案内でも原因を断定しない。
   { kind: 'models_refresh_failed', re: /failed to decode models response|codex_models_manager/i },
-  // ★ 改善ループ 9 回目の H (2026-10-23): #606 で tealus の道具を required にしたので、道具が起動しないと
-  //   codex はこの行で止まる。案内の表に無く、英語の生の文が部屋に出ていた
-  { kind: 'mcp_startup_failed', re: /required MCP servers failed to initialize/i },
 ];
 
 /**
@@ -118,7 +120,7 @@ export function buildCodexErrorUserMessage(result: CodexAuthErrorResult): string
   if (result.kind === 'models_refresh_timed_out') {
     // ★ 通信が遅いだけ。モデル名も codex の版も指さない (指すと、直らない作業に回す)
     return 'OpenAI との通信が時間内に終わりませんでした (モデル一覧の取得)。少し待ってから、もう一度送ってください。'
-      + '続くときはサーバーの回線を確認してください。';
+      + '続くときはサーバーの回線と、ログ (agent-server) を確認してください。';
   }
   if (result.kind === 'models_refresh_failed') {
     // ★★★ #431: 両義なので両方出す。★ 順番は「安い方から」——
@@ -132,10 +134,28 @@ export function buildCodexErrorUserMessage(result: CodexAuthErrorResult): string
     // ★ どの道具かは codex の文にある (`initialize: <名前>: …`)。名前だけ添える (理由の英文は出さない)
     const name = classifiableSlice(result.raw ?? '').match(/failed to initialize:\s*([A-Za-z0-9_.-]+)/i)?.[1];
     return `AI の道具${name ? ` (${name})` : ''}が起動しませんでした。少し待ってから、もう一度送ってください。`
-      + '続くときはサーバーのログ (agent-server) を確認してください。';
+      + '続くときは agent-server を再起動し、それでも直らなければサーバーのログ (agent-server) を確認してください。';
   }
   // ★ 原因が分からないときは、原因を名乗らずに調べ先を出す
   return 'AI の起動に失敗しました。サーバーのログ (agent-server) を確認してください。';
+}
+
+/**
+ * モデル一覧の取得の失敗・時間切れは「一緒に出る行」で、ほかの原因で落ちたときにも出る (#431、2026-12-07)。
+ * 断定できる原因 (認証切れ・使えないモデル・道具が起動しない) があれば、そちらを取る
+ */
+const ACCOMPANYING_KINDS = new Set(['models_refresh_failed', 'models_refresh_timed_out']);
+const isDefinite = (r: CodexAuthErrorResult | null): boolean => !!r && (r.isAuth || (!!r.kind && !ACCOMPANYING_KINDS.has(r.kind)));
+
+/**
+ * 2 つの判定から、部屋に言う原因を選ぶ。断定できるほうが勝つ。同じ強さならあとから来たほう。
+ * あとのほうが何も分からないなら、先のほうを残す
+ */
+export function strongerCause(prev: CodexAuthErrorResult | null, next: CodexAuthErrorResult | null): CodexAuthErrorResult | null {
+  const known = (r: CodexAuthErrorResult | null): boolean => !!r && (r.isAuth || !!r.kind);
+  if (!known(next)) return known(prev) ? prev : null;
+  if (!known(prev)) return next;
+  return isDefinite(prev) && !isDefinite(next) ? prev : next;
 }
 
 /**

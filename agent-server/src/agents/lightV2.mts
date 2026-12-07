@@ -33,6 +33,7 @@ import {
   detectCodexAuthError,
   buildAuthFailUserMessage,
   buildKnownCauseUserMessage,
+  strongerCause,
   type CodexAuthErrorResult,
 } from '../lib/codexAuthError.mts';
 import * as lightRegistry from './lightRegistry.mts';
@@ -494,7 +495,7 @@ ${todayLine()}`;
             }
             // ★ #431 分類できた原因は覚えておき、最後に部屋へ出す 1 行に使う。
             //   ★★ ここでは投げない (このあと例外で catch に落ちるので、2 通出てしまう)
-            if (authResult.kind) streamCause = authResult;
+            streamCause = strongerCause(streamCause, authResult);   // ★ 12-07: 一緒に出るだけの行で、断定できる原因を上書きしない
             logger.error(`[LightV2] stream error (${authResult.kind ?? '不明'}): ${event.message}`);
           }
         } catch (eventErr) {
@@ -643,8 +644,9 @@ export function buildLightV2FailureMessage(args: {
   finalCause: CodexAuthErrorResult;
   rawExcerpt: string;
 }): string {
-  const known = (args.streamCause ? buildKnownCauseUserMessage(args.streamCause) : null)
-    ?? buildKnownCauseUserMessage(args.finalCause);
+  // ★ 途中で分かった原因を先に使う (#431)。ただし途中がモデル一覧の行 (一緒に出るだけ) で、最後が断定できる原因なら最後を使う (12-07)
+  const first = args.streamCause ? strongerCause(args.finalCause, args.streamCause) : args.finalCause;
+  const known = (first ? buildKnownCauseUserMessage(first) : null) ?? buildKnownCauseUserMessage(args.finalCause);
   return known ?? `Light v2 でエラーが発生しました: ${args.rawExcerpt}`;
 }
 

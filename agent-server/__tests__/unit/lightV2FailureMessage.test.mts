@@ -97,3 +97,14 @@ describe('lightV2ErrorLogLine', () => {
     expect(lightV2ErrorLogLine(TASKKILL, UNKNOWN)).toBe(`Light v2 Agent error: ${TASKKILL}`);
   });
 });
+
+describe('buildLightV2FailureMessage — 一緒に出るだけの行より、断定できる原因 (2026-12-07)', () => {
+  const TIMED_OUT = detectCodexAuthError('ERROR codex_models_manager::manager: failed to refresh available models: request timed out');
+  const MCP_FAILED = detectCodexAuthError('Codex Exec exited with code 1: required MCP servers failed to initialize: tealus: timed out');
+
+  test('★★ 途中がモデル一覧の時間切れ・最後が道具の起動の失敗なら、道具のほうを言う', () => {
+    const msg = buildLightV2FailureMessage({ streamCause: TIMED_OUT, finalCause: MCP_FAILED, rawExcerpt: 'x' });
+    expect(msg).toMatch(/道具/);
+    expect(msg).not.toMatch(/時間内に終わりませんでした/);
+  });
+});

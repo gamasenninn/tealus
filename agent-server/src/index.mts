@@ -7,7 +7,8 @@
 import * as config from './config.mts';
 import { logger } from './lib/logger.mts';
 import { app } from './app.mts';
-import { warmTealusMcpLaunch } from './lib/tealusMcpLaunch.mts';
+import { warmTealusMcpLaunch, warmNpxPackage } from './lib/tealusMcpLaunch.mts';
+import { FILESYSTEM_MCP_PACKAGE } from './lib/mcpPackages.mts';
 import { initializeAgentWithRetry } from './setup/register.mts';
 import { closeAllRoomMcp } from './mcp/roomMcpManager.mts';
 import { pendingRooms, setPendingObserver } from './webhook/dispatcher.mts';
@@ -62,7 +63,8 @@ const server = app.listen(config.PORT, async () => {
   startVoiceLogJanitor();
 
   // ★ 2026-12-04: tealus の道具の手元の写しの場所を調べておく (次の依頼から node で直接起こす。待たない・失敗しても npx のまま)
-  void warmTealusMcpLaunch();
+  // ★ 2026-12-07: filesystem の道具の写しも取り込んでおく (tealus のあと。npm を 2 つ並べない)
+  void warmTealusMcpLaunch().then(() => warmNpxPackage(FILESYSTEM_MCP_PACKAGE));
 
   // エージェント初期化（Bot APIログイン、ルーム取得、MCP接続）
   // ★ #581 つながるまで試し直す (本体より先に起きても、本体が上がれば AI が返事をする)
