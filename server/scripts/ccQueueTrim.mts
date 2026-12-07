@@ -9,6 +9,9 @@
  *
  * 消すのは「--days 日より前」「その班が読み終えた位置より前」「新しい --keep 件に入らない」が全部そろった便だけ。
  * 読み終えた位置の印 (.last_processed-<班>) が無い受け箱は 1 行も消さない (別の PC の班は印が手元に無いので、ここに入る)。
+ * ★ --retire の前に: 別の PC の班は、印がこの PC に無くても受け箱を使っている (配達役の名簿にも載らない)。
+ *   移す前に、班の一覧 (memory・設計書) と、本体の記録にその班が取りに来た跡が無いかを見ること。
+ *   2026-12-07 に、別の PC から取りに来ている班の受け箱を移してしまい、本体の記録に 6 秒ごとの警告が出続けた (戻した)
  * 決まりの中身は src/services/cc/ccQueueTrimPlan.mts。本体は動かしたままでよい
  */
 import fs from 'node:fs';
@@ -71,6 +74,7 @@ if (retire.length > 0) {
   const stamp = new Date(now + 9 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
   const dest = path.join(dir, `_retired-${stamp}`);
   console.log('');
+  console.log('  ★ 別の PC の班は、印がここに無くても受け箱を使っています。移す前に、その班が取りに来ていないかを確かめてください');
   for (const project of retire) {
     const file = path.join(dir, `${project}.jsonl`);
     if (!/^[A-Za-z0-9_-]+$/.test(project) || !fs.existsSync(file)) { failed = true; console.error(`  ${project}: 受け箱がありません`); continue; }
