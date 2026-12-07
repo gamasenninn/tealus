@@ -24,6 +24,7 @@ describe('GET /api/admin/courier', () => {
     user = await createTestUser({ login_id: 'EMP001', display_name: '一般' });
     courier = await createTestUser({ login_id: 'courier', display_name: '配達役' });
     await getTestPool().query("UPDATE users SET role = 'admin' WHERE id = $1", [admin.user.id]);
+    await getTestPool().query('UPDATE users SET is_bot = true WHERE id = $1', [courier.user.id]);   // ★ 12-07: この口は機械の口座だけ (botGuestGate.test)
   });
 
   const beat = (token: string, name: string, info: object) =>

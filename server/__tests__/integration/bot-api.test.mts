@@ -113,10 +113,11 @@ describe('Bot API', () => {
   // POST /api/bot/tts-speak（#184 browser TTS provider）
   // ============================================
   describe('POST /api/bot/tts-speak', () => {
+    // ★ 12-07: この口は機械の口座だけ (botGuestGate.test)。ここは機械の口座で「部屋のメンバーか・要るものがあるか」を見る
     it('should accept tts speak request from a room member', async () => {
       const res = await request(app)
         .post('/api/bot/tts-speak')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .send({ room_id: roomId, text: 'こんにちは' });
 
       expect(res.status).toBe(202);
@@ -125,6 +126,7 @@ describe('Bot API', () => {
 
     it('should reject if not a room member', async () => {
       const outsider = await createTestUser({ login_id: 'EMPTTS01', display_name: 'よそ者' });
+      await getTestPool().query('UPDATE users SET is_bot = true WHERE id = $1', [outsider.user.id]);
       const res = await request(app)
         .post('/api/bot/tts-speak')
         .set('Authorization', `Bearer ${outsider.token}`)
@@ -136,13 +138,13 @@ describe('Bot API', () => {
     it('should require room_id and text', async () => {
       const noRoom = await request(app)
         .post('/api/bot/tts-speak')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .send({ text: 'hi' });
       expect(noRoom.status).toBe(400);
 
       const noText = await request(app)
         .post('/api/bot/tts-speak')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .send({ room_id: roomId });
       expect(noText.status).toBe(400);
     });

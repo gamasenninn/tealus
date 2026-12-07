@@ -50,6 +50,18 @@ export const router = express.Router();
 const NOT_MEMBER = 'このルームのメンバーではありません';
 
 router.use(authenticate);
+// ★ 2026-12-07 (12-06 Q0 の 6 番、小野さん判断 A): お客様の口座は、この口を全部使えない。
+//   この口は機械の口座と、人と同じ扱いの連携用の口座 (EC窓口: 読む・投稿する) のためのもの。
+//   11-22〜12-06 の記録で、お客様・社員の口座からの呼び出しは 0 回だった
+router.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.user?.role === 'guest') return res.status(403).json({ error: 'お客様のアカウントでは使えません' });
+  next();
+});
+/** 部屋に鳴らす・出すだけの口 (読み上げ・状態・鼓動) は機械の口座だけ。人の口座が呼ぶ用が無く、いたずらに使える */
+function botOnly(req: Request, res: Response, next: NextFunction): Response | void {
+  if (!req.user?.is_bot) return res.status(403).json({ error: 'この口は機械の口座だけが使えます' });
+  next();
+}
 router.use(requireUuidRoomId);
 router.use(readRequester);   // ★ #564 X-Tealus-Requester (AI の依頼した人) があれば、読み取りをその人の部屋に絞る
 
@@ -163,7 +175,7 @@ router.post('/push', scopeByRoom('body'), async (req, res) => {
  * Notify all room members to speak the given text via their browser's Web Speech API.
  * Used by agent-server when TTS_PROVIDER=browser (no DB write, no message creation).
  */
-router.post('/tts-speak', scopeByRoom('body'), async (req, res) => {
+router.post('/tts-speak', botOnly, scopeByRoom('body'), async (req, res) => {
   const { room_id, text } = req.body as { room_id?: string; text?: string };
   const userId = req.user!.id;
 
@@ -276,7 +288,7 @@ router.get('/tts-audio/:id', (req, res) => {
  * POST /api/bot/status
  * Send a status update to a room (displayed as typing-indicator style, not a message)
  */
-router.post('/status', async (req, res) => {
+router.post('/status', botOnly, async (req, res) => {
   const { room_id, status, message } = req.body as { room_id?: string; status?: string; message?: string };
   const userId = req.user!.id;
 
@@ -307,7 +319,7 @@ router.post('/status', async (req, res) => {
  * Tealus の部品 (tealus-cli など) が「生きている」を送る (#595、docs/09 §3.2)。
  * ★ 送った人と名前の組ごとに 1 行だけ覚える。部屋には何も流さない。
  */
-router.post('/heartbeat', async (req, res) => {
+router.post('/heartbeat', botOnly, async (req, res) => {
   const v = validateHeartbeatBody(req.body);
   if (typeof v === 'string') return res.status(400).json({ error: v });
   try {

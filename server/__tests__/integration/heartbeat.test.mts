@@ -21,6 +21,7 @@ describe('POST /api/bot/heartbeat', () => {
     await cleanTestDb();
     bot = await createTestUser({ login_id: 'BOT001', display_name: '送り込み' });
     other = await createTestUser({ login_id: 'BOT002', display_name: '別の部品' });
+    await getTestPool().query('UPDATE users SET is_bot = true WHERE id = ANY($1)', [[bot.user.id, other.user.id]]);   // ★ 12-07: この口は機械の口座だけ (botGuestGate.test)
   });
 
   const beat = (token: string, body: unknown) =>

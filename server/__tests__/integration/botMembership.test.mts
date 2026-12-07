@@ -73,6 +73,8 @@ describe('/api/bot と スタンプ — 部屋の口はメンバーだけ', () =
   });
 
   describe('POST /api/bot/status', () => {
+    // ★ 12-07: この口は機械の口座だけ (botGuestGate.test)。ここは「部屋のメンバーか」を見る
+    beforeEach(async () => { await getTestPool().query('UPDATE users SET is_bot = true WHERE id = ANY($1)', [[member.id, outsider.id]]); });
     it('メンバーなら流せる', async () => {
       const res = await request(app).post('/api/bot/status').set('Authorization', `Bearer ${member.token}`)
         .send({ room_id: roomId, status: 'thinking' });
