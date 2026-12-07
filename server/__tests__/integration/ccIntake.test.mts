@@ -48,6 +48,8 @@ async function group(name = '業務メモ'): Promise<string> {
     .send({ name, member_ids: [other.user.id] });
   return res.body.room.id as string;
 }
+import { postAsUser } from '../../src/services/postAsUser.mts';
+
 async function post(u: TestUser, roomId: string, content: string): Promise<string> {
   const res = await request(app).post('/api/bot/push').set('Authorization', `Bearer ${u.token}`).send({ room_id: roomId, content });
   expect(res.status).toBe(201);
@@ -120,7 +122,9 @@ describe('判定 (agent-server の handlerCc* から写した)', () => {
   it('★ #491 ゲストの便は配らない', async () => {
     const roomId = await group();
     await getTestPool().query("UPDATE users SET role = 'guest' WHERE id = $1", [other.user.id]);
-    await post(other, roomId, '@cc-tealus 外の人から');
+    // ★ 12-07: お客様は機械用の口 (/api/bot/push) を使えなくなった。同じ中身 (postAsUser) を直接呼ぶ (お客様の実際の道は socket で、付随処理は同じ)
+    const r = await postAsUser({ roomId, sender: { id: other.user.id, display_name: other.user.display_name, avatar_url: null }, content: '@cc-tealus 外の人から', type: 'text' });
+    expect(r.ok).toBe(true);
     await settle();
     expect(lines('tealus')).toHaveLength(0);
   });
