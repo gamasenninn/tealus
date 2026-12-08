@@ -76,3 +76,51 @@ describe('isAgentSendFromOwnVoice (送った文字の便の側から見る)', ()
     expect(isAgentSendFromOwnVoice({ ...base, content: '了解です' } as Message, 'アシスタント')).toBe(false);
   });
 });
+
+/**
+ * 2026-12-08 小野さん判断: 文字の便から「エージェントに送る」で送ったときも、音声と同じに畳む
+ * (元の便・引用の箱・送った本文で、同じ文が 3 回見えていた)。
+ * ★ 文字の便は畳むと中身が画面から消えるので、送った便に元の文がそのまま入っているときだけ
+ *   (自分の昔の便に「@cc-〇〇 これどうなった？」と返信しただけでは畳まない)
+ */
+import { isTextSentToAgent, isAgentSendFromOwnText } from '../src/utils/sentToAgent';
+const textMsg = { id: 't1', sender_id: 'me', type: 'text', content: 'タスクに登録しておこう', is_deleted: false } as unknown as Message;
+const send = (over: Partial<Message> & { content: string }) =>
+  ({ id: 's1', sender_id: 'me', type: 'text', reply_to: 't1', is_deleted: false, ...over }) as unknown as Message;
+
+describe('isTextSentToAgent', () => {
+  it('★ 同じ人の返信が宛先で始まり、元の文がそのまま入っていれば畳む', () => {
+    expect(isTextSentToAgent(textMsg, [textMsg, send({ content: '@cc-hks-portal タスクに登録しておこう' })], 'アシスタント')).toBe(true);
+    expect(isTextSentToAgent(textMsg, [textMsg, send({ content: '@アシスタント @cc-tealus タスクに登録しておこう。今日中に' })], 'アシスタント')).toBe(true);
+  });
+  it('★ 元の文が入っていない返信 (ふつうの返信・直して送った) では畳まない', () => {
+    expect(isTextSentToAgent(textMsg, [textMsg, send({ content: '@cc-tealus これどうなった？' })], 'アシスタント')).toBe(false);
+  });
+  it('ほかの人の返信・人への返信・消した返信では畳まない', () => {
+    expect(isTextSentToAgent(textMsg, [textMsg, send({ content: '@cc-tealus タスクに登録しておこう', sender_id: 'other' })], 'アシスタント')).toBe(false);
+    expect(isTextSentToAgent(textMsg, [textMsg, send({ content: '@田中 タスクに登録しておこう' })], 'アシスタント')).toBe(false);
+    expect(isTextSentToAgent(textMsg, [textMsg, send({ content: '@cc-tealus タスクに登録しておこう', is_deleted: true })], 'アシスタント')).toBe(false);
+  });
+  it('文字の便でない・本文が空・消した便は畳まない', () => {
+    const img = { ...textMsg, type: 'image' } as Message;
+    expect(isTextSentToAgent(img, [img, send({ content: '@cc-tealus タスクに登録しておこう' })], 'アシスタント')).toBe(false);
+    const empty = { ...textMsg, content: '  ' } as Message;
+    expect(isTextSentToAgent(empty, [empty, send({ content: '@cc-tealus x' })], 'アシスタント')).toBe(false);
+    const gone = { ...textMsg, is_deleted: true } as Message;
+    expect(isTextSentToAgent(gone, [gone, send({ content: '@cc-tealus タスクに登録しておこう' })], 'アシスタント')).toBe(false);
+  });
+});
+
+describe('isAgentSendFromOwnText', () => {
+  const q = (over: Record<string, unknown> = {}) => ({ id: 't1', type: 'text', sender_id: 'me', content: 'タスクに登録しておこう', is_deleted: false, ...over });
+  it('★ 自分の文字の便から送り、元の文がそのまま入っていれば、引用の箱の代わりに 1 行', () => {
+    expect(isAgentSendFromOwnText(send({ content: '@cc-hks-portal タスクに登録しておこう', reply_to_message: q() as never }), 'アシスタント')).toBe(true);
+  });
+  it('元の文が入っていない・ほかの人の便・宛先で始まらない・消した便なら、引用の箱のまま', () => {
+    expect(isAgentSendFromOwnText(send({ content: '@cc-tealus これどうなった？', reply_to_message: q() as never }), 'アシスタント')).toBe(false);
+    expect(isAgentSendFromOwnText(send({ content: '@cc-tealus タスクに登録しておこう', reply_to_message: q({ sender_id: 'other' }) as never }), 'アシスタント')).toBe(false);
+    expect(isAgentSendFromOwnText(send({ content: 'タスクに登録しておこう', reply_to_message: q() as never }), 'アシスタント')).toBe(false);
+    expect(isAgentSendFromOwnText(send({ content: '@cc-tealus タスクに登録しておこう', reply_to_message: q({ is_deleted: true }) as never }), 'アシスタント')).toBe(false);
+    expect(isAgentSendFromOwnText(send({ content: '@cc-tealus x', reply_to_message: q({ type: 'voice' }) as never }), 'アシスタント')).toBe(false);
+  });
+});

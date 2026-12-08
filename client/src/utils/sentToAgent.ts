@@ -67,3 +67,32 @@ export function isAgentSendFromOwnVoice(message: Message, assistantName: string 
   const q = message.reply_to_message;
   return !!q && q.type === 'voice' && q.sender_id === message.sender_id && startsWithAgentMention(message.content, assistantName);
 }
+
+/**
+ * 文字の便から「エージェントに送る」で送ったか (2026-12-08 小野さん判断)。送った便に、元の文がそのまま入っているときだけ。
+ * 文字の便は畳むと中身が画面から消える。自分の昔の便に「@cc-〇〇 これどうなった？」と返信しただけの便や、
+ * 文を直して送った便では畳まない (同じ文が下に無いので)
+ */
+function carriesOriginalText(sent: string | null | undefined, original: string | null | undefined): boolean {
+  const body = (original || '').trim();
+  return !!body && (sent || '').includes(body);
+}
+
+/** 元の便の側から見て: この文字の便は、エージェントに送られたか (畳んで 1 行にする) */
+export function isTextSentToAgent(text: Message, messages: Message[] | null | undefined, assistantName: string | null | undefined): boolean {
+  if (text.type !== 'text' || text.is_deleted || !Array.isArray(messages)) return false;
+  return messages.some((m) =>
+    m.reply_to === text.id &&
+    m.sender_id === text.sender_id &&
+    !m.is_deleted &&
+    startsWithAgentMention(m.content, assistantName) &&
+    carriesOriginalText(m.content, text.content));
+}
+
+/** 送った便の側から見て: 自分の文字の便から送った便か (引用の箱を出さず 1 行だけ)。条件は isTextSentToAgent と同じ */
+export function isAgentSendFromOwnText(message: Message, assistantName: string | null | undefined): boolean {
+  const q = message.reply_to_message;
+  return !!q && q.type === 'text' && !q.is_deleted && q.sender_id === message.sender_id
+    && startsWithAgentMention(message.content, assistantName)
+    && carriesOriginalText(message.content, q.content);
+}

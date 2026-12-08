@@ -463,6 +463,17 @@
   text-align: left;
 }
 
+/* ★ 「エージェントに送る」で送った文字の便を畳んだ印 (2026-12-08)。押すと広がる。音声の .voice-trans-folded と同じ見た目 */
+.bubble-agent-folded {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  text-align: left;
+}
+
 /* ★ リファクタリングループ 36 返信のスタンプは引用の箱で吹き出しが広がる。自分の投稿ではスタンプを右へ寄せる */
 .bubble.own.stamp-only .bubble-stamp {
   display: block;

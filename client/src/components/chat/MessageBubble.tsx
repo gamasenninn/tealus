@@ -1,4 +1,4 @@
-import { isSentToAgent, isAgentSendFromOwnVoice } from '../../utils/sentToAgent';
+import { isSentToAgent, isTextSentToAgent, isAgentSendFromOwnText, isAgentSendFromOwnVoice } from '../../utils/sentToAgent';
 import { useState, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
@@ -73,6 +73,9 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
   const isGuestUser = useAuthStore((s) => isGuest(s.user));   // ★ ゲストは他の人の音声を直せない (設定がオンでも・機械の音声でも。本体と同じ、L と 2026-10-27)
   // ★ 「エージェントに送る」で送った音声は文字起こしを畳む (2026-10-24 小野さん判断)。真偽だけを取り出すので、ほかの便が増えても描き直さない
   const sentToAgent = useMessageStore((s) => isSentToAgent(message, s.messages, assistantName));
+  // ★ 文字の便から送ったときも畳む (2026-12-08 小野さん判断)。送った便に元の文がそのまま入っているときだけ。押すと広がる
+  const textSentToAgent = useMessageStore((s) => isTextSentToAgent(message, s.messages, assistantName));
+  const [agentFoldOpen, setAgentFoldOpen] = useState(false);
   // #338 Phase 1: アシスタントが当該ルームの member の時だけ「エージェントに送る」を出す
   const assistantInRoom = !!assistantUserId && !!assistantName
     && members.some(m => m.user_id === assistantUserId);
@@ -145,6 +148,21 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
           }}
         >
           🎤 音声から
+        </button>
+      );
+    }
+    // ★ 自分の文字の便から送った便も同じ (2026-12-08)。同じ文が引用の箱と本文で 2 回見えるため
+    if (isAgentSendFromOwnText(message, assistantName)) {
+      return (
+        <button
+          type="button"
+          className="bubble-reply-from-voice"
+          onClick={(e) => {
+            e.stopPropagation();
+            window.dispatchEvent(new CustomEvent('message:scroll-to', { detail: { id: replyId } }));
+          }}
+        >
+          ↑ 自分のメッセージから
         </button>
       );
     }
@@ -299,6 +317,14 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
                 const isLong = content && content.length > TEXT_COLLAPSE_LENGTH;
                 const showFull = textExpanded || !isLong;
                 const displayContent = showFull ? content : content.slice(0, TEXT_COLLAPSE_LENGTH) + '…';
+                // ★ エージェントに送った文字の便は 1 行に畳む (検索で開いているときは、当たった語を隠さない)
+                if (textSentToAgent && !agentFoldOpen && !searchKeyword) {
+                  return (
+                    <button type="button" className="bubble-agent-folded" onClick={(e) => { e.stopPropagation(); setAgentFoldOpen(true); }}>
+                      ▸ エージェントに送ったメッセージ
+                    </button>
+                  );
+                }
                 return (
                   <>
                     {mdPreview ? (
