@@ -56,6 +56,8 @@ export interface RoomTtsSettings {
   tts_engine?: string;
   tts_voice?: string;
   tts_model_uuid?: string;
+  /** 2026-12-09: この部屋で投稿を読み上げる送り主 (利用者の id)。決まりは lib/ttsReadSenders.mts */
+  tts_read_senders?: unknown;
 }
 
 export type ResolvedTts =

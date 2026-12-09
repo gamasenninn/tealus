@@ -15,6 +15,8 @@ interface AgentSettings {
   /** ★ 2026-09-26: 読み上げエンジン (未設定 = 全体の設定) / OpenAI・Gemini の声 */
   tts_engine?: string;
   tts_voice?: string;
+  /** 2026-12-09: この部屋で投稿を読み上げる送り主 (利用者の id)。docs/07 §3.4 */
+  tts_read_senders?: string[];
   /** ★ ほかの項目 (ダッシュボードで足されたもの等) も保存時に残す */
   [key: string]: unknown;
 }
@@ -92,6 +94,8 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const dmWithBot = useRoomStore((s) => currentRoom?.type === 'direct' && s.members.some((m) => m.is_bot));
   const canEditAgent = personalOnly ? dmWithBot : (currentRoom?.type === 'direct' || isAdmin);
   const canEditPrompts = canEditAgent && !personalOnly;
+  // 読み上げる送り主の候補 = 部屋のメンバー (班かどうかは見分けない。2026-12-09)
+  const roomMembers = useRoomStore((s) => s.members);
   // ★ 2026-09-26: 読み込んだ設定を丸ごと持つ。保存は「変えた項目だけ差し替え」
   //   (以前は 3 項目だけで上書きしていて、ダッシュボードで決めた tts_engine / tts_voice が消えた)
   const [agentSettings, setAgentSettings] = useState<AgentSettings>({ response_mode: 'auto', enabled: true });
@@ -602,6 +606,33 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
                     {voices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                   </select>
                 </div>
+                {!personalOnly && roomMembers.length > 0 && (() => {
+                  // ★ 2026-12-09 (docs/07 §3.4): 選んだ送り主の文字の投稿を、アシスタントの返事と同じ声で読む。
+                  //   もう部屋にいない人の id は消さずに残す (並びの先頭側に置いたまま)
+                  const chosen = Array.isArray(agentSettings.tts_read_senders) ? agentSettings.tts_read_senders : [];
+                  const toggle = (id: string) => {
+                    const next = chosen.includes(id) ? chosen.filter(x => x !== id) : [...chosen, id];
+                    saveAgentSettings({ tts_read_senders: next.length > 0 ? next : undefined });
+                  };
+                  const count = roomMembers.filter(m => chosen.includes(m.user_id)).length;
+                  return (
+                    <details className="room-setting-readers">
+                      <summary>読み上げる送り主{count > 0 ? `（${count} 人）` : '（アシスタントだけ）'}</summary>
+                      <p className="room-setting-readers-hint">選んだ人の投稿を、届いたときに読み上げます。アシスタントの返事は選ばなくても読みます。鳴るのは、プロフィールで読み上げを ON にしている端末だけです。</p>
+                      {roomMembers.map(m => (
+                        <label key={m.user_id} className="room-setting-toggle">
+                          <input
+                            type="checkbox"
+                            checked={chosen.includes(m.user_id)}
+                            onChange={() => toggle(m.user_id)}
+                            aria-label={`${m.display_name} の投稿を読み上げる`}
+                          />
+                          <span>{m.display_name}</span>
+                        </label>
+                      ))}
+                    </details>
+                  );
+                })()}
               </>
             );
           })()}

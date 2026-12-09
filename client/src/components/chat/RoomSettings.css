@@ -298,3 +298,24 @@
   font-size: 12px;
   color: #b45309;
 }
+
+/* 2026-12-09: 読み上げる送り主 (部屋のメンバーから選ぶ。ふだんは畳んでおく) */
+.room-setting-readers {
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.room-setting-readers summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.room-setting-readers-hint {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
+.room-setting-readers .room-setting-toggle {
+  margin-bottom: 6px;
+}

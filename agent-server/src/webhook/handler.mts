@@ -13,6 +13,9 @@ import { isDroppedWorkNotice } from './droppedWorkNotice.mts';
 import { kickInitRetry, whenAgentReady, isInitInProgress } from '../lib/initGate.mts';
 import type { WebhookPayload, WebhookRoom } from '../types.mts';
 import { errorText } from '../lib/logFormat.mts';
+import { readAloudText } from '../lib/ttsReadSenders.mts';
+import { readRoomTtsSettings } from '../lib/ttsRoom.mts';
+import { speakMessage } from '../lib/ttsSpeak.mts';
 
 // Bot ユーザーIDのキャッシュ（起動時に設定）
 const botUserIds = new Set<string>();
@@ -144,6 +147,18 @@ async function handleMessageCreated(payload: WebhookPayload): Promise<void> {
   // ★ 改善ループ 155: 本文の頭 50 字は書かない。AI 宛てでない投稿も全部ここを通り、30 日で 6,576 行 (約 53 万字) の本文が記録に残っていた
   //   (頭にメールアドレスが入った行もあった)。調べるのに要るのは「どの投稿が届いたか」なので、id・種類・字数にする
   logger.info(`Message received: msg=${message.id ?? '-'} type=${message.type ?? 'text'} len=${(message.content || '').length} in room ${room.name || room.id}`);
+
+  // ★ 部屋の設定で選んだ送り主の投稿は、アシスタントの返事と同じ読み上げに回す (2026-12-09、docs/07 §3.4。既定は誰も選ばれていない)。
+  //   読み上げの失敗で AI への振り分けを止めない
+  try {
+    const aloud = readAloudText(readRoomTtsSettings(room.id), message, botUserIds);
+    if (aloud) {
+      logger.info(`[TTS] read aloud a chosen sender's post: msg=${message.id ?? '-'} len=${aloud.length} in room ${room.name || room.id}`);
+      speakMessage(room.id, aloud);
+    }
+  } catch (err) {
+    logger.warn(`[TTS] read-aloud of a chosen sender's post failed: ${errorText(err)}`);
+  }
 
   // ディスパッチ
   await waitForAgentInit();   // ★ #589

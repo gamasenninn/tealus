@@ -777,3 +777,52 @@ describe('RoomSettings — 部屋の値は部屋の中身に合わせ直す (構
     expect(screen.getByLabelText('このルームの通知')).not.toBeChecked();
   });
 });
+
+/**
+ * 2026-12-09 (小野さん判断 A、docs/07 §3.4) — この部屋で、投稿を読み上げる送り主を選ぶ。
+ * ★ 自動の読み上げはアシスタントの返事だけだった。コードエージェントの班の返事も耳で受けたい (運転中)。
+ *   班かどうかは見分けず、部屋のメンバーから選ぶ。選ばなければ今までどおり
+ */
+describe('RoomSettings — 読み上げる送り主', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useRoomStore.setState({ members: [
+      { user_id: 'me', display_name: '甲野', is_bot: false },
+      { user_id: 'cc', display_name: 'Claude', is_bot: false },
+      { user_id: 'ai', display_name: 'アシスタント', is_bot: true },
+    ] } as never);
+  });
+  const group = { ...baseProps, currentRoom: { type: 'group' } as Room, isAdmin: true, isSysAdmin: false };
+
+  it('★★ メンバーを選ぶと tts_read_senders にその人の id を保存する', async () => {
+    render(<RoomSettings {...group} />);
+    const box = await screen.findByLabelText('Claude の投稿を読み上げる');
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => {
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { tts_read_senders: ['cc'] });
+    });
+  });
+
+  it('★ 選んであるメンバーにはチェックが付き、外すと項目ごと消す (null = 今までどおり)', async () => {
+    vi.mocked(api.getRoomAgentSettings).mockResolvedValueOnce({ settings: { response_mode: 'auto', enabled: true, tts_read_senders: ['cc'] } } as never);
+    render(<RoomSettings {...group} />);
+    const box = await screen.findByLabelText('Claude の投稿を読み上げる');
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    await waitFor(() => {
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { tts_read_senders: null });
+    });
+  });
+
+  it('★ もう部屋にいない人の id は、ほかの人を選んでも残す (戻ってきたときのため・勝手に消さない)', async () => {
+    vi.mocked(api.getRoomAgentSettings).mockResolvedValueOnce({ settings: { response_mode: 'auto', enabled: true, tts_read_senders: ['gone'] } } as never);
+    render(<RoomSettings {...group} />);
+    const box = await screen.findByLabelText('Claude の投稿を読み上げる');
+    await waitFor(() => expect(screen.getByLabelText('応答モード')).toBeTruthy());
+    fireEvent.click(box);
+    await waitFor(() => {
+      expect(api.patchRoomAgentSettings).toHaveBeenCalledWith('room-1', { tts_read_senders: ['gone', 'cc'] });
+    });
+  });
+});
