@@ -4,6 +4,7 @@ import { useRoomStore, fetchRoomsFromEvent } from '../stores/roomStore';
 import { applyUserUpdated } from './userProfileSync';
 import { api } from './api';
 import { BUILD_ID } from '../utils/buildVersion';
+import { setActiveDevice, startActiveDeviceReporting } from './activeDevice';
 
 /** #539 本体の socket の認証で断られたときの文言 (server/src/socket/index.mts の next(new Error(...)) と同じ) */
 const SOCKET_AUTH_ERRORS = new Set(['認証トークンがありません', 'ユーザーが見つかりません', 'トークンが無効です']);
@@ -17,6 +18,8 @@ let socket: Socket | null = null;
 let everConnected = false;
 /** いまの socket を張った鍵 (鍵ごとに 1 本、2026-10-29) */
 let socketToken: string | null = null;
+/** 触ったら「いまの端末」を知らせる受け口 (画面に 1 つ) */
+let stopDeviceReporting: (() => void) | null = null;
 
 /**
  * #505 部屋に「誰が何人入っているか」を数える (一覧 RoomList と部屋の画面 useSocketSync が同じ socket を使う)。
@@ -99,6 +102,13 @@ export function connectSocket(token: string): Socket {
 
   // ★ #534 同じ部屋の人 (や自分の別の端末) が表示名・アイコンを変えた。読み込み直さずに名前を差し替える
   s.on('user:updated', (data: unknown) => applyUserUpdated(data));
+
+  // 2026-12-10 自動の読み上げは最後に触った端末だけ (小野さん判断 B、docs/07 §3.4)。本体が「いまの端末」を配る (つないだときにも 1 回)
+  s.on('device:active', (data: { device_id?: unknown } | null) => {
+    setActiveDevice(data && typeof data.device_id === 'string' ? data.device_id : null);
+  });
+  // 触ったら知らせる (画面に 1 つだけ。送るのはそのときの socket)
+  if (!stopDeviceReporting) stopDeviceReporting = startActiveDeviceReporting((id) => socket?.emit('device:active', { device_id: id }));
 
   // #489 部屋の設定・メンバーが変わった。一覧を取り直し、開いている部屋なら情報とメンバーも取り直す
   // (読み込み直すまで「編集」が出ない・見出しの人数が古いままだった)

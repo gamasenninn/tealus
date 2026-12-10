@@ -7,6 +7,7 @@ import { api } from '../services/api';
 import { isAttending, onAttentionChange } from '../services/attention';
 import { speakAuto } from '../services/browserTts';
 import { playTtsSrc, ttsGeneration } from '../services/ttsAudioPlayer';
+import { shouldReadAloudHere } from '../services/activeDevice';
 import { isAudioHeld } from '../utils/audioExclusive';
 import { withMe } from '../utils/reactionMe';
 import type { Message, MessageTag, Reaction, LinkPreview, Transcription } from '../types';
@@ -263,6 +264,7 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
     const handleTtsSpeak = (data: TtsSpeakPayload) => {
       if (data.room_id && data.room_id !== roomId) return;
       if (data.sender_id === user?.id) return;  // 自分が送ったテキストは読まない
+      if (!shouldReadAloudHere()) return;   // ★ 2026-12-10 最後に触った端末だけ鳴らす (小野さん判断 B、docs/07 §3.4)
       // ★ 会話モードが音声を掴んでいる間は読み上げない (#413)。重なると会話にならない。
       //   飛ばしてもメッセージ自体はルームに残るので、失われるものは無い。
       if (isAudioHeld()) return;
@@ -277,6 +279,7 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
       if (data.room_id && data.room_id !== roomId) return;
       if (data.sender_id === user?.id) return;
       if (!data.url) return;
+      if (!shouldReadAloudHere()) return;   // ★ 2026-12-10 最後に触った端末だけ鳴らす (小野さん判断 B、docs/07 §3.4)
       if (localStorage.getItem('ttsReadAloud') !== 'on') return;
       // ★ 会話モードが掴んでいる間は始めない (#413)。**取りに行きもしない** (無駄な取得をしない)
       if (isAudioHeld()) return;

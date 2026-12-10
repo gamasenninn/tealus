@@ -17,6 +17,7 @@ import { socketAuthRejectLine } from './authReject.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { runAsUser } from '../db/userContext.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
+import { isDeviceId, setActiveDevice, getActiveDevice } from './activeDevice.mts';
 
 const GUEST_ROOM = 'role:guest';
 
@@ -134,6 +135,15 @@ export function setupSocketHandlers(io: Server): void {
       const d = data as { room_id?: unknown; viewing?: unknown } | null;
       if (!d || !isUuid(d.room_id) || typeof d.viewing !== 'boolean') return;
       setViewing(socket.id, userId, d.room_id, d.viewing);
+    });
+
+    // 2026-12-10 読み上げは最後に触った端末だけ (小野さん判断 B、docs/07 §3.4)。つないだら、いま覚えている目印 (無ければ null) を渡す
+    socket.emit('device:active', { device_id: getActiveDevice(userId) });
+    socket.on('device:active', (data: unknown) => {
+      const d = data as { device_id?: unknown } | null;
+      if (!d || !isDeviceId(d.device_id)) return;
+      setActiveDevice(userId, d.device_id);
+      io.to(`user:${userId}`).emit('device:active', { device_id: d.device_id });
     });
 
     // Register handlers
