@@ -1,5 +1,7 @@
 import { Device } from "mediasoup-client";
 import type { types as mediasoupClientTypes } from "mediasoup-client";
+// ★ #686 トランシーバー (client) と同じ案内を使う (esbuild が束ねる)
+import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from "../../client/src/services/localNetworkHint.ts";
 
 // --- URL params ---
 const params = new URLSearchParams(location.search);
@@ -312,6 +314,7 @@ function disconnect(): void {
   if (ws && ws.readyState === WebSocket.OPEN) {
     try { send({ type: "leave" }); } catch (e) { /* ignore */ }
   }
+  stopSendWatch?.(); stopSendWatch = null;
   if (sendTransport) { sendTransport.close(); sendTransport = null; }
   if (recvTransport) { recvTransport.close(); recvTransport = null; }
   if (ws && ws.readyState === WebSocket.OPEN) ws.close();
@@ -429,6 +432,9 @@ connectBtn.addEventListener("click", async () => {
 });
 
 // --- Transport setup ---
+// ★ #686 送りの通り道が 10 秒つながらないとき Android に権限の案内を出す見張り (止める関数)
+let stopSendWatch: (() => void) | null = null;
+
 async function createSendTransport(): Promise<void> {
   setStatus("送信トランスポートを作成中...");
   send({ type: "createTransport", direction: "send" });
@@ -445,6 +451,12 @@ async function createSendTransport(): Promise<void> {
   });
 
   sendTransport.on("connect", ({ dtlsParameters }, callback, errback) => {
+    // ★ #686 Android は「付近のデバイス」の権限が無いと社内の rtc-server への通信を OS が止める (Wi-Fi のときだけ届かない)
+    const t = sendTransport!;
+    stopSendWatch?.();
+    stopSendWatch = watchSendConnect(() => t.connectionState, () => {
+      if (isAndroid(navigator.userAgent)) setStatus(LOCAL_NETWORK_HINT);
+    });
     send({ type: "connectTransport", transportId: sendTransport!.id, dtlsParameters });
     waitForMessage((m) => m.type === "transportConnected" && m.transportId === sendTransport!.id)
       .then(() => callback())

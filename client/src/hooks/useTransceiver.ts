@@ -14,6 +14,7 @@ import { getSharedAudioContext, unlockAudio } from '../services/audioContext';
 import { waitForSignal } from '../utils/transceiverSignal';
 import { readVoiceVolume } from '../utils/voiceVolume';
 import { notify } from '../stores/confirmStore';
+import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from '../services/localNetworkHint';
 
 export type TransceiverState = 'idle' | 'connecting' | 'connected' | 'producing' | 'error';
 
@@ -82,6 +83,8 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
   const wsRef = useRef<WebSocket | null>(null);
   const deviceRef = useRef<Device | null>(null);
   const sendTransportRef = useRef<Transport | null>(null);
+  // ★ #686 送りの通り道が 10 秒つながらないとき Android に権限の案内を出す見張り (止める関数)
+  const stopSendWatchRef = useRef<(() => void) | null>(null);
   const recvTransportRef = useRef<Transport | null>(null);
   const producerRef = useRef<Producer | null>(null);
   const consumersRef = useRef<Map<string, PeerAudio>>(new Map()); // peerId -> { consumer, stream, audioEl }
@@ -280,6 +283,11 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       const sendTransport = device.createSendTransport(sendResp.params);
 
       sendTransport.on('connect', ({ dtlsParameters }, callback, errback) => {
+        // ★ #686 Android は「付近のデバイス」の権限が無いと社内の rtc-server への通信を OS が止める (Wi-Fi のときだけ届かない)
+        stopSendWatchRef.current?.();
+        stopSendWatchRef.current = watchSendConnect(() => sendTransport.connectionState, () => {
+          if (isAndroid(navigator.userAgent)) void notify(LOCAL_NETWORK_HINT);
+        });
         send({ type: 'connectTransport', transportId: sendTransport.id, dtlsParameters });
         waitForMessage((m) => m.type === 'transportConnected' && m.transportId === sendTransport.id)
           .then(() => callback()).catch(errback);
@@ -355,6 +363,7 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
   // --- 切断 ---
   const cleanup = useCallback(() => {
     stopAudioLevelMonitor();
+    stopSendWatchRef.current?.(); stopSendWatchRef.current = null;
     if (producerRef.current) { try { producerRef.current.close(); } catch {} producerRef.current = null; }
     if (sendTransportRef.current) { try { sendTransportRef.current.close(); } catch {} sendTransportRef.current = null; }
     if (recvTransportRef.current) { try { recvTransportRef.current.close(); } catch {} recvTransportRef.current = null; }
