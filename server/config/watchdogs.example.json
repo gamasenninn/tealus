@@ -69,6 +69,15 @@
       "min_free_gb": 100,
       "_comment": "空きが 100 GB を切ったら知らせる (2026-10-31 小野さん判断 2、docs/09 §3.7)",
       "enabled": true
+    },
+    {
+      "id": "db-replica",
+      "name": "待機機への DB の写し",
+      "kind": "replication",
+      "min_standbys": 1,
+      "alert_after": 2,
+      "_comment": "二重化 (docs/10) を使うときだけ。つながっている待機が 10 分続けて足りなければ知らせる (docs/09 §3.8)",
+      "enabled": false
     }
   ]
 }

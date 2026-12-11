@@ -90,7 +90,17 @@ export interface DiskFreeWatch extends WatchBase {
   min_free_gb: number;
 }
 
-export type Watch = BackupLogWatch | RoomQuietWatch | HeartbeatWatch | PushReachWatch | DiskFreeWatch;
+/**
+ * 待機機への DB の写し (docs/09 §3.8、2026-12-11、#685)。主系の pg_stat_replication の行 (つながっている待機) を数える。
+ * ★ 11-29〜12-09 に写しが 10 日止まっていたのに、誰にも知らせが来なかった
+ */
+export interface ReplicationWatch extends WatchBase {
+  kind: 'replication';
+  /** これより少なければ異常 (既定 1) */
+  min_standbys: number;
+}
+
+export type Watch = BackupLogWatch | RoomQuietWatch | HeartbeatWatch | PushReachWatch | DiskFreeWatch | ReplicationWatch;
 
 export interface WatchdogConfig {
   notify: Notify;
@@ -205,11 +215,18 @@ function validate(raw: unknown, i: number): Watch | string {
       if (typeof r.min_free_gb !== 'number' || !(r.min_free_gb > 0)) return `${label}: min_free_gb が正の数ではありません`;
       return { ...base, kind: 'disk_free', path: r.path, min_free_gb: r.min_free_gb };
 
+    case 'replication': {
+      if (r.min_standbys !== undefined && (typeof r.min_standbys !== 'number' || !Number.isInteger(r.min_standbys) || r.min_standbys < 1)) {
+        return `${label}: min_standbys は 1 以上の整数で書くか、省いてください (既定 1)`;
+      }
+      return { ...base, kind: 'replication', min_standbys: (r.min_standbys as number | undefined) ?? 1 };
+    }
+
     case 'http_health':
       return `${label}: kind "http_health" は使えなくなりました。相手の生存の口を本体が読む形はやめ、部品から鼓動 (heartbeat) を送ってもらいます (docs/09 §0)`;
 
     default:
-      return `${label}: kind "${String(r.kind)}" は backup_log / room_quiet / heartbeat / push_reach / disk_free のどれでもありません`;
+      return `${label}: kind "${String(r.kind)}" は backup_log / room_quiet / heartbeat / push_reach / disk_free / replication のどれでもありません`;
   }
 }
 

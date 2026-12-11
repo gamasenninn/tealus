@@ -5,7 +5,7 @@
  *   正常 → 異常 で 1 回、異常 → 正常 で 1 回。異常が続いても鳴らさない。
  */
 import { loadWatchdogsFrom, markFor, type Watch, type RoomQuietWatch, type HeartbeatWatch } from '../../src/services/watchdogs.mts';
-import { judgeRoomQuiet, judgeHeartbeat, judgeBackupLog, judgePushReach, judgeDiskFree, decideNotice } from '../../src/services/watchdogDecide.mts';
+import { judgeRoomQuiet, judgeHeartbeat, judgeBackupLog, judgePushReach, judgeDiskFree, judgeReplication, decideNotice } from '../../src/services/watchdogDecide.mts';
 
 const ROOM = '00000000-0000-0000-0000-000000000002';
 const USER = '00000000-0000-0000-0000-000000000001';
@@ -394,5 +394,44 @@ describe('disk_free — メディアの置き場の空き (2026-10-31 小野さ�
     const alert = decideNotice(w, obs, null, jst('2026-10-31T12:00:00'));
     expect(alert.body).toContain('⚠ メディアの置き場の空き容量 を読めません');
     expect(alert.body).not.toContain('少なくなっています');
+  });
+});
+
+describe('replication — 待機機への DB の写し (2026-12-11 小野さん OK、docs/09 §3.8、#685)', () => {
+  const repl = { id: 'db-replica', name: '待機機への DB の写し', kind: 'replication', min_standbys: 1, alert_after: 2, enabled: true };
+
+  it('設定を読める。min_standbys は省けば 1、書くなら正の整数', () => {
+    expect(one(repl)).toMatchObject({ kind: 'replication', min_standbys: 1, alert_after: 2 });
+    const { min_standbys: _omit, ...noMin } = repl;
+    expect(one(noMin)).toMatchObject({ min_standbys: 1 });
+    expect(loadWatchdogsFrom({ notify, watches: [{ ...repl, min_standbys: 0 }] }).warnings).toHaveLength(1);
+    expect(loadWatchdogsFrom({ notify, watches: [{ ...repl, min_standbys: 1.5 }] }).warnings).toHaveLength(1);
+  });
+
+  it('★★ つながっている待機が足りれば正常、足りなければ異常 (数と下限を添える)', () => {
+    const w = one(repl) as Parameters<typeof judgeReplication>[0];
+    expect(judgeReplication(w, { standbys: 1, inRecovery: false }).state).toBe('ok');
+    const down = judgeReplication(w, { standbys: 0, inRecovery: false });
+    expect(down.state).toBe('down');
+    expect(down.detail).toContain('0');
+    expect(down.detail).toContain('1');
+  });
+
+  it('★ 読むだけの本体 (待機側) では判定しない (待機に待機はいない)', () => {
+    const w = one(repl) as Parameters<typeof judgeReplication>[0];
+    expect(judgeReplication(w, { standbys: 0, inRecovery: true }).state).toBe('skip');
+  });
+
+  it('★ DB を読めないときは異常 (読めないことを添える)', () => {
+    const w = one(repl) as Parameters<typeof judgeReplication>[0];
+    const r = judgeReplication(w, { error: 'connection refused' });
+    expect(r.state).toBe('down');
+    expect(r.detail).toContain('connection refused');
+  });
+
+  it('★ 文は「止まっているようです」(止まった写しなので)', () => {
+    const w = one(repl);
+    const alert = decideNotice(w, { state: 'down', detail: 'x' }, null, jst('2026-12-11T12:00:00'));
+    expect(alert.body).toContain('⚠ 待機機への DB の写し が止まっているようです');
   });
 });

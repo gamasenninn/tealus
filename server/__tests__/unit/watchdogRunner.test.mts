@@ -36,6 +36,7 @@ function deps(over: Partial<RunDeps> = {}): RunDeps & { posts: { roomId: string;
     readBackup: async () => ({ latest: OK_LOG }),
     pushTargets: async () => [],
     diskFree: async () => ({ freeBytes: 500 * 1024 ** 3 }),
+    replication: async () => ({ standbys: 1, inRecovery: false }),
     resolveSender: async () => ({ id: USER, display_name: 'Claude', avatar_url: null }),
     post: async (input) => { posts.push({ roomId: input.roomId, content: input.content }); return { ok: true, messageId: 'm' } as never; },
     ...over,
@@ -289,5 +290,28 @@ describe('watchdogSummaryLine (改善ループ 149: 1 時間に 1 回、見た�
   });
   it('何も見ていない周も書く', () => {
     expect(watchdogSummaryLine([])).toContain('0 件を見ました');
+  });
+});
+
+describe('runOnce — replication (#685、docs/09 §3.8)', () => {
+  const replConfig = loadWatchdogsFrom({
+    notify: { room_id: NOTIFY_ROOM, room: '業務メモ', as_user_id: USER },
+    watches: [{ id: 'db-replica', name: '待機機への DB の写し', kind: 'replication', min_standbys: 1, enabled: true }],
+  }).config!;
+
+  it('★★ つながっている待機が 0 なら業務メモへ ⚠', async () => {
+    let asked = 0;
+    const d = deps({ replication: async () => { asked++; return { standbys: 0, inRecovery: false }; } });
+    const r = await runOnce(replConfig, d);
+    expect(asked).toBe(1);
+    expect(r[0]).toMatchObject({ id: 'db-replica', state: 'down', posted: 'alert' });
+    expect(d.posts[0].content).toContain('止まっているようです');
+  });
+
+  it('つながっていれば何も投稿しない', async () => {
+    const d = deps({ replication: async () => ({ standbys: 1, inRecovery: false }) });
+    const r = await runOnce(replConfig, d);
+    expect(r[0].state).toBe('ok');
+    expect(d.posts).toEqual([]);
   });
 });

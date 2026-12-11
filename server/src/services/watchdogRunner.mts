@@ -17,8 +17,8 @@ import { errorText } from '../utils/logFormat.mts';
 import { assessBackup, readLatestBackupLog, type BackupRead } from './backupLog.mts';
 import { postAsUser, type PostAsUserResult, type SenderContext } from './postAsUser.mts';
 import {
-  DEGRADED_PHRASE, decideNotice, judgeBackupLog, judgeDiskFree, judgeHeartbeat, judgePushReach, judgeRoomQuiet,
-  type DiskRead, type LastNotice, type Observation, type PushTarget,
+  DEGRADED_PHRASE, decideNotice, judgeBackupLog, judgeDiskFree, judgeHeartbeat, judgePushReach, judgeReplication, judgeRoomQuiet,
+  type DiskRead, type ReplicationRead, type LastNotice, type Observation, type PushTarget,
 } from './watchdogDecide.mts';
 import { getHeartbeat, type Heartbeat } from './heartbeats.mts';
 import {
@@ -45,6 +45,8 @@ export interface RunDeps {
   readBackup: (dir: string) => Promise<BackupRead>;
   pushTargets: (w: PushReachWatch) => Promise<PushTarget[]>;
   diskFree: (path: string) => Promise<DiskRead>;
+  /** 主系の DB に、つながっている待機の数を聞く (docs/09 §3.8) */
+  replication: () => Promise<ReplicationRead>;
   resolveSender: (userId: string) => Promise<SenderContext | null>;
   post: (input: { roomId: string; sender: SenderContext; content: string }) => Promise<PostAsUserResult>;
   /** 続けて異常だった回数 (単位の id ごと、alert_after のため)。★ 本体の中だけで持つ (docs/09 §3.3 の例外) */
@@ -72,6 +74,7 @@ async function unitsOf(w: Watch, deps: RunDeps): Promise<Unit[]> {
     case 'room_quiet': return [{ id: w.id, name: w.name, alertAfter: w.alert_after, observe: async () => judgeRoomQuiet(w, await deps.lastPostAt(w), deps.now) }];
     case 'heartbeat': return [{ id: w.id, name: w.name, alertAfter: w.alert_after, observe: async () => judgeHeartbeat(w, await deps.heartbeatOf(w), deps.now) }];
     case 'disk_free': return [{ id: w.id, name: w.name, alertAfter: w.alert_after, kind: w.kind, observe: async () => judgeDiskFree(w, await deps.diskFree(w.path)) }];
+    case 'replication': return [{ id: w.id, name: w.name, alertAfter: w.alert_after, observe: async () => judgeReplication(w, await deps.replication()) }];
     case 'push_reach': {
       // ★ 人ごとに開く。状態も人ごとの印から引くので、A が ⚠ のままでも B の ⚠ は出る (docs/09 §3.6)
       const exclude = new Set(w.exclude_user_ids);
@@ -197,6 +200,21 @@ async function diskFreeOf(p: string): Promise<DiskRead> {
   }
 }
 
+/**
+ * つながっている待機の数 (docs/09 §3.8)。★ pg_read_all_stats の無い口座にも行は見え、中身 (状態・遅れ) だけが空になる。
+ *   行を数えるだけなので、本体の口座のままで読める (待機が戻ったら本番で確かめる、#685)
+ */
+async function replicationOf(): Promise<ReplicationRead> {
+  try {
+    const { rows } = await pool.query<{ in_recovery: boolean; standbys: number }>(
+      'SELECT pg_is_in_recovery() AS in_recovery, (SELECT count(*) FROM pg_stat_replication)::int AS standbys',
+    );
+    return { standbys: rows[0].standbys, inRecovery: rows[0].in_recovery };
+  } catch (err) {
+    return { error: errorText(err) };
+  }
+}
+
 /** ★ 無効にした人の名義では投稿しない (改善ループ 39、トリガーと同じ) */
 export async function resolveWatchdogSender(userId: string): Promise<SenderContext | null> {
   return resolveActiveSender(userId);   // トリガーと共通 (services/autoPostLookup)
@@ -237,6 +255,7 @@ async function tick(configPath: string, warned: { signature: string }): Promise<
     readBackup: readLatestBackupLog,
     pushTargets: pushTargetsFromDb,
     diskFree: diskFreeOf,
+    replication: replicationOf,
     resolveSender: resolveWatchdogSender,
     post: postAsUser,
   });

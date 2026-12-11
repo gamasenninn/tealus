@@ -6,7 +6,7 @@
  */
 import type { BackupAssessment } from './backupLog.mts';
 import type { Heartbeat } from './heartbeats.mts';
-import { markFor, type DiskFreeWatch, type HeartbeatWatch, type RoomQuietWatch, type Watch } from './watchdogs.mts';
+import { markFor, type DiskFreeWatch, type HeartbeatWatch, type ReplicationWatch, type RoomQuietWatch, type Watch } from './watchdogs.mts';
 
 export type Observation =
   | { state: 'ok'; detail: string }
@@ -186,6 +186,21 @@ export function judgeDiskFree(w: Pick<DiskFreeWatch, 'path' | 'min_free_gb'>, d:
   return d.freeBytes >= w.min_free_gb * GB
     ? { state: 'ok', detail: `${w.path} の空き: ${free} (下限 ${w.min_free_gb} GB)` }
     : { state: 'down', detail: `${w.path} の空き: ${free} (下限 ${w.min_free_gb} GB を切りました)` };
+}
+
+/** 主系の DB に聞いた写しの状態 (docs/09 §3.8) */
+export type ReplicationRead = { standbys: number; inRecovery: boolean } | { error: string };
+
+/**
+ * 待機機への DB の写し (docs/09 §3.8、#685)。つながっている待機の数を見る。
+ * ★ 遅れは見ない (本体の口座に pg_read_all_stats が無く、止まるときは「切れる」形なので数で足りる)
+ * ★ 読むだけの本体 (待機側) では判定しない
+ */
+export function judgeReplication(w: ReplicationWatch, r: ReplicationRead): Observation {
+  if ('error' in r) return { state: 'down', detail: `写しの状態を DB から読めません: ${r.error}`, unreadable: true };
+  if (r.inRecovery) return { state: 'skip', detail: 'この本体は読むだけ (待機側) なので見ない' };
+  const what = `つながっている待機: ${r.standbys} (下限 ${w.min_standbys})`;
+  return r.standbys >= w.min_standbys ? { state: 'ok', detail: what } : { state: 'down', detail: what };
 }
 
 /** 投稿するか、するなら本文。★ 2 行目に印 (docs/09 §5、ルームトリガー §10 と同じ理由) */
