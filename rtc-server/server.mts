@@ -14,6 +14,7 @@ import dns from 'node:dns';
 import jwt from 'jsonwebtoken';
 import url from 'node:url';
 import { isLocalUnproxied, checkRoomMember } from './wsAccess.mts';
+import { transportLabel, watchIceStart } from './transportLog.mts';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -167,6 +168,9 @@ interface Peer {
 }
 type Room = Map<string, Peer>;
 
+// ★ #686 transport id → 「誰の/向き」 (記録の印。閉じたら消す)
+const transportTags = new Map<string, string>();
+
 // rooms: roomId -> Map<peerId, { ws, transports, producers, consumers }>
 const rooms = new Map<string, Room>();
 
@@ -182,18 +186,22 @@ async function startMediasoup(): Promise<void> {
 }
 
 // --- Transport helpers ---
-async function createWebRtcTransport(): Promise<mediasoup.types.WebRtcTransport> {
+// ★ #686 記録に「誰の・送りか受けか」を添える (transport の id だけでは、どの端末のどちら向きか分けられなかった)
+async function createWebRtcTransport(label = "?/?"): Promise<mediasoup.types.WebRtcTransport> {
   const transport = await router.createWebRtcTransport(config.mediasoup.webRtcTransport as mediasoup.types.WebRtcTransportOptions);
+  const tag = `${transport.id.slice(0, 8)} ${label}`;
+  transportTags.set(transport.id, label);
 
   transport.on("icestatechange", (iceState) => {
-    logger.info(`  [transport ${transport.id.slice(0, 8)}] ICE: ${iceState}`);
+    logger.info(`  [transport ${tag}] ICE: ${iceState}`);
   });
   transport.on("dtlsstatechange", (dtlsState) => {
-    logger.info(`  [transport ${transport.id.slice(0, 8)}] DTLS: ${dtlsState}`);
+    logger.info(`  [transport ${tag}] DTLS: ${dtlsState}`);
   });
   transport.on("iceselectedtuplechange", (tuple) => {
-    logger.info(`  [transport ${transport.id.slice(0, 8)}] selected: ${tuple.protocol.toUpperCase()} ${tuple.localAddress}:${tuple.localPort} <-> ${tuple.remoteIp}:${tuple.remotePort}`);
+    logger.info(`  [transport ${tag}] selected: ${tuple.protocol.toUpperCase()} ${tuple.localAddress}:${tuple.localPort} <-> ${tuple.remoteIp}:${tuple.remotePort}`);
   });
+  transport.observer.on("close", () => transportTags.delete(transport.id));
 
   return transport;
 }
@@ -340,7 +348,7 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
         }
 
         case "createTransport": {
-          const transport = await createWebRtcTransport();
+          const transport = await createWebRtcTransport(transportLabel(peerId, msg.direction));
           const room = getRoomPeers(roomId);
           const peer = room.get(peerId!)!;
           peer.transports[transport.id] = transport;
@@ -364,6 +372,8 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
           const transport = peer.transports[msg.transportId!] as mediasoup.types.WebRtcTransport;
           await transport.connect({ dtlsParameters: msg.dtlsParameters! });
           send(ws, { type: "transportConnected", transportId: msg.transportId });
+          // ★ #686 つながらなかった通り道は ICE のイベントが出ないので、見張って 1 行残す
+          watchIceStart(transport, `${transport.id.slice(0, 8)} ${transportTags.get(transport.id) ?? "?/?"}`, (l) => logger.warn(l));
           break;
         }
 
