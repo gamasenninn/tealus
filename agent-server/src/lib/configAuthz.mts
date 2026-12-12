@@ -92,6 +92,8 @@ export function isAllowed(kind: ConfigPathKind, f: AuthzFacts): boolean {
   const room = f.room;
   if (!room) return false;
   if (kind.kind === 'member') return room.member_role !== null;
+  // ★ 改善ループ 160: お客様は部屋の設定・指示を読み書きしない (DM の当人でも。staff・会話モードと同じ扱い)
+  if (f.role === 'guest') return false;
   if (room.member_role === 'admin') return true;
   return room.type === 'direct' && room.member_role !== null;
 }

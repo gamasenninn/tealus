@@ -188,6 +188,26 @@ describe('Transcription Edit API', () => {
       expect(result.rows[1].version).toBe(2);
     });
 
+    it('★ 最新の版がまだ文字起こし中なら 409 (同じ音声に何本も並べない。改善ループ 160)', async () => {
+      const pool = getTestPool();
+      await pool.query(`UPDATE voice_transcriptions SET status = 'transcribing' WHERE message_id = $1`, [messageId]);
+      const res = await request(app)
+        .post(`/api/messages/${messageId}/transcription/retranscribe`)
+        .set('Authorization', `Bearer ${user1.token}`);
+      expect(res.status).toBe(409);
+      const n = (await pool.query('SELECT count(*)::int n FROM voice_transcriptions WHERE message_id = $1', [messageId])).rows[0].n;
+      expect(n).toBe(1);
+    });
+
+    it('★ 途中のまま 10 分以上たった版は止まったとみなし、やり直せる (やり直しは失敗から戻るための口)', async () => {
+      const pool = getTestPool();
+      await pool.query(`UPDATE voice_transcriptions SET status = 'pending', created_at = now() - interval '11 minutes' WHERE message_id = $1`, [messageId]);
+      const res = await request(app)
+        .post(`/api/messages/${messageId}/transcription/retranscribe`)
+        .set('Authorization', `Bearer ${user1.token}`);
+      expect(res.status).toBe(202);
+    });
+
     it('should reject retranscribe by non-sender (when allow_member_transcription_edit=false)', async () => {
       const res = await request(app)
         .post(`/api/messages/${messageId}/transcription/retranscribe`)

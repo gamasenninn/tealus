@@ -94,7 +94,10 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   let decoded: VerifiedClaims;
   try {
     decoded = jwt.verify(token, JWT_SECRET) as VerifiedClaims;
-  } catch {
+  } catch (err) {
+    // ★ 改善ループ 160: 期限切れか壊れているかを記録に分ける (画面への答えは同じ。どちらもログイン画面へ戻る)
+    const reason = err instanceof jwt.TokenExpiredError ? 'expired' : 'invalid';
+    logger.info(`[auth] 401 reason=${reason} ${req.method} ${(req.originalUrl ?? req.url ?? '').split('?')[0].slice(0, 100)}`);
     return res.status(401).json({ error: 'トークンが無効です' });
   }
 

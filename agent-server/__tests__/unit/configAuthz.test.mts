@@ -56,6 +56,11 @@ describe('isAllowed — ★ 判断の表', () => {
     expect(isAllowed({ kind: 'room', roomId: 'r1' }, facts('user', group('admin')))).toBe(true);
     expect(isAllowed({ kind: 'room', roomId: 'r2' }, facts('user', dm('member')))).toBe(true);
   });
+  test('★★ ルーム: お客様は DM の当人でも断る (改善ループ 160。staff・会話モードと同じ。止める・読み上げの member 種は今までどおり)', () => {
+    expect(isAllowed({ kind: 'room', roomId: 'r2' }, facts('guest', dm('member')))).toBe(false);
+    expect(isAllowed({ kind: 'room', roomId: 'r1' }, facts('guest', group('admin')))).toBe(false);
+    expect(isAllowed({ kind: 'member', roomId: 'r2' }, facts('guest', dm('member')))).toBe(true);
+  });
   test('★★ ルーム: 一般メンバー / 入っていない人 / 他人の DM は断る', () => {
     expect(isAllowed({ kind: 'room', roomId: 'r1' }, facts('user', group('member')))).toBe(false);
     expect(isAllowed({ kind: 'room', roomId: 'r1' }, facts('user', group(null)))).toBe(false);

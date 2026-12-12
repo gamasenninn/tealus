@@ -615,7 +615,8 @@ async function main(): Promise<void> {
   }
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: "/ws" });
+  // ★ 改善ループ 160: 1 通の大きさに上限 (既定は 100 MiB。信号は数 KB〜rtpCapabilities で数十 KB)
+  const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 1024 * 1024 });
   wss.on("connection", handleWebSocket);
 
   // WebSocket keepalive — プロキシのアイドルタイムアウトを防ぐ
