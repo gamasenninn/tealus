@@ -19,6 +19,7 @@ import './RoomList.css';
 import { roomPreview } from '../../utils/replyQuote';
 import { roomTabs, filterRoomsByTab, hiddenRoomsInTab, loadRoomTab, saveRoomTab } from '../../utils/roomTabs';
 import { countOverdue } from '../../utils/taskDue';
+import { formatDateSmartYear } from '../../utils/format';
 import { roomDisplayName } from '../../utils/roomName';
 
 // ★ 6/7 Day 22 PM: room 一覧 tab 切替 (= user voice 13:1X、Option C 同型 class 複製)
@@ -119,7 +120,7 @@ function RoomList() {
     if (isToday) {
       return date.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
     }
-    return date.toLocaleDateString('ja-JP', { month: 'short', day: 'numeric' });
+    return formatDateSmartYear(dateStr, { month: 'short', now });   // ★ 改善ループ 161: 今年でなければ年つき (1 年以上前の最終投稿が今年に見えた)
   };
 
   const getPreview = (room: RoomRow) => roomPreview(room);   // ★ #586 スタンプは UUID を出さない

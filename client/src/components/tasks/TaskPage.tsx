@@ -23,7 +23,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Printer, Plus, ChevronsDownUp, ChevronsUpDown, ChevronRight } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Task, TaskSection } from '../../types';
-import { dueState, dueLabel, countOverdue } from '../../utils/taskDue';
+import { dueState, dueLabel, countOverdue, dayLabel } from '../../utils/taskDue';
 import './TaskPage.css';
 import { roomDisplayName } from '../../utils/roomName';
 import { sourceTarget, type SourceTarget } from '../../utils/taskSource';
@@ -60,7 +60,7 @@ interface Draft { title: string; note: string; section: TaskSection; due: string
 interface RoomOption { id: string; name: string }
 
 /** 作った日 (月/日)。番号は会社全体の通し番号なので、いつのものかは横に添える (docs/16 §8-5、11-26 利用者) */
-const madeOn = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const madeOn = (iso: string) => dayLabel(iso);   // ★ 改善ループ 161: 今年でなければ年つき
 
 /** 本体が返した順 (部屋名 → 部屋なしは最後 → 区分 → 並び) のまま、部屋ごとに束ねる */
 function groupByRoom(tasks: Task[]): Group[] {
@@ -390,7 +390,7 @@ function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
               <span className="task-no">{t.number}</span>
               <span className="task-title-text">{t.title}</span>
               <span className="task-owner">{t.owner_name ?? ''}</span>
-              {t.due_date && <span className="task-due">{dueLabel(t.due_date)}</span>}
+              {t.due_date && <span className="task-due">{dueLabel(t.due_date, today)}</span>}
               {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
               {dueState(t, today) === 'today' && <span className="task-due-flag today">今日まで</span>}
               {t.status === 'done' && t.done_at && <span className="task-done-on">{madeOn(t.done_at)} 済</span>}
@@ -521,7 +521,7 @@ function TaskPageInner({ embedded = false, onOpenSource }: TaskPageProps = {}) {
                         <span className="task-no">{t.number}</span>
                         <span className="task-date">{madeOn(t.created_at)}</span>
                         <span className="task-title-text">{t.title}</span>
-                        {t.due_date && <span className="task-due">{dueLabel(t.due_date)}</span>}
+                        {t.due_date && <span className="task-due">{dueLabel(t.due_date, today)}</span>}
                         {dueState(t, today) === 'overdue' && <span className="task-due-flag overdue">期限切れ</span>}
                         {dueState(t, today) === 'today' && <span className="task-due-flag today">今日まで</span>}
                         {t.section === 'held' && t.held_at && t.status !== 'done' && <span className="task-held">保留 {madeOn(t.held_at)}〜</span>}

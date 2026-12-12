@@ -23,9 +23,18 @@ export function dueState(t: DueLike, today: string): DueState {
   return null;
 }
 
-export function dueLabel(due: string): string {
-  const [, m, d] = due.split('-');
-  return `〆${Number(m)}/${Number(d)}`;
+/** ★ 改善ループ 161: 今年 (today の年) でなければ年を付ける。年をまたぐと「〆1/5」が前の年か次の年か分からなかった */
+export function dueLabel(due: string, today: string = localToday()): string {
+  const [y, m, d] = due.split('-');
+  const year = y !== today.slice(0, 4) ? `${y}/` : '';
+  return `〆${year}${Number(m)}/${Number(d)}`;
+}
+
+/** 作った日・済んだ日・保留の日 (端末の暦)。★ 改善ループ 161: 今年でなければ年を付ける */
+export function dayLabel(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  const year = d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}/` : '';
+  return `${year}${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 export function countOverdue(tasks: DueLike[], today: string): number {
