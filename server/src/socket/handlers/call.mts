@@ -10,6 +10,7 @@ import { isUuid } from '../../utils/uuid.mts';
 import { insertSystemMessage } from '../../services/systemMessage.mts';
 import { getIo } from '../../io-registry.mts';
 import { errorText } from '../../utils/logFormat.mts';
+import { callStartLimiter } from '../callStartLimit.mts';
 
 /**
  * Handle call events (notification + history + status)
@@ -89,6 +90,19 @@ export function registerCallHandler(socket: Socket, io: Server): void {
         // 既に通話中 → 着信通知なし、そのまま参加
         existing.participants.add(socket.user.id);
         broadcastCallStatus(roomId, io);
+        return;
+      }
+
+      // ★ フォーム 9 番 A (12-12): 新しく始めるのは 1 人 1 分 6 回まで (開始の投稿と全員への着信・通知を出すため)。
+      //   途中参加・応答 (上の existing) は数えない
+      if (!callStartLimiter.allow(socket.user.id)) {
+        logger.warn(`call:start rejected: too many starts (user=${socket.user.id} room=${roomId})`);
+        socket.emit('call:rejected', {
+          roomId,
+          userName: 'システム',
+          reason: 'too_many_starts',
+          message: '通話の開始が続いています。少し待ってから掛け直してください',
+        });
         return;
       }
 

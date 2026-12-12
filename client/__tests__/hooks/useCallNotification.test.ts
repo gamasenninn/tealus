@@ -44,3 +44,28 @@ describe('useCallNotification — 応答', () => {
     expect(emit).not.toHaveBeenCalledWith('call:start', expect.anything());
   });
 });
+
+// 2026-12-12 改善ループのフォーム 9 番 A: 本体が通話の開始を断ったとき (1 分 6 回を超えた・通話の機械が止まっている)、
+// 「システム が通話を拒否しました」でなく、本体が添えた理由を出す
+describe('useCallNotification — 本体が断ったときの知らせ', () => {
+  beforeEach(() => { handlers.clear(); emit.mockClear(); });
+
+  it('★ 理由 (message) があればそれを出し、通話の画面を閉じる', async () => {
+    const { notify } = await import('../../src/stores/confirmStore');
+    vi.mocked(notify).mockClear();
+    const { result } = renderHook(() => useCallNotification());
+    act(() => result.current.startCall('r1'));
+    act(() => handlers.get('call:rejected')!({ roomId: 'r1', userName: 'システム', reason: 'too_many_starts', message: '通話の開始が続いています。少し待ってから掛け直してください' }));
+    expect(notify).toHaveBeenCalledWith('通話の開始が続いています。少し待ってから掛け直してください');
+    expect(result.current.activeCall).toBeNull();
+  });
+
+  it('理由が無ければ今までどおり「〇〇 が通話を拒否しました」', async () => {
+    const { notify } = await import('../../src/stores/confirmStore');
+    vi.mocked(notify).mockClear();
+    const { result } = renderHook(() => useCallNotification());
+    act(() => result.current.startCall('r1'));
+    act(() => handlers.get('call:rejected')!({ roomId: 'r1', userName: 'B' }));
+    expect(notify).toHaveBeenCalledWith('B が通話を拒否しました');
+  });
+});

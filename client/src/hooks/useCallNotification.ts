@@ -30,6 +30,8 @@ interface CallEndedPayload {
 interface CallRejectedPayload {
   roomId: string;
   userName?: string;
+  /** 本体が断ったときの理由 (通話の機械が止まっている・開始が 1 分 6 回を超えた。2026-12-12 フォーム 9 番 A) */
+  message?: string;
 }
 
 export interface UseCallNotificationResult {
@@ -67,7 +69,7 @@ export function useCallNotification(): UseCallNotificationResult {
     const handleRejected = (data: CallRejectedPayload) => {
       setActiveCall((prev) => {
         if (prev?.roomId === data.roomId) {
-          void notify(`${data.userName} が通話を拒否しました`);
+          void notify(data.message || `${data.userName} が通話を拒否しました`);
           return null;
         }
         return prev;

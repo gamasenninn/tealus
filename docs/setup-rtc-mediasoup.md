@@ -124,6 +124,10 @@ curl http://localhost:3000/rtc/health
 
 通常 OS 内蔵 firewall で UDP/TCP の **動的 port range** を許可する必要がある。mediasoup は **10000-10100** を使う (`rtc-server/server.mts` の `rtcMinPort` / `rtcMaxPort` で固定。環境変数では変えられない)。
 
+★ この 101 個の口は全員で分け合う。1 人が使い切らないよう、歯止めが 2 つある (2026-12-12):
+- **1 人 (peer) の通り道は 4 本まで** (`rtc-server/transportLimit.mts`)。ふつうは送り・受けの 2 本。5 本目は `{"type":"error","message":"too many transports"}` で断る。閉じた通り道は数えない
+- **通話を新しく始めるのは 1 人 1 分 6 回まで** (本体 `server/src/socket/callStartLimit.mts`)。途中参加・着信への応答は数えない。超えると `call:rejected` (`reason: too_many_starts`) で断り、画面に理由が出る
+
 #### Windows
 
 `mediasoup-worker.exe` の UDP/TCP 受信を許可:

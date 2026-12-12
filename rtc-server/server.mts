@@ -16,6 +16,7 @@ import url from 'node:url';
 import { isLocalUnproxied, checkRoomMember } from './wsAccess.mts';
 import { transportLabel, watchIceStart } from './transportLog.mts';
 import { closingIsCurrent } from "./peerSocket.mts";
+import { canAddTransport, MAX_TRANSPORTS_PER_PEER } from "./transportLimit.mts";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -355,8 +356,15 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             send(ws, { type: "error", message: "not joined" });
             break;
           }
+          // ★ フォーム 9 番 A (12-12): 1 人の通り道は 4 本まで (全社で 101 個の口を分け合っている。transportLimit.mts)
+          if (!canAddTransport(peer.transports)) {
+            logger.warn(`[WS] 通り道が上限 (${MAX_TRANSPORTS_PER_PEER} 本) なので断りました: ${peerId}`);
+            send(ws, { type: "error", message: "too many transports" });
+            break;
+          }
           const transport = await createWebRtcTransport(transportLabel(peerId, msg.direction));
           peer.transports[transport.id] = transport;
+          transport.observer.once("close", () => { delete peer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
 
           send(ws, {
             type: "transportCreated",
@@ -463,14 +471,24 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
         }
 
         case "createPlainTransport": {
+          // ★ フォーム 9 番 A (12-12): 参加の前は作らない・1 人 4 本まで (createTransport と同じ)
+          const plainPeer = roomId && peerId ? getRoomPeers(roomId).get(peerId) : undefined;
+          if (!plainPeer) {
+            send(ws, { type: "error", message: "not joined" });
+            break;
+          }
+          if (!canAddTransport(plainPeer.transports)) {
+            logger.warn(`[WS] 通り道が上限 (${MAX_TRANSPORTS_PER_PEER} 本) なので断りました: ${peerId}`);
+            send(ws, { type: "error", message: "too many transports" });
+            break;
+          }
           const transport = await router.createPlainTransport({
             listenIp: { ip: "0.0.0.0", announcedIp: "127.0.0.1" },
             rtcpMux: true,
             comedia: true, // 送信元 IP:port を自動検知
           });
-          const room = getRoomPeers(roomId);
-          const peer = room.get(peerId!)!;
-          peer.transports[transport.id] = transport;
+          plainPeer.transports[transport.id] = transport;
+          transport.observer.once("close", () => { delete plainPeer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
 
           logger.info(`PlainTransport created: ${transport.id} -> ${transport.tuple.localIp}:${transport.tuple.localPort}`);
           send(ws, {
