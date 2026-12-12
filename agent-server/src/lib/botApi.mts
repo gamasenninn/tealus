@@ -258,8 +258,9 @@ export async function markRead(messageIds: string[]): Promise<unknown> {
  * Server が Socket.IO で room に 'tts:speak' イベントを emit し、
  * 各 client が Web Speech API で発声する。
  */
-export async function pushTtsSpeak(roomId: string, text: string): Promise<unknown> {
-  return request('POST', '/bot/tts-speak', { room_id: roomId, text });
+/** authorId: 選んだ送り主の投稿のとき、書いた人 (その人の端末では読まない。2026-12-12 フォーム 7 番 A) */
+export async function pushTtsSpeak(roomId: string, text: string, authorId?: string): Promise<unknown> {
+  return request('POST', '/bot/tts-speak', { room_id: roomId, text, ...(authorId ? { author_id: authorId } : {}) });
 }
 
 /**
@@ -280,10 +281,11 @@ const MIME_TO_EXT: Record<string, string> = {
   'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/pcm': 'pcm',
 };
 
-export async function pushTtsAudio(roomId: string, wavBuffer: Buffer, contentType = 'audio/wav'): Promise<unknown> {
+export async function pushTtsAudio(roomId: string, wavBuffer: Buffer, contentType = 'audio/wav', authorId?: string): Promise<unknown> {
   const { token: t } = await login();
   const form = new FormData();
   form.append('room_id', roomId);
+  if (authorId) form.append('author_id', authorId);
   const ext = MIME_TO_EXT[contentType.split(';')[0].trim()] || 'bin';
   form.append('audio', wavBuffer, { filename: `tts.${ext}`, contentType });
 

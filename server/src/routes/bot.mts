@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { isUuid, badIdMessage } from '../utils/uuid.mts';
+import { ttsAuthorField } from '../utils/ttsAuthor.mts';
 import multer from 'multer';
 import type { Server } from 'socket.io';
 import { logger } from '../utils/logger.mts';
@@ -196,6 +197,7 @@ router.post('/tts-speak', botOnly, scopeByRoom('body'), async (req, res) => {
       text: text.trim(),
       room_id,
       sender_id: userId,
+      ...ttsAuthorField((req.body as { author_id?: unknown }).author_id),   // ★ 書いた人の端末では読まない (2026-12-12 フォーム 7 番 A)
     });
 
     res.status(202).json({ ok: true });
@@ -242,6 +244,7 @@ router.post('/tts-audio', botOnly, ttsAudioMemoryUpload.single('audio'), uploadS
       url,
       room_id,
       sender_id: userId,
+      ...ttsAuthorField((req.body as { author_id?: unknown }).author_id),   // ★ 書いた人の端末では読まない (2026-12-12 フォーム 7 番 A)
     });
 
     res.status(202).json({ ok: true, id, url });

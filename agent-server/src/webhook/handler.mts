@@ -154,7 +154,7 @@ async function handleMessageCreated(payload: WebhookPayload): Promise<void> {
     const aloud = readAloudText(readRoomTtsSettings(room.id), message, botUserIds);
     if (aloud) {
       logger.info(`[TTS] read aloud a chosen sender's post: msg=${message.id ?? '-'} len=${aloud.length} in room ${room.name || room.id}`);
-      speakMessage(room.id, aloud);
+      speakMessage(room.id, aloud, message.sender?.id);   // ★ 書いた人の端末では読まない (2026-12-12 フォーム 7 番 A)
     }
   } catch (err) {
     logger.warn(`[TTS] read-aloud of a chosen sender's post failed: ${errorText(err)}`);

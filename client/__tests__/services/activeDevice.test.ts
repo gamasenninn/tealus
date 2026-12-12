@@ -1,10 +1,14 @@
 /**
- * 読み上げは最後に触った端末だけ (2026-12-10、小野さん判断 B。docs/07 §3.4)
+ * 読み上げは、部屋ごとに最後に触った端末だけ (2026-12-10 小野さん判断 B。12-12 フォーム 4 番 A で部屋ごと。docs/07 §3.4)
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  getDeviceId, setActiveDevice, shouldReadAloudHere, startActiveDeviceReporting, resetActiveDeviceForTest,
+  getDeviceId, setActiveDevice, setActiveDevices, shouldReadAloudHere, startActiveDeviceReporting,
+  noteRoomOpened, noteRoomLeft, resetActiveDeviceForTest,
 } from '../../src/services/activeDevice';
+
+const X = '11111111-1111-4111-8111-111111111111';
+const Y = '22222222-2222-4222-8222-222222222222';
 
 describe('activeDevice', () => {
   beforeEach(() => {
@@ -19,48 +23,80 @@ describe('activeDevice', () => {
     expect(localStorage.getItem('tealusDeviceId')).toBe(a);
   });
 
-  it('★ まだ誰も決まっていない (null) なら鳴らす = 今までどおり', () => {
-    expect(shouldReadAloudHere()).toBe(true);
-    setActiveDevice(null);
-    expect(shouldReadAloudHere()).toBe(true);
+  it('★ その部屋でまだ誰も決まっていなければ鳴らす = 今までどおり', () => {
+    expect(shouldReadAloudHere(X)).toBe(true);
+    setActiveDevice(X, null);
+    expect(shouldReadAloudHere(X)).toBe(true);
   });
 
-  it('★★ いまの端末が自分なら鳴らし、別の端末なら鳴らさない', () => {
-    setActiveDevice(getDeviceId());
-    expect(shouldReadAloudHere()).toBe(true);
-    setActiveDevice('other-device');
-    expect(shouldReadAloudHere()).toBe(false);
+  it('★★ 部屋ごとに見る: X は別の端末・Y は自分なら、X は鳴らさず Y は鳴らす', () => {
+    setActiveDevice(X, 'other-device');
+    setActiveDevice(Y, getDeviceId());
+    expect(shouldReadAloudHere(X)).toBe(false);
+    expect(shouldReadAloudHere(Y)).toBe(true);
   });
 
-  it('★ 触ったら、自分がいまの端末でないときだけ知らせる (触るたびには送らない)', () => {
+  it('つないだときの一覧で置き換える (一覧に無い部屋は「まだ誰も」)', () => {
+    setActiveDevice(X, 'other-device');
+    setActiveDevices({ [Y]: 'other-device' });
+    expect(shouldReadAloudHere(X)).toBe(true);
+    expect(shouldReadAloudHere(Y)).toBe(false);
+  });
+
+  it('★ 触ったら、開いている部屋について、自分がいまの端末でないときだけ知らせる', () => {
     const emit = vi.fn();
     const stop = startActiveDeviceReporting(emit);
-    setActiveDevice('other-device');
+    noteRoomOpened(X, emit);
+    emit.mockClear();
+    setActiveDevice(X, 'other-device');
     document.dispatchEvent(new Event('pointerdown'));
     expect(emit).toHaveBeenCalledTimes(1);
-    expect(emit).toHaveBeenCalledWith(getDeviceId());
-    expect(shouldReadAloudHere()).toBe(true);   // 本体の返事を待たずに自分を「いま」にする
+    expect(emit).toHaveBeenCalledWith(getDeviceId(), X);
+    expect(shouldReadAloudHere(X)).toBe(true);   // 本体の返事を待たずに自分を「いま」にする
     document.dispatchEvent(new Event('keydown'));
-    document.dispatchEvent(new Event('touchstart'));
     expect(emit).toHaveBeenCalledTimes(1);
     stop();
   });
 
-  it('★ まだ誰も決まっていないときに触っても知らせる', () => {
+  it('★ 部屋を開いていない (一覧だけ) ときは、触っても知らせない', () => {
     const emit = vi.fn();
     const stop = startActiveDeviceReporting(emit);
-    document.dispatchEvent(new Event('keydown'));
-    expect(emit).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new Event('pointerdown'));
+    expect(emit).not.toHaveBeenCalled();
     stop();
+  });
+
+  it('★★ 部屋を開いたら、それも触ったとして知らせる (開くのは人の操作)', () => {
+    const emit = vi.fn();
+    noteRoomOpened(Y, emit);
+    expect(emit).toHaveBeenCalledWith(getDeviceId(), Y);
+    expect(shouldReadAloudHere(Y)).toBe(true);
+  });
+
+  it('★★ 部屋を離れたら、自分がいまの端末のときだけ手放す', () => {
+    const emit = vi.fn();
+    const release = vi.fn();
+    noteRoomOpened(Y, emit);
+    noteRoomLeft(Y, release);
+    expect(release).toHaveBeenCalledWith(getDeviceId(), Y);
+    expect(shouldReadAloudHere(Y)).toBe(true);   // 手放した = まだ誰も
+    release.mockClear();
+    setActiveDevice(X, 'other-device');
+    noteRoomOpened(X, emit);
+    setActiveDevice(X, 'other-device');   // 別の端末があとから触った
+    noteRoomLeft(X, release);
+    expect(release).not.toHaveBeenCalled();
+    expect(shouldReadAloudHere(X)).toBe(false);
   });
 
   it('★★ マウスが通っただけ (pointermove) では知らせない', () => {
     const emit = vi.fn();
     const stop = startActiveDeviceReporting(emit);
-    setActiveDevice('other-device');
+    noteRoomOpened(X, vi.fn());
+    setActiveDevice(X, 'other-device');
     document.dispatchEvent(new Event('pointermove'));
     expect(emit).not.toHaveBeenCalled();
-    expect(shouldReadAloudHere()).toBe(false);
+    expect(shouldReadAloudHere(X)).toBe(false);
     stop();
   });
 
@@ -68,7 +104,8 @@ describe('activeDevice', () => {
     const emit = vi.fn();
     const stop = startActiveDeviceReporting(emit);
     stop();
-    setActiveDevice('other-device');
+    noteRoomOpened(X, vi.fn());
+    setActiveDevice(X, 'other-device');
     document.dispatchEvent(new Event('pointerdown'));
     expect(emit).not.toHaveBeenCalled();
   });

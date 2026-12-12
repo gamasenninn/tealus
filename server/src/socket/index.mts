@@ -17,7 +17,7 @@ import { socketAuthRejectLine } from './authReject.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { runAsUser } from '../db/userContext.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
-import { isDeviceId, setActiveDevice, getActiveDevice } from './activeDevice.mts';
+import { isDeviceId, setActiveDevice, releaseActiveDevice, activeDevicesOf } from './activeDevice.mts';
 
 const GUEST_ROOM = 'role:guest';
 
@@ -137,13 +137,22 @@ export function setupSocketHandlers(io: Server): void {
       setViewing(socket.id, userId, d.room_id, d.viewing);
     });
 
-    // 2026-12-10 読み上げは最後に触った端末だけ (小野さん判断 B、docs/07 §3.4)。つないだら、いま覚えている目印 (無ければ null) を渡す
-    socket.emit('device:active', { device_id: getActiveDevice(userId) });
+    // 2026-12-10 読み上げは最後に触った端末だけ (小野さん判断 B、docs/07 §3.4)。★ 12-12 から部屋ごと (フォーム 4 番 A)
+    // つないだら、いま覚えている部屋ごとの目印を渡す。device_id: null は古い画面 (人ごとの目印) 向け = 今までどおり全部鳴る
+    socket.emit('device:active', { device_id: null, rooms: activeDevicesOf(userId) });
     socket.on('device:active', (data: unknown) => {
-      const d = data as { device_id?: unknown } | null;
-      if (!d || !isDeviceId(d.device_id)) return;
-      setActiveDevice(userId, d.device_id);
-      io.to(`user:${userId}`).emit('device:active', { device_id: d.device_id });
+      const d = data as { device_id?: unknown; room_id?: unknown } | null;
+      if (!d || !isDeviceId(d.device_id) || !isUuid(d.room_id)) return;   // ★ 部屋の無い知らせ (古い画面) は捨てる
+      setActiveDevice(userId, d.room_id, d.device_id);
+      io.to(`user:${userId}`).emit('device:active', { device_id: d.device_id, room_id: d.room_id });
+    });
+    // 部屋を離れた端末は手放す (目印がその端末のときだけ)。切れた (閉じた) ときは手放さない (フォーム 5 番 A)
+    socket.on('device:release', (data: unknown) => {
+      const d = data as { device_id?: unknown; room_id?: unknown } | null;
+      if (!d || !isDeviceId(d.device_id) || !isUuid(d.room_id)) return;
+      if (releaseActiveDevice(userId, d.room_id, d.device_id)) {
+        io.to(`user:${userId}`).emit('device:active', { device_id: null, room_id: d.room_id });
+      }
     });
 
     // Register handlers

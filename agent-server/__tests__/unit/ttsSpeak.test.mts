@@ -101,6 +101,23 @@ describe('ttsSpeak speakMessage', () => {
     expect(mockSendViaPlainTransport).not.toHaveBeenCalled(); // BROADCAST_MEDIASOUP デフォルト false
   });
 
+  test('★ 書いた人を渡されたら、配る口にも渡す (本人の端末では読まない。2026-12-12 フォーム 7 番 A)', async () => {
+    jest.doMock('../../src/config.mts', () => ({ TTS_PROVIDER: 'browser' }));
+    const { speakMessage } = require('../../src/lib/ttsSpeak');
+    speakMessage('room-1', 'こんにちは', 'author-1');
+    await flushAsync();
+    expect(mockPushTtsSpeak).toHaveBeenCalledWith('room-1', 'こんにちは', 'author-1');
+  });
+
+  test('★ 書いた人は合成した音声の配信にも渡す', async () => {
+    process.env.AIVIS_API_KEY = 'test-key';
+    jest.doMock('../../src/config.mts', () => ({ TTS_PROVIDER: 'aivis-cloud' }));
+    const { speakMessage } = require('../../src/lib/ttsSpeak');
+    speakMessage('room-1', 'テスト', 'author-1');
+    await flushAsync();
+    expect(mockPushTtsAudio).toHaveBeenCalledWith('room-1', expect.any(Buffer), 'audio/wav', 'author-1');
+  });
+
   test('TTS_PROVIDER=aivis-cloud + AIVIS_API_KEY 未設定 → browser に fallback', async () => {
     delete process.env.AIVIS_API_KEY;
     jest.doMock('../../src/config.mts', () => ({ TTS_PROVIDER: 'aivis-cloud' }));

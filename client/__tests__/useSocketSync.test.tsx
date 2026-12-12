@@ -59,7 +59,7 @@ const fakeSocket = {
 };
 const disconnectedAtMount = vi.hoisted(() => ({ value: false }));
 const roomRefs = vi.hoisted(() => ({ joinRoom: vi.fn(), leaveRoom: vi.fn() }));
-vi.mock('../src/services/socket', () => ({ getSocket: () => fakeSocket, isSocketDisconnectedAfterConnect: () => disconnectedAtMount.value, ...roomRefs }));
+vi.mock('../src/services/socket', () => ({ getSocket: () => fakeSocket, isSocketDisconnectedAfterConnect: () => disconnectedAtMount.value, ...roomRefs, reportDeviceActive: vi.fn(), reportDeviceRelease: vi.fn() }));
 
 import { useSocketSync } from '../src/hooks/useSocketSync';
 import { playTtsSrc } from '../src/services/ttsAudioPlayer';
@@ -149,6 +149,54 @@ describe('useSocketSync — 会話が音声を掴んでいる間の自動読み�
     });
 
     expect(playTtsSrc).toHaveBeenCalled();
+  });
+});
+
+/**
+ * 2026-12-12 改善ループのフォーム 6・7 番 A (docs/07 §3.4)
+ * - 7: 「読み上げる送り主」に選ばれた本人の端末では、自分の投稿を読まない (配るのは機械なので sender_id では分からない)
+ * - 6: 同じ端末の 2 つ目のタブ・パネルでは鳴らさない (同じ読み上げの URL は 1 回だけ)
+ */
+describe('useSocketSync — 書いた人が自分なら読まない・同じ端末で 2 回鳴らさない', () => {
+  beforeEach(() => {
+    fakeSocket.handlers = {};
+    localStorage.setItem('ttsReadAloud', 'on');
+    localStorage.removeItem('tealusTtsRecent');
+    vi.mocked(playTtsSrc).mockClear();
+    vi.mocked(speakAuto).mockClear();
+    releaseAudio('voice-chat:s1');
+  });
+
+  it('★★ 書いた人が自分 (u1) の読み上げは鳴らさない (音声ファイル・文の両方)', async () => {
+    renderHook(() => useSocketSync('room1'));
+    await act(async () => {
+      fakeSocket.trigger('tts:audio', { room_id: 'room1', sender_id: 'bot', author_id: 'u1', url: '/api/bot/tts-audio/own' });
+      fakeSocket.trigger('tts:speak', { room_id: 'room1', sender_id: 'bot', author_id: 'u1', text: '自分の投稿' });
+    });
+    expect(playTtsSrc).not.toHaveBeenCalled();
+    expect(speakAuto).not.toHaveBeenCalled();
+  });
+
+  it('★ 書いた人がほかの人なら今までどおり鳴らす', async () => {
+    renderHook(() => useSocketSync('room1'));
+    await act(async () => {
+      fakeSocket.trigger('tts:audio', { room_id: 'room1', sender_id: 'bot', author_id: 'u2', url: '/api/bot/tts-audio/theirs' });
+    });
+    expect(playTtsSrc).toHaveBeenCalledTimes(1);
+  });
+
+  it('★★ 同じ読み上げ (同じ URL) が 2 つのタブに届いても、鳴るのは 1 回', async () => {
+    // ★ 偽の socket は 1 つの知らせに受け口を 1 つしか持たないので、1 枚目の受け口を取っておいて両方に渡す
+    renderHook(() => useSocketSync('room1'));
+    const first = fakeSocket.handlers['tts:audio'];
+    renderHook(() => useSocketSync('room1'));   // 同じ端末の 2 つ目の画面 (目印も localStorage も同じ)
+    const second = fakeSocket.handlers['tts:audio'];
+    expect(first).not.toBe(second);
+    const payload = { room_id: 'room1', sender_id: 'bot', url: '/api/bot/tts-audio/twice' };
+    await act(async () => {
+      await Promise.all([first(payload), second(payload)]);
+    });
+    expect(playTtsSrc).toHaveBeenCalledTimes(1);
   });
 });
 

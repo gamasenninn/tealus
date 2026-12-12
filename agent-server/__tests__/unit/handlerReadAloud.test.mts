@@ -26,10 +26,11 @@ describe('message.created: 選んだ送り主の投稿を読み上げる', () =>
   beforeAll(() => { registerBotUserId('bot-1', 'アシスタント', [{ id: 'r1' }]); });
   beforeEach(() => { jest.clearAllMocks(); mockSettings = null; });
 
-  test('★★ 選んだ送り主の投稿は、部屋と本文 (先頭の宛先を除く) を読み上げに渡す。AI への振り分けも今までどおり', async () => {
+  test('★★ 選んだ送り主の投稿は、部屋と本文 (先頭の宛先を除く) と書いた人を読み上げに渡す。AI への振り分けも今までどおり', async () => {
+    // ★ 書いた人を渡すのは、本人の端末では自分の投稿を読まないため (2026-12-12 改善ループのフォーム 7 番 A)
     mockSettings = { tts_read_senders: ['u-cc'] };
     await handleWebhook(payload());
-    expect(mockSpeak).toHaveBeenCalledWith('r1', '直しました');
+    expect(mockSpeak).toHaveBeenCalledWith('r1', '直しました', 'u-cc');
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 

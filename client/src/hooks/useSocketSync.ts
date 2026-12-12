@@ -2,12 +2,13 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useRoomStore } from '../stores/roomStore';
 import { useMessageStore } from '../stores/messageStore';
-import { getSocket, joinRoom, leaveRoom, isSocketDisconnectedAfterConnect } from '../services/socket';
+import { getSocket, joinRoom, leaveRoom, isSocketDisconnectedAfterConnect, reportDeviceActive, reportDeviceRelease } from '../services/socket';
 import { api } from '../services/api';
 import { isAttending, onAttentionChange } from '../services/attention';
 import { speakAuto } from '../services/browserTts';
 import { playTtsSrc, ttsGeneration } from '../services/ttsAudioPlayer';
-import { shouldReadAloudHere } from '../services/activeDevice';
+import { shouldReadAloudHere, noteRoomOpened, noteRoomLeft } from '../services/activeDevice';
+import { claimTtsOnce } from '../services/ttsOnce';
 import { isAudioHeld } from '../utils/audioExclusive';
 import { withMe } from '../utils/reactionMe';
 import type { Message, MessageTag, Reaction, LinkPreview, Transcription } from '../types';
@@ -73,12 +74,16 @@ export interface AgentStatusPayload {
 interface TtsSpeakPayload {
   room_id?: string;
   sender_id?: string;
+  /** 選んだ送り主の投稿のとき、書いた人 (本人の端末では読まない。2026-12-12 フォーム 7 番 A) */
+  author_id?: string;
   text: string;
 }
 
 interface TtsAudioPayload {
   room_id?: string;
   sender_id?: string;
+  /** 選んだ送り主の投稿のとき、書いた人 (本人の端末では読まない。2026-12-12 フォーム 7 番 A) */
+  author_id?: string;
   url?: string;
 }
 
@@ -264,11 +269,13 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
     const handleTtsSpeak = (data: TtsSpeakPayload) => {
       if (data.room_id && data.room_id !== roomId) return;
       if (data.sender_id === user?.id) return;  // 自分が送ったテキストは読まない
-      if (!shouldReadAloudHere()) return;   // ★ 2026-12-10 最後に触った端末だけ鳴らす (小野さん判断 B、docs/07 §3.4)
+      if (data.author_id && data.author_id === user?.id) return;   // ★ 選んだ送り主が自分 = 自分の投稿は読まない (12-12 フォーム 7 番 A)
+      if (!shouldReadAloudHere(roomId)) return;   // ★ 部屋ごとに最後に触った端末だけ鳴らす (12-10 判断 B・12-12 フォーム 4 番 A、docs/07 §3.4)
       // ★ 会話モードが音声を掴んでいる間は読み上げない (#413)。重なると会話にならない。
       //   飛ばしてもメッセージ自体はルームに残るので、失われるものは無い。
       if (isAudioHeld()) return;
-      speakAuto(data.text);
+      // ★ 同じ端末の 2 つ目のタブ・パネルでは鳴らさない (12-12 フォーム 6 番 A)
+      void claimTtsOnce(`speak|${roomId}|${data.text}`).then((first) => { if (first && !isAudioHeld()) speakAuto(data.text); });
     };
 
     // #189 aivis-cloud TTS: server が合成済 WAV の URL を Socket.IO 経由で配布。
@@ -278,12 +285,15 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
     const handleTtsAudio = async (data: TtsAudioPayload) => {
       if (data.room_id && data.room_id !== roomId) return;
       if (data.sender_id === user?.id) return;
+      if (data.author_id && data.author_id === user?.id) return;   // ★ 選んだ送り主が自分 = 自分の投稿は読まない (12-12 フォーム 7 番 A)
       if (!data.url) return;
-      if (!shouldReadAloudHere()) return;   // ★ 2026-12-10 最後に触った端末だけ鳴らす (小野さん判断 B、docs/07 §3.4)
+      if (!shouldReadAloudHere(roomId)) return;   // ★ 部屋ごとに最後に触った端末だけ鳴らす (12-10 判断 B・12-12 フォーム 4 番 A、docs/07 §3.4)
       if (localStorage.getItem('ttsReadAloud') !== 'on') return;
       // ★ 会話モードが掴んでいる間は始めない (#413)。**取りに行きもしない** (無駄な取得をしない)
       if (isAudioHeld()) return;
       const gen = ttsGeneration();   // ★ 改善ループ 140: 取りに行っている間に「止める」・会話モード・録音・通話が始まったら鳴らさない
+      // ★ 同じ端末の 2 つ目のタブ・パネルでは鳴らさない (12-12 フォーム 6 番 A)。鍵は読み上げごとの URL
+      if (!(await claimTtsOnce(data.url))) return;
 
       try {
         const token = localStorage.getItem('token');
@@ -309,6 +319,7 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
 
     if (socket) {
       joinRoom(roomId);   // ★ #505 出入りは窓口で数える (一覧も同じ部屋に入っている)
+      noteRoomOpened(roomId, reportDeviceActive);   // ★ 部屋を開いた = その部屋を触った (12-12 フォーム 4 番 A、docs/07 §3.4)
       socket.on('connect', handleConnect);
       socket.on('disconnect', handleDisconnect);
       socket.on('message:new', handleMessageNew);
@@ -339,6 +350,7 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
         // ★ #505 room:leave を直接送らない。送ると一覧ごとこの部屋から抜け、読み込み直すまで
         //   一覧に新着 (音・未読・最後の投稿) が届かなかった。窓口が数えて、最後の 1 つのときだけ抜ける
         leaveRoom(roomId);
+        noteRoomLeft(roomId, reportDeviceRelease);   // ★ 自分がこの部屋のいまの端末なら手放す (閉じた・切れたでは手放さない)
         // #239: handler reference を passed して specific 削除 (他 listener 影響なし)
         socket.off('connect', handleConnect);
         socket.off('disconnect', handleDisconnect);

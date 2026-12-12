@@ -4,7 +4,7 @@ import { useRoomStore, fetchRoomsFromEvent } from '../stores/roomStore';
 import { applyUserUpdated } from './userProfileSync';
 import { api } from './api';
 import { BUILD_ID } from '../utils/buildVersion';
-import { setActiveDevice, startActiveDeviceReporting } from './activeDevice';
+import { setActiveDevice, setActiveDevices, startActiveDeviceReporting } from './activeDevice';
 
 /** #539 本体の socket の認証で断られたときの文言 (server/src/socket/index.mts の next(new Error(...)) と同じ) */
 const SOCKET_AUTH_ERRORS = new Set(['認証トークンがありません', 'ユーザーが見つかりません', 'トークンが無効です']);
@@ -41,6 +41,16 @@ export function leaveRoom(roomId: string): void {
   if (n > 1) { roomRefs.set(roomId, n - 1); return; }
   roomRefs.delete(roomId);
   socket?.emit('room:leave', roomId);
+}
+
+/** 部屋ごとの「いまの端末」を本体へ知らせる (docs/07 §3.4。12-12 フォーム 4 番 A) */
+export function reportDeviceActive(deviceId: string, roomId: string): void {
+  socket?.emit('device:active', { device_id: deviceId, room_id: roomId });
+}
+
+/** 部屋を離れた端末が手放す (自分がいまの端末のときだけ呼ばれる) */
+export function reportDeviceRelease(deviceId: string, roomId: string): void {
+  socket?.emit('device:release', { device_id: deviceId, room_id: roomId });
 }
 
 export function connectSocket(token: string): Socket {
@@ -103,12 +113,15 @@ export function connectSocket(token: string): Socket {
   // ★ #534 同じ部屋の人 (や自分の別の端末) が表示名・アイコンを変えた。読み込み直さずに名前を差し替える
   s.on('user:updated', (data: unknown) => applyUserUpdated(data));
 
-  // 2026-12-10 自動の読み上げは最後に触った端末だけ (小野さん判断 B、docs/07 §3.4)。本体が「いまの端末」を配る (つないだときにも 1 回)
-  s.on('device:active', (data: { device_id?: unknown } | null) => {
-    setActiveDevice(data && typeof data.device_id === 'string' ? data.device_id : null);
+  // 2026-12-10 自動の読み上げは最後に触った端末だけ (小野さん判断 B、docs/07 §3.4)。★ 12-12 から部屋ごと (フォーム 4 番 A)
+  // 本体が部屋ごとの「いまの端末」を配る。つないだときは一覧 (rooms)、そのあとは 1 部屋ずつ (room_id。null = 手放された)
+  s.on('device:active', (data: { device_id?: unknown; room_id?: unknown; rooms?: unknown } | null) => {
+    if (!data) return;
+    if (data.rooms && typeof data.rooms === 'object') { setActiveDevices(data.rooms as Record<string, unknown>); return; }
+    if (typeof data.room_id === 'string') setActiveDevice(data.room_id, typeof data.device_id === 'string' ? data.device_id : null);
   });
-  // 触ったら知らせる (画面に 1 つだけ。送るのはそのときの socket)
-  if (!stopDeviceReporting) stopDeviceReporting = startActiveDeviceReporting((id) => socket?.emit('device:active', { device_id: id }));
+  // 触ったら、開いている部屋について知らせる (画面に 1 つだけ。送るのはそのときの socket)
+  if (!stopDeviceReporting) stopDeviceReporting = startActiveDeviceReporting(reportDeviceActive);
 
   // #489 部屋の設定・メンバーが変わった。一覧を取り直し、開いている部屋なら情報とメンバーも取り直す
   // (読み込み直すまで「編集」が出ない・見出しの人数が古いままだった)

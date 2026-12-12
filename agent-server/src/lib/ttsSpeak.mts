@@ -197,6 +197,13 @@ interface QueueItem {
   engine: TtsEngine;
   /** ★ 2026-09-26: ルームで選んだ声 */
   voice?: string;
+  /** ★ 2026-12-12 (フォーム 7 番 A): 選んだ送り主の投稿のとき、書いた人。その人の端末では読まない */
+  authorId?: string;
+}
+
+/** 書いた人があるときだけ引数に足す (無いときは今までどおりの呼び方) */
+function authorArg(authorId?: string): [] | [string] {
+  return authorId ? [authorId] : [];
 }
 
 const queue: QueueItem[] = [];
@@ -207,7 +214,7 @@ async function processQueue(): Promise<void> {
   isProcessing = true;
 
   while (queue.length > 0) {
-    const { roomId, text, modelUuid, engine, voice } = queue.shift()!;
+    const { roomId, text, modelUuid, engine, voice, authorId } = queue.shift()!;
 
     let wavBuf: Buffer;
     let contentType = 'audio/wav';
@@ -224,7 +231,7 @@ async function processQueue(): Promise<void> {
       const msg = errorText(err);
       logger.error(`[TTS] 合成エラー (${engine}): ${msg}, falling back to browser TTS`);
       try {
-        await pushTtsSpeak(roomId, text);
+        await pushTtsSpeak(roomId, text, ...authorArg(authorId));
       } catch (e2) {
         logger.warn(`[TTS] browser fallback also failed: ${e2 instanceof Error ? e2.message : String(e2)}`);
       }
@@ -233,14 +240,14 @@ async function processQueue(): Promise<void> {
 
     // Primary: Socket.IO blob 配信 (rtc 非依存、新設計の主経路)
     try {
-      await pushTtsAudio(roomId, wavBuf, contentType);
+      await pushTtsAudio(roomId, wavBuf, contentType, ...authorArg(authorId));
       logger.info(`[TTS] Socket.IO 配信完了 → room ${roomId}`);
     } catch (err) {
       // Socket.IO 配信失敗 → browser TTS に fallback
       const msg = errorText(err);
       logger.error(`[TTS] Socket.IO 配信失敗: ${msg}, falling back to browser TTS`);
       try {
-        await pushTtsSpeak(roomId, text);
+        await pushTtsSpeak(roomId, text, ...authorArg(authorId));
       } catch (e2) {
         logger.warn(`[TTS] browser fallback also failed: ${e2 instanceof Error ? e2.message : String(e2)}`);
       }
@@ -281,7 +288,7 @@ async function processQueue(): Promise<void> {
  *
  * Aivis 合成 / Socket.IO 配信が失敗した場合は browser TTS (text 経由) に fallback。
  */
-export function speakMessage(roomId: string, content: string): void {
+export function speakMessage(roomId: string, content: string, authorId?: string): void {
   if (!TTS_ENABLED) return;
 
   // エラーメッセージはスキップ
@@ -297,7 +304,7 @@ export function speakMessage(roomId: string, content: string): void {
 
   if (r.mode === 'browser') {
     // Server に通知 → server が Socket.IO で room に emit → 各 client が Web Speech で発声
-    pushTtsSpeak(roomId, text).catch((err) => {
+    pushTtsSpeak(roomId, text, ...authorArg(authorId)).catch((err) => {
       logger.warn(`[TTS] browser provider notify failed: ${errorText(err)}`);
     });
     return;
@@ -307,7 +314,7 @@ export function speakMessage(roomId: string, content: string): void {
   const key = r.engine === 'openai' ? config.OPENAI_API_KEY : r.engine === 'gemini' ? config.GOOGLE_API_KEY : AIVIS_API_KEY;
   if (!key) {
     logger.warn(`[TTS] ${r.engine} selected but its API key is not set, falling back to browser (room: ${roomId})`);
-    pushTtsSpeak(roomId, text).catch(() => {});
+    pushTtsSpeak(roomId, text, ...authorArg(authorId)).catch(() => {});
     return;
   }
 
@@ -317,6 +324,6 @@ export function speakMessage(roomId: string, content: string): void {
     : r.engine === 'openai' ? `${OPENAI_TTS_MODEL} / ${voice || OPENAI_TTS_VOICE}`
     : `${GEMINI_TTS_MODEL || '(既定)'} / ${voice || GEMINI_TTS_VOICE || '(既定)'}`;
   logger.info(`[TTS] ${r.engine}: ${shown} (room: ${roomId})`);
-  queue.push({ roomId, text, modelUuid, engine: r.engine, voice });
+  queue.push({ roomId, text, modelUuid, engine: r.engine, voice, ...(authorId ? { authorId } : {}) });
   processQueue();
 }
