@@ -16,6 +16,7 @@ import { sendServerError } from '../lib/serverError.mts';
 import { readRoomConfig, readRoomConfigJson, writeRoomConfig } from '../lib/roomConfigPaths.mts';
 import { keepPrevious } from '../lib/keepPrevious.mts';
 import { globalMcpConfigPath, readGlobalMcpConfig } from '../lib/globalMcpConfig.mts';
+import { checkRoomSettings } from '../lib/roomSettingsCheck.mts';
 
 export const router = express.Router();
 
@@ -321,6 +322,8 @@ router.put('/room/:roomId/settings', (req, res) => {
   if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { settings } = req.body as { settings?: RoomSettingsFile };
   if (!settings) return res.status(400).json({ error: 'settings が必要です' });
+  const bad = checkRoomSettings(settings, 'put');   // ★ 改善ループ 161: 書いてよい項目と型だけ
+  if (bad) return res.status(400).json({ error: bad });
   try {
     if (!fs.existsSync(ws)) fs.mkdirSync(ws, { recursive: true });   // ルームの一覧は workspace のフォルダで数える
     writeRoomConfig(ws, 'room_settings.json', JSON.stringify(settings, null, 2) + '\n');
@@ -341,6 +344,8 @@ router.patch('/room/:roomId/settings', (req, res) => {
   if (!ws) return res.status(404).json({ error: 'アシスタントが起動していません' });
   const { patch } = req.body as { patch?: unknown };
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return res.status(400).json({ error: 'patch (項目と値のオブジェクト) が必要です' });
+  const bad = checkRoomSettings(patch, 'patch');   // ★ 改善ループ 161: 書いてよい項目と型だけ (null は消す。enabled・response_mode は消せない)
+  if (bad) return res.status(400).json({ error: bad });
   try {
     const text = readRoomConfig(ws, 'room_settings.json');
     const current: RoomSettingsFile = text !== null ? JSON.parse(text) : { response_mode: 'auto', enabled: true };

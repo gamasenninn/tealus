@@ -250,18 +250,27 @@ describe('部屋の AI の設定は変えた項目だけ保存する (PATCH)', (
   test('★★ 2 人が別の項目を保存しても、両方の変更が残る (後から保存した方が先の変更を消さない)', async () => {
     expect((await request(app).put(`/config/room/${room}/settings`).set(h()).send({ settings: { response_mode: 'auto', enabled: true } })).status).toBe(200);
     // 画面が読み込みのモードを変え、管理画面が同時に応答のモードを変える (どちらも古い全体を持っている)
-    const a = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { tts_enabled: true } });
+    const a = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { tts_voice: 'v1' } });
     const b = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { response_mode: 'mention' } });
     expect([a.status, b.status]).toEqual([200, 200]);
-    expect(b.body.settings).toEqual({ response_mode: 'mention', enabled: true, tts_enabled: true });
+    expect(b.body.settings).toEqual({ response_mode: 'mention', enabled: true, tts_voice: 'v1' });
     const got = await request(app).get(`/config/room/${room}/settings`).set(h());
-    expect(got.body.settings).toEqual({ response_mode: 'mention', enabled: true, tts_enabled: true });
+    expect(got.body.settings).toEqual({ response_mode: 'mention', enabled: true, tts_voice: 'v1' });
   });
 
   test('★ null の項目は消す (全体の設定に戻す)', async () => {
-    const r = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { tts_enabled: null } });
+    const r = await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { tts_voice: null } });
     expect(r.status).toBe(200);
     expect(r.body.settings).toEqual({ response_mode: 'mention', enabled: true });
+  });
+
+  test('★ 知らない項目・型違いは 400 で、ファイルは変えない (改善ループ 161)', async () => {
+    const before = (await request(app).get(`/config/room/${room}/settings`).set(h())).body.settings;
+    expect((await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { room_id: 'x' } })).status).toBe(400);
+    expect((await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { enabled: 'x' } })).status).toBe(400);
+    expect((await request(app).patch(`/config/room/${room}/settings`).set(h()).send({ patch: { enabled: null } })).status).toBe(400);
+    expect((await request(app).put(`/config/room/${room}/settings`).set(h()).send({ settings: { response_mode: 1, enabled: true } })).status).toBe(400);
+    expect((await request(app).get(`/config/room/${room}/settings`).set(h())).body.settings).toEqual(before);
   });
 
   test('patch が無い・オブジェクトでなければ 400', async () => {
