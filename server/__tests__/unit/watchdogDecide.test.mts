@@ -422,11 +422,9 @@ describe('replication — 待機機への DB の写し (2026-12-11 小野さん 
     expect(judgeReplication(w, { standbys: 0, inRecovery: true }).state).toBe('skip');
   });
 
-  it('★ DB を読めないときは異常 (読めないことを添える)', () => {
+  it('★ DB を読めないときは異常にしない = 投げて、見張りの記録 (warn) にだけ出す (docs/09 §3.5。業務メモにエラー文を載せない、改善ループ 158)', () => {
     const w = one(repl) as Parameters<typeof judgeReplication>[0];
-    const r = judgeReplication(w, { error: 'connection refused' });
-    expect(r.state).toBe('down');
-    expect(r.detail).toContain('connection refused');
+    expect(() => judgeReplication(w, { error: 'connection refused' })).toThrow(/connection refused/);
   });
 
   it('★ 文は「止まっているようです」(止まった写しなので)', () => {

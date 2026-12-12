@@ -308,6 +308,14 @@ describe('runOnce — replication (#685、docs/09 §3.8)', () => {
     expect(d.posts[0].content).toContain('止まっているようです');
   });
 
+  it('★ DB を読めないときは業務メモに出さず、記録用のエラーにだけ残す (docs/09 §3.5、改善ループ 158)', async () => {
+    const d = deps({ replication: async () => ({ error: 'connection refused' }) });
+    const r = await runOnce(replConfig, d);
+    expect(r[0]).toMatchObject({ id: 'db-replica', state: 'error', posted: null });
+    expect(r[0].error).toContain('connection refused');
+    expect(d.posts).toEqual([]);
+  });
+
   it('つながっていれば何も投稿しない', async () => {
     const d = deps({ replication: async () => ({ standbys: 1, inRecovery: false }) });
     const r = await runOnce(replConfig, d);

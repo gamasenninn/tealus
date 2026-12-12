@@ -197,7 +197,9 @@ export type ReplicationRead = { standbys: number; inRecovery: boolean } | { erro
  * ★ 読むだけの本体 (待機側) では判定しない
  */
 export function judgeReplication(w: ReplicationWatch, r: ReplicationRead): Observation {
-  if ('error' in r) return { state: 'down', detail: `写しの状態を DB から読めません: ${r.error}`, unreadable: true };
+  // ★ 改善ループ 158: 読めないのは見張り自身の不具合 (§3.5) なので投げる → runOnce が記録 (warn) にだけ出す。
+  //   以前は down にしていたので、2 回続くと業務メモに ⚠ とエラー文 (接続先が入りうる) が出ていた
+  if ('error' in r) throw new Error(`写しの状態を DB から読めません: ${r.error}`);
   if (r.inRecovery) return { state: 'skip', detail: 'この本体は読むだけ (待機側) なので見ない' };
   const what = `つながっている待機: ${r.standbys} (下限 ${w.min_standbys})`;
   return r.standbys >= w.min_standbys ? { state: 'ok', detail: what } : { state: 'down', detail: what };
