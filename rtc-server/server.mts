@@ -15,6 +15,7 @@ import jwt from 'jsonwebtoken';
 import url from 'node:url';
 import { isLocalUnproxied, checkRoomMember } from './wsAccess.mts';
 import { transportLabel, watchIceStart } from './transportLog.mts';
+import { closingIsCurrent } from "./peerSocket.mts";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -551,6 +552,8 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
       const room = getRoomPeers(roomId);
       const peer = room.get(peerId);
       if (!peer) return;
+      // ★ 改善ループ 162: つなぎ直したあとの古い接続の close では、新しい接続の peer を外さない
+      if (!closingIsCurrent(peer.ws, ws)) return;
 
       logger.info(`Peer disconnected: ${peerId} from room ${roomId} (waiting 15s for reconnect)`);
       // 15秒間は再接続を待つ（トランスポートは維持）
