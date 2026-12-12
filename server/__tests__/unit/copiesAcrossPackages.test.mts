@@ -15,6 +15,14 @@ const read = (p: string) => fs.readFileSync(path.join(repo, p), 'utf8').replace(
 const code = (src: string) => src.split('\n').filter((l) => l.trim() !== '' && !/^\s*(\/\/|\/\*\*?|\*)/.test(l)).join('\n');
 
 describe('写しの突き合わせ', () => {
+  it('★ Android の「付近のデバイス」の案内 (#686): 画面 (client) と通話の画面 (rtc-server) で同じ中身 (改善ループ 158)', () => {
+    // rtc-server は Docker で rtc-server/ だけを写して束ねるので、client のソースを import すると束ねられない
+    const client = code(read('client/src/services/localNetworkHint.ts'));
+    const rtc = code(read('rtc-server/src/localNetworkHint.ts'));
+    expect(client.length).toBeGreaterThan(200);   // 空振りで「両方空 = 一致」にしない
+    expect(rtc).toBe(client);
+  });
+
   it('★ jsonText (BOM の外し方): agent-server と配達役は同じ中身・本体の jsonConfig と同じ式', () => {
     const agent = code(read('agent-server/src/lib/jsonText.mts'));
     const courier = code(read('courier/src/jsonText.mts'));

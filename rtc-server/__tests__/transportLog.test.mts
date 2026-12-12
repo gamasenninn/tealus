@@ -12,6 +12,10 @@ test('★ 印は「利用者 ID の先頭 8 文字 / 向き」。向きが無け
   assert.equal(transportLabel('cee09cbb-0241-41f7-932e-fc645024fb90', 'recv'), 'cee09cbb/recv');
   assert.equal(transportLabel('transceiver-ab12cd', undefined), 'transcei/?');
   assert.equal(transportLabel(null, 'send'), '?/send');
+  // ★ 改善ループ 158: 向きは画面から来る文字列。send / recv 以外 (改行・長い文字列・型違い) は記録に入れない
+  assert.equal(transportLabel('353c1076-5241', 'send\n[error] fake'), '353c1076/?');
+  assert.equal(transportLabel('353c1076-5241', 'x'.repeat(500)), '353c1076/?');
+  assert.equal(transportLabel('353c1076-5241', 42), '353c1076/?');
 });
 
 const fakeTimers = () => {

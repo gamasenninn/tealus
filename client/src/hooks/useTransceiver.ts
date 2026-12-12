@@ -16,6 +16,13 @@ import { readVoiceVolume } from '../utils/voiceVolume';
 import { notify } from '../stores/confirmStore';
 import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from '../services/localNetworkHint';
 
+/** ★ #686 / 改善ループ 158: Android だけに、つなぎ直しまでに 1 回だけ「付近のデバイス」の案内を出す (送りと受けの両方が止まっても 2 回出さない) */
+function showLocalNetworkHintOnce(shown: { current: boolean }): void {
+  if (shown.current || !isAndroid(navigator.userAgent)) return;
+  shown.current = true;
+  void notify(LOCAL_NETWORK_HINT);
+}
+
 export type TransceiverState = 'idle' | 'connecting' | 'connected' | 'producing' | 'error';
 
 // rtc-server との WS シグナリングメッセージ (client が消費するフィールドのみ最小型付け)
@@ -85,6 +92,9 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
   const sendTransportRef = useRef<Transport | null>(null);
   // ★ #686 送りの通り道が 10 秒つながらないとき Android に権限の案内を出す見張り (止める関数)
   const stopSendWatchRef = useRef<(() => void) | null>(null);
+  // ★ 改善ループ 158: 聞くだけの人は送りの通り道をつながない (最初に話すまで 'connect' が出ない) ので、受けの側も見張る。案内は 1 回だけ
+  const stopRecvWatchRef = useRef<(() => void) | null>(null);
+  const hintShownRef = useRef(false);
   const recvTransportRef = useRef<Transport | null>(null);
   const producerRef = useRef<Producer | null>(null);
   const consumersRef = useRef<Map<string, PeerAudio>>(new Map()); // peerId -> { consumer, stream, audioEl }
@@ -285,9 +295,7 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       sendTransport.on('connect', ({ dtlsParameters }, callback, errback) => {
         // ★ #686 Android は「付近のデバイス」の権限が無いと社内の rtc-server への通信を OS が止める (Wi-Fi のときだけ届かない)
         stopSendWatchRef.current?.();
-        stopSendWatchRef.current = watchSendConnect(() => sendTransport.connectionState, () => {
-          if (isAndroid(navigator.userAgent)) void notify(LOCAL_NETWORK_HINT);
-        });
+        stopSendWatchRef.current = watchSendConnect(() => sendTransport.connectionState, () => showLocalNetworkHintOnce(hintShownRef));
         send({ type: 'connectTransport', transportId: sendTransport.id, dtlsParameters });
         waitForMessage((m) => m.type === 'transportConnected' && m.transportId === sendTransport.id)
           .then(() => callback()).catch(errback);
@@ -307,6 +315,8 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       const recvTransport = device.createRecvTransport(recvResp.params);
 
       recvTransport.on('connect', ({ dtlsParameters }, callback, errback) => {
+        stopRecvWatchRef.current?.();
+        stopRecvWatchRef.current = watchSendConnect(() => recvTransport.connectionState, () => showLocalNetworkHintOnce(hintShownRef));
         send({ type: 'connectTransport', transportId: recvTransport.id, dtlsParameters });
         waitForMessage((m) => m.type === 'transportConnected' && m.transportId === recvTransport.id)
           .then(() => callback()).catch(errback);
@@ -364,6 +374,8 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
   const cleanup = useCallback(() => {
     stopAudioLevelMonitor();
     stopSendWatchRef.current?.(); stopSendWatchRef.current = null;
+    stopRecvWatchRef.current?.(); stopRecvWatchRef.current = null;
+    hintShownRef.current = false;
     if (producerRef.current) { try { producerRef.current.close(); } catch {} producerRef.current = null; }
     if (sendTransportRef.current) { try { sendTransportRef.current.close(); } catch {} sendTransportRef.current = null; }
     if (recvTransportRef.current) { try { recvTransportRef.current.close(); } catch {} recvTransportRef.current = null; }

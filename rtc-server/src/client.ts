@@ -1,7 +1,7 @@
 import { Device } from "mediasoup-client";
 import type { types as mediasoupClientTypes } from "mediasoup-client";
 // ★ #686 トランシーバー (client) と同じ案内を使う (esbuild が束ねる)
-import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from "../../client/src/services/localNetworkHint.ts";
+import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from "./localNetworkHint.ts";
 
 // --- URL params ---
 const params = new URLSearchParams(location.search);

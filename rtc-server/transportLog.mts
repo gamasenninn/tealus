@@ -7,8 +7,10 @@
  */
 
 /** 「利用者 ID の先頭 8 文字 / 向き」。どの端末の、どちら向きの通り道かを記録で分けるため */
-export function transportLabel(peerId: string | null | undefined, direction: string | undefined): string {
-  return `${peerId ? peerId.slice(0, 8) : '?'}/${direction ?? '?'}`;
+export function transportLabel(peerId: string | null | undefined, direction: unknown): string {
+  // ★ 改善ループ 158: 向きは画面から来る値。send / recv 以外は記録に写さない (改行や長い文字列が 1 行に入るのを防ぐ)
+  const dir = direction === 'send' || direction === 'recv' ? direction : '?';
+  return `${peerId ? peerId.slice(0, 8) : '?'}/${dir}`;
 }
 
 type IceView = { iceState: string; closed?: boolean };

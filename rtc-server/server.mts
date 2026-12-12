@@ -348,9 +348,13 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
         }
 
         case "createTransport": {
+          // ★ 改善ループ 158: 参加の前に来たら通り道を作らない (以前は作ったあとに peer が無くて落ち、通り道が閉じられずに残った)
+          const peer = roomId && peerId ? getRoomPeers(roomId).get(peerId) : undefined;
+          if (!peer) {
+            send(ws, { type: "error", message: "not joined" });
+            break;
+          }
           const transport = await createWebRtcTransport(transportLabel(peerId, msg.direction));
-          const room = getRoomPeers(roomId);
-          const peer = room.get(peerId!)!;
           peer.transports[transport.id] = transport;
 
           send(ws, {
