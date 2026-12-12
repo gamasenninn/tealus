@@ -1,5 +1,5 @@
 import { isSentToAgent, isTextSentToAgent, isAgentSendFromOwnText, isAgentSendFromOwnVoice } from '../../utils/sentToAgent';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMessageStore } from '../../stores/messageStore';
@@ -27,6 +27,7 @@ import { Megaphone } from 'lucide-react';
 import { useMessageTags } from '../../hooks/useMessageTags';
 import MessageEditModal from './MessageEditModal';
 import VoiceEditModal from './VoiceEditModal';
+import { onOpenSource } from '../../utils/formSource';
 import MediaAudio from '../media/MediaAudio';
 import { audioAttachmentEditorProps } from './audioAttachmentEditor';
 import { editableAudioAttachmentMessages } from '../../utils/voiceNav';
@@ -92,6 +93,13 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
   const [selectTextValue, setSelectTextValue] = useState<string | null>(null);
   const { tags, refreshTags } = useMessageTags(message.id, message.tags);
   const [isEditingMessage, setIsEditingMessage] = useState(false);
+  // ★ 12-12 フォームの問いの「✎ 開く」(utils/formSource): 添付音声のある投稿だけ、その秒から連続編集を開く
+  const [editSeekSec, setEditSeekSec] = useState<number | null>(null);
+  const hasAudio = hasAudioAttachment(message.media);
+  useEffect(() => {
+    if (!hasAudio) return;
+    return onOpenSource(message.id, (at) => { setEditSeekSec(at); setIsEditingMessage(true); });
+  }, [message.id, hasAudio]);
   const [showEditHistory, setShowEditHistory] = useState(false);
   const [editHistory, setEditHistory] = useState<MessageEditEntry[]>([]);
   const [expanded, setExpanded] = useState(false);
@@ -425,7 +433,8 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
           save={async (id, text) => { await api.editMessage(roomId, id, text); }}
           // ★ 再生バーと音声 ID の組。裏の吹き出しと別の ID で動かす (audioAttachmentEditor.tsx、2026-10-15)
           {...audioAttachmentEditorProps}
-          onClose={() => setIsEditingMessage(false)}
+          initialSeekSec={editSeekSec}
+          onClose={() => { setIsEditingMessage(false); setEditSeekSec(null); }}
         />
       ) : (
         <MessageEditModal

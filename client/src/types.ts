@@ -99,9 +99,11 @@ export interface FormRadioOption {
   /** 補足欄のラベル (既定「補足」) */
   text_label?: string;
 }
+/** 問いが指す「どの投稿の何秒目か」(12-12、utils/formSource)。at は秒か "m:ss" */
+export interface FormFieldSource { message_id: string; at?: number | string }
 export type FormField =
-  | { id: string; type: 'radio'; label: string; required?: boolean; options: FormRadioOption[] }
-  | { id: string; type: 'text'; label: string; required?: boolean; multiline?: boolean; placeholder?: string };
+  | { id: string; type: 'radio'; label: string; required?: boolean; options: FormRadioOption[]; source?: FormFieldSource }
+  | { id: string; type: 'text'; label: string; required?: boolean; multiline?: boolean; placeholder?: string; source?: FormFieldSource };
 export interface FormSchema {
   version: 1;
   title: string;

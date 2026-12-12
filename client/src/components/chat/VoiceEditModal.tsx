@@ -33,6 +33,8 @@ interface VoiceEditModalProps {
   /** ★ 時刻タグのシーク先 (media id)。返せない経路 (音声メッセージ) は省略してよい */
   audioIdOf?: (m: Message) => string | null;
   title?: string;
+  /** ★ 12-12 フォームの問いの「✎ 開く」から来たとき、開いた直後にこの秒へ送る (utils/formSource) */
+  initialSeekSec?: number | null;
 }
 
 /**
@@ -53,7 +55,7 @@ function isDesktopPointer(): boolean {
 const NO_MEMBERS: RoomMember[] = [];
 
 function VoiceEditModal({
-  messageId, onClose, selectItems, textOf, save, renderPlayer, audioIdOf, title = '文字起こしを編集',
+  messageId, onClose, selectItems, textOf, save, renderPlayer, audioIdOf, title = '文字起こしを編集', initialSeekSec = null,
 }: VoiceEditModalProps) {
   const messages = useMessageStore((s) => s.messages);
   const currentRoom = useRoomStore((s) => s.currentRoom);
@@ -148,6 +150,22 @@ function VoiceEditModal({
     audioRef.current?.pause();
     setIsPlaying(false);
   }), [currentId]);
+
+  // ★ 12-12 フォームの「✎ 開く」: 開いた直後に 1 回だけ、その秒へ送る。
+  //   差し込まれた再生バー (通話履歴) は ID 宛の合図で、音声メッセージは自分の <audio> を直接動かす。
+  //   再生バーが合図を受けられるようになる (描かれて購読する) のを少し待つ
+  const initialSeekDone = useRef(false);
+  useEffect(() => {
+    if (initialSeekSec === null || initialSeekDone.current) return;
+    const t = setTimeout(() => {
+      initialSeekDone.current = true;
+      const injectedId = audioIdOf && current ? audioIdOf(current) : null;
+      if (injectedId) requestAudioSeek(injectedId, { to: initialSeekSec });
+      else if (audioRef.current) audioRef.current.currentTime = initialSeekSec;
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handlePlayPause = () => {
     const audio = audioRef.current;

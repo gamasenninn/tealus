@@ -4,6 +4,7 @@ import { useMessageStore } from '../../stores/messageStore';
 import { useAuthStore } from '../../stores/authStore';
 import { buildAnswerText, hasUserAnsweredForm, type FormValues } from '../../utils/parseForm';
 import { isFormCollapsed, setFormCollapsed } from '../../utils/formCollapse';
+import { formSourceOf, formatAt, requestOpenSource, type FormSource } from '../../utils/formSource';
 import type { FormSchema, Message } from '../../types';
 import './FormBubble.css';
 
@@ -56,6 +57,25 @@ function FormBubble({ message, schema, roomId, expanded, onToggleExpand }: FormB
   const userId = useAuthStore((s) => s.user?.id);
   const answeredInStore = useMessageStore((s) => hasUserAnsweredForm(s.messages, message.id, userId));
   const answered = sent || answeredInStore;
+
+  // ★ 問いの場所 (12-12 小野さん): 編集画面はその投稿の吹き出しが持っている。読み込まれていなければ
+  //   周りを読み込んでから合図を出す (吹き出しが描かれるのを待つ)。見つからなければ書いて開かない
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const openSource = async (src: FormSource) => {
+    setSourceError(null);
+    const has = () => useMessageStore.getState().messages.some((m) => m.id === src.messageId);
+    if (!has() && roomId) {
+      try { await useMessageStore.getState().fetchMessages(roomId, src.messageId); } catch { /* 下で見つからないと書く */ }
+      if (!has()) { setSourceError('この部屋に、その投稿が見つかりません'); return; }
+      await new Promise((r) => setTimeout(r, 200));
+    } else if (!has()) {
+      setSourceError('この部屋に、その投稿が見つかりません');
+      return;
+    }
+    requestOpenSource(src);
+  };
+  const goToSource = (src: FormSource) =>
+    window.dispatchEvent(new CustomEvent('message:scroll-to', { detail: { id: src.messageId } }));
 
   const setRadio = (fieldId: string, value: string) =>
     setValues((prev) => ({ ...prev, [fieldId]: { ...prev[fieldId], value } }));
@@ -136,12 +156,24 @@ function FormBubble({ message, schema, roomId, expanded, onToggleExpand }: FormB
       {collapsed ? null : <>
       {schema.intro && <div className="cform-intro">{schema.intro}</div>}
 
-      {schema.fields.map((field) => (
+      {schema.fields.map((field) => {
+        const src = formSourceOf(field);
+        return (
         <div key={field.id} className="cform-field">
           <div className="cform-label">
             {field.label}
             {field.required && <span className="cform-required">*</span>}
           </div>
+          {src && (
+            <div className="cform-source">
+              <button type="button" className="cform-source-btn" onClick={(e) => { e.stopPropagation(); void openSource(src); }}>
+                ✎ 開く{src.at !== null ? ` ${formatAt(src.at)}` : ''}
+              </button>
+              <button type="button" className="cform-source-btn" onClick={(e) => { e.stopPropagation(); goToSource(src); }}>
+                ↪ 投稿へ
+              </button>
+            </div>
+          )}
 
           {field.type === 'radio' ? (
             <div className="cform-radio-group">
@@ -193,8 +225,10 @@ function FormBubble({ message, schema, roomId, expanded, onToggleExpand }: FormB
             />
           )}
         </div>
-      ))}
+        );
+      })}
 
+      {sourceError && <div className="cform-error" role="alert">{sourceError}</div>}
       {sendError && <div className="cform-error" role="alert">送れませんでした: {sendError}</div>}
       <button
         className="cform-submit"

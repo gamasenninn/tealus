@@ -172,3 +172,19 @@
     border-color: #555;
   }
 }
+
+/* 問いの場所 (12-12): 問いの下に小さく 2 つ */
+.cform-source {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.cform-source-btn {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-medium, #ccc);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

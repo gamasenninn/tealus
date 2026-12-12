@@ -199,4 +199,24 @@ describe('通話履歴の編集画面の再生バーは、裏の吹き出しと�
     play.mockRestore();
     if (pausedDesc) Object.defineProperty(HTMLMediaElement.prototype, 'paused', pausedDesc);
   });
+
+  it('★ 12-12 フォームの「開く」から来たら、その秒へ合図する (再生バーと同じ ID 宛)', async () => {
+    const seen = vi.fn();
+    const h = (e: Event) => seen((e as CustomEvent).detail);
+    window.addEventListener('voice:seek', h);
+    render(
+      <VoiceEditModal
+        messageId="x"
+        selectItems={(msgs, uid, room) => editableAudioAttachmentMessages(msgs, uid, room?.message_edit_policy)}
+        textOf={(m) => m?.content || ''}
+        save={vi.fn().mockResolvedValue(undefined)}
+        renderPlayer={() => null}
+        audioIdOf={(m) => `edit:${m.id}-m`}
+        initialSeekSec={109}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(seen).toHaveBeenCalledWith({ messageId: 'edit:x-m', req: { to: 109 } }));
+    window.removeEventListener('voice:seek', h);
+  });
 });

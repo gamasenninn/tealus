@@ -5,6 +5,7 @@ import { renderKeywordHighlight } from '../../utils/highlight';
 import { formatDuration } from '../../utils/format';
 import { useConfirm, notify, notifyFailure } from '../../stores/confirmStore';
 import VoiceEditModal from './VoiceEditModal';
+import { onOpenSource } from '../../utils/formSource';
 import VoiceHistoryModal from './VoiceHistoryModal';
 import type { VoiceHistoryEntry } from './VoiceHistoryModal';
 import type { MediaItem, Message, QuotedMessage, Transcription } from '../../types';
@@ -38,6 +39,8 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
   const [foldOpen, setFoldOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  // ★ 12-12 フォームの問いの「✎ 開く」から来たときの秒 (utils/formSource)
+  const [editSeekSec, setEditSeekSec] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<VoiceHistoryEntry[]>([]);
   const [isRetranscribing, setIsRetranscribing] = useState(false);
@@ -52,6 +55,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     const offs = [
       onVoiceMessage(VOICE_EDIT, (id) => { if (id === message.id) handleStartEdit(); }),
       onVoiceMessage(VOICE_HISTORY, (id) => { if (id === message.id) handleShowHistory(); }),
+      onOpenSource(message.id, (at) => { setEditSeekSec(at); handleStartEdit(); }),
       onVoiceMessage(VOICE_PLAY, (id) => {
         if (id !== message.id) return;
         const audio = audioRef.current;
@@ -242,7 +246,8 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       {isEditing && (
         <VoiceEditModal
           messageId={message.id}
-          onClose={() => setIsEditing(false)}
+          initialSeekSec={editSeekSec}
+          onClose={() => { setIsEditing(false); setEditSeekSec(null); }}
         />
       )}
 

@@ -315,3 +315,71 @@ describe('FormBubble', () => {
     expect(onParentClick).not.toHaveBeenCalled();
   });
 });
+
+// 12-12 小野さん: 問いが「どの音声のどこか」を持っていれば、そこから編集画面を開ける (utils/formSource)
+describe('FormBubble — 問いの場所 (source)', () => {
+  const SRC_ID = '11111111-2222-4333-8444-555555555555';
+  const SRC_SCHEMA: FormSchema = {
+    version: 1,
+    title: '通話履歴 修正の確認',
+    fields: [
+      { id: 'q1', type: 'radio', label: '[1:49] 正能さん → 西濃さん', options: [{ value: 'ok', label: '直したままでよい' }],
+        source: { message_id: SRC_ID, at: '1:49' } },
+      { id: 'q2', type: 'text', label: '場所の無い問い' },
+    ],
+  };
+
+  beforeEach(() => { fetchMessagesMock.mockReset(); mockStore.messages = []; localStorage.clear(); });
+
+  it('場所のある問いにだけ「開く」と「投稿へ」が出る', () => {
+    render(<FormBubble message={MSG} schema={SRC_SCHEMA} roomId="room1" />);
+    expect(screen.getAllByRole('button', { name: /開く/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /開く 1:49/ })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /投稿へ/ })).toHaveLength(1);
+  });
+
+  it('投稿が読み込み済みなら、そのまま編集を開く合図 (秒つき) を出す', async () => {
+    mockStore.messages = [{ id: SRC_ID }];
+    const seen = vi.fn();
+    const h = (e: Event) => seen((e as CustomEvent).detail);
+    window.addEventListener('form:open-source', h);
+    render(<FormBubble message={MSG} schema={SRC_SCHEMA} roomId="room1" />);
+    fireEvent.click(screen.getByRole('button', { name: /開く 1:49/ }));
+    await waitFor(() => expect(seen).toHaveBeenCalledWith({ messageId: SRC_ID, at: 109 }));
+    expect(fetchMessagesMock).not.toHaveBeenCalled();
+    window.removeEventListener('form:open-source', h);
+  });
+
+  it('読み込まれていなければ、その投稿の周りを読み込んでから開く', async () => {
+    fetchMessagesMock.mockImplementation(async () => { mockStore.messages = [{ id: SRC_ID }]; });
+    const seen = vi.fn();
+    const h = (e: Event) => seen((e as CustomEvent).detail);
+    window.addEventListener('form:open-source', h);
+    render(<FormBubble message={MSG} schema={SRC_SCHEMA} roomId="room1" />);
+    fireEvent.click(screen.getByRole('button', { name: /開く 1:49/ }));
+    await waitFor(() => expect(seen).toHaveBeenCalledWith({ messageId: SRC_ID, at: 109 }));
+    expect(fetchMessagesMock).toHaveBeenCalledWith('room1', SRC_ID);
+    window.removeEventListener('form:open-source', h);
+  });
+
+  it('読み込んでも見つからなければ (別の部屋・消えた投稿)、そう書いて開かない', async () => {
+    const seen = vi.fn();
+    const h = (e: Event) => seen((e as CustomEvent).detail);
+    window.addEventListener('form:open-source', h);
+    render(<FormBubble message={MSG} schema={SRC_SCHEMA} roomId="room1" />);
+    fireEvent.click(screen.getByRole('button', { name: /開く 1:49/ }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/見つかりません/));
+    expect(seen).not.toHaveBeenCalled();
+    window.removeEventListener('form:open-source', h);
+  });
+
+  it('「投稿へ」はトーク画面のその投稿へ動かす合図を出す (既存の message:scroll-to)', () => {
+    const seen = vi.fn();
+    const h = (e: Event) => seen((e as CustomEvent).detail);
+    window.addEventListener('message:scroll-to', h);
+    render(<FormBubble message={MSG} schema={SRC_SCHEMA} roomId="room1" />);
+    fireEvent.click(screen.getByRole('button', { name: /投稿へ/ }));
+    expect(seen).toHaveBeenCalledWith({ id: SRC_ID });
+    window.removeEventListener('message:scroll-to', h);
+  });
+});
