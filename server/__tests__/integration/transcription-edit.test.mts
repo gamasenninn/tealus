@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool, waitTranscriptionSettled } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
+import { insertTranscriptionVersion } from '../../src/services/transcriptionVersions.mts';
 
 const fixturesDir = path.join(import.meta.dirname, '../fixtures');
 
@@ -199,12 +200,12 @@ describe('Transcription Edit API', () => {
       expect(n).toBe(1);
     });
 
-    it('★ 同時に 2 回押しても、積む版は 1 つ (確かめは版を積むのと同じトランザクションの中。改善ループ 162)', async () => {
-      const post = () => request(app)
-        .post(`/api/messages/${messageId}/transcription/retranscribe`)
-        .set('Authorization', `Bearer ${user1.token}`);
-      const [a, b] = await Promise.all([post(), post()]);
-      expect([a.status, b.status].sort()).toEqual([202, 409]);
+    it('★ 同時に 2 回積もうとしても、積む版は 1 つ (確かめは版を積むのと同じトランザクションの中。改善ループ 162)', async () => {
+      // ★ 画面の口を 2 回叩く形にすると、裏の文字起こしが (鍵の無い CI では) すぐ error に倒れ、2 回目の確かめを素通りする。
+      //   積む関数を直に 2 本並べて、行の鍵だけで 1 本に絞れることを見る
+      const add = () => insertTranscriptionVersion(messageId, { status: 'pending', editedBy: user1.user.id }, { refuseIfBusy: true });
+      const [a, b] = await Promise.all([add(), add()]);
+      expect([a, b].filter((x) => x === null)).toHaveLength(1);
       const n = (await getTestPool().query('SELECT count(*)::int n FROM voice_transcriptions WHERE message_id = $1', [messageId])).rows[0].n;
       expect(n).toBe(2);
     });
