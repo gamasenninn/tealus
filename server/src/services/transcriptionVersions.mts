@@ -12,14 +12,28 @@ export interface TranscriptionVersionRow {
   message_id: string; version: number; raw_text: string | null; formatted_text: string | null; status: string;
 }
 
+type NewVersion = { status: 'pending' | 'done'; editedBy: string; rawText?: string | null; formattedText?: string | null };
+
+/** ★ 改善ループ 162: 最新の版が途中 (10 分以内) なら積まずに null。確かめは行を掴んだ後 = 同時に押しても 2 本にならない */
+const BUSY_SQL = `SELECT 1 FROM voice_transcriptions
+  WHERE message_id = $1 AND version = (SELECT max(version) FROM voice_transcriptions WHERE message_id = $1)
+    AND status IN ('pending', 'transcribing', 'formatting') AND created_at > now() - interval '10 minutes'`;
+
+export async function insertTranscriptionVersion(messageId: string, row: NewVersion): Promise<TranscriptionVersionRow>;
+export async function insertTranscriptionVersion(messageId: string, row: NewVersion, opts: { refuseIfBusy: true }): Promise<TranscriptionVersionRow | null>;
 export async function insertTranscriptionVersion(
   messageId: string,
-  row: { status: 'pending' | 'done'; editedBy: string; rawText?: string | null; formattedText?: string | null },
-): Promise<TranscriptionVersionRow> {
+  row: NewVersion,
+  opts: { refuseIfBusy?: boolean } = {},
+): Promise<TranscriptionVersionRow | null> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query('SELECT 1 FROM messages WHERE id = $1 FOR NO KEY UPDATE', [messageId]);
+    if (opts.refuseIfBusy && (await client.query(BUSY_SQL, [messageId])).rows.length > 0) {
+      await client.query('ROLLBACK');
+      return null;
+    }
     const { rows } = await client.query<TranscriptionVersionRow>(
       `INSERT INTO voice_transcriptions (message_id, version, raw_text, formatted_text, status, edited_by)
        SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, $5 FROM voice_transcriptions WHERE message_id = $1

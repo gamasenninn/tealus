@@ -44,5 +44,9 @@ export function checkRoomSettings(value: unknown, mode: 'put' | 'patch'): string
     }
     if (!check(v)) return `${key} の値の形が違います`;
   }
+  // ★ 改善ループ 162: PUT は丸ごと置き換えるので、消せない項目が無いと AI が黙って止まる (PATCH の null と同じ穴)
+  if (mode === 'put') {
+    for (const key of NOT_REMOVABLE) if (!Object.hasOwn(value, key)) return `${key} が必要です`;
+  }
   return null;
 }

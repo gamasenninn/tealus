@@ -199,6 +199,16 @@ describe('Transcription Edit API', () => {
       expect(n).toBe(1);
     });
 
+    it('★ 同時に 2 回押しても、積む版は 1 つ (確かめは版を積むのと同じトランザクションの中。改善ループ 162)', async () => {
+      const post = () => request(app)
+        .post(`/api/messages/${messageId}/transcription/retranscribe`)
+        .set('Authorization', `Bearer ${user1.token}`);
+      const [a, b] = await Promise.all([post(), post()]);
+      expect([a.status, b.status].sort()).toEqual([202, 409]);
+      const n = (await getTestPool().query('SELECT count(*)::int n FROM voice_transcriptions WHERE message_id = $1', [messageId])).rows[0].n;
+      expect(n).toBe(2);
+    });
+
     it('★ 途中のまま 10 分以上たった版は止まったとみなし、やり直せる (やり直しは失敗から戻るための口)', async () => {
       const pool = getTestPool();
       await pool.query(`UPDATE voice_transcriptions SET status = 'pending', created_at = now() - interval '11 minutes' WHERE message_id = $1`, [messageId]);

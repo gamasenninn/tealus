@@ -3,6 +3,8 @@ import { api, type TtsOptions } from '../../services/api';
 import { editAppUrls, type AppUrlsAction } from '../../utils/appUrlsEdit';
 import type { AppUrl, Room } from '../../types';
 import { useRoomStore } from '../../stores/roomStore';
+import { useAuthStore } from '../../stores/authStore';
+import { isGuest } from '../../utils/permissions';
 import { errorText } from '../../utils/errorText';
 import './RoomSettings.css';
 
@@ -92,7 +94,9 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   // ★ 1 対 1 で相手が機械 (AI) なら、本人にも応答モード・声を出す (2026-10-30 小野さん判断 A。本体は本人に許していた)。
   //   プロンプト (Light・Deep の指示) は管理者向けのまま (personalOnly では出さない)
   const dmWithBot = useRoomStore((s) => currentRoom?.type === 'direct' && s.members.some((m) => m.is_bot));
-  const canEditAgent = personalOnly ? dmWithBot : (currentRoom?.type === 'direct' || isAdmin);
+  // ★ 改善ループ 162: お客様は部屋の AI 設定に触れない (agent-server が 403 を返す。読みに行くと赤い文が出ていた)
+  const guest = useAuthStore((s) => isGuest(s.user));
+  const canEditAgent = !guest && (personalOnly ? dmWithBot : (currentRoom?.type === 'direct' || isAdmin));
   const canEditPrompts = canEditAgent && !personalOnly;
   // 読み上げる送り主の候補 = 部屋のメンバー (班かどうかは見分けない。2026-12-09)
   const roomMembers = useRoomStore((s) => s.members);

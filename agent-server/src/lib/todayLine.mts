@@ -15,5 +15,5 @@ export function todayLine(now: Date = new Date()): string {
     }).formatToParts(now).map((p) => [p.type, p.value]),
   );
   const wd = WEEKDAYS[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday)];
-  return `今日は ${parts.year}-${parts.month}-${parts.day} (${wd}) ${parts.hour}:${parts.minute} (日本時間)。「明日」「金曜まで」などはこの日付から数える。年の無い月日 (「1月5日まで」) は今日以降でいちばん近いその日にする (年をまたぐ)`;
+  return `今日は ${parts.year}-${parts.month}-${parts.day} (${wd}) ${parts.hour}:${parts.minute} (日本時間)。「明日」「金曜まで」などはこの日付から数える。期限・予定の年の無い月日 (「1月5日まで」) は今日以降でいちばん近いその日にする (年をまたぐ)。過去の話 (「11月30日の投稿」) は直近の過去のその日`;
 }

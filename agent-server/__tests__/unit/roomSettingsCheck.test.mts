@@ -19,7 +19,7 @@ describe('checkRoomSettings', () => {
 
   test('★★ 知らない項目は断る (一覧の列名・__proto__ も)', () => {
     expect(checkRoomSettings({ tts_enabled: true }, 'patch')).toMatch(/tts_enabled/);
-    expect(checkRoomSettings({ room_id: 'x' }, 'put')).toMatch(/room_id/);
+    expect(checkRoomSettings({ response_mode: 'auto', enabled: true, room_id: 'x' }, 'put')).toMatch(/room_id/);
     expect(checkRoomSettings(JSON.parse('{"__proto__": {"a": 1}}'), 'patch')).toMatch(/__proto__/);
   });
 
@@ -43,6 +43,14 @@ describe('checkRoomSettings', () => {
     expect(checkRoomSettings({ enabled: null }, 'patch')).toMatch(/enabled/);
     expect(checkRoomSettings({ response_mode: null }, 'patch')).toMatch(/response_mode/);
     expect(checkRoomSettings({ tts_voice: null }, 'put')).toMatch(/tts_voice/);
+  });
+
+  test('★ PUT (丸ごと置き換え) は enabled と response_mode を必ず含む (無いと AI が黙って止まる。改善ループ 162)', () => {
+    expect(checkRoomSettings({}, 'put')).toMatch(/enabled|response_mode/);
+    expect(checkRoomSettings({ tts_voice: 'x' }, 'put')).toMatch(/enabled|response_mode/);
+    expect(checkRoomSettings({ enabled: true }, 'put')).toMatch(/response_mode/);
+    expect(checkRoomSettings({ response_mode: 'auto', enabled: false }, 'put')).toBeNull();
+    expect(checkRoomSettings({ tts_voice: 'x' }, 'patch')).toBeNull();   // PATCH は重ねるので要らない
   });
 
   test('オブジェクトでなければ断る', () => {

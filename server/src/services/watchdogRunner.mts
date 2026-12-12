@@ -286,7 +286,8 @@ export function watchdogSummaryLine(results: Array<Pick<RunResult, 'id' | 'state
   for (const r of results) counts.set(r.state, (counts.get(r.state) ?? 0) + 1);
   const parts = [...counts.entries()].map(([state, n]) => `${state} ${n}`).join('・');
   const down = results.filter((r) => r.state === 'down').map((r) => r.id);
-  return `[watchdogs] ${results.length} 件を見ました (${parts || 'なし'})${down.length ? ` — down: ${down.join(', ')}` : ''}`;
+  const failed = results.filter((r) => r.state === 'error').map((r) => r.id);   // ★ 改善ループ 162: 読めなかった見張りも名前を出す
+  return `[watchdogs] ${results.length} 件を見ました (${parts || 'なし'})${down.length ? ` — down: ${down.join(', ')}` : ''}${failed.length ? ` — error: ${failed.join(', ')}` : ''}`;
 }
 
 /**

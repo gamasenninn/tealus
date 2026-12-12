@@ -223,18 +223,12 @@ router.post('/retranscribe', authenticate, async (req: Request, res: Response) =
     }
     const filePath = mediaResult.rows[0].file_path;
 
-    // ★ 改善ループ 160: 最新の版がまだ途中なら断る (押し直しで外部の文字起こしが並び、版の順も乱れる)。
-    //   10 分以上途中のままの版は止まったとみなす (やり直しは失敗から戻るための口なので、止まった版で塞がない)
-    const busy = await pool.query(
-      `SELECT 1 FROM voice_transcriptions
-        WHERE message_id = $1 AND version = (SELECT max(version) FROM voice_transcriptions WHERE message_id = $1)
-          AND status IN ('pending', 'transcribing', 'formatting') AND created_at > now() - interval '10 minutes'`,
-      [messageId],
-    );
-    if (busy.rows.length > 0) return res.status(409).json({ error: 'いま文字起こしの途中です。終わってからやり直してください' });
-
     // 新しい版を pending で積む (edited_by = 頼んだ人)
-    const newVersion = (await insertTranscriptionVersion(messageId, { status: 'pending', editedBy: userId })).version;
+    // ★ 改善ループ 160/162: 最新の版がまだ途中なら断る (押し直しで外部の文字起こしが並び、版の順も乱れる)。
+    //   10 分以上途中のままの版は止まったとみなす。確かめは版を積むのと同じトランザクションの中 (同時に押しても 2 本にならない)
+    const inserted = await insertTranscriptionVersion(messageId, { status: 'pending', editedBy: userId }, { refuseIfBusy: true });
+    if (!inserted) return res.status(409).json({ error: 'いま文字起こしの途中です。終わってからやり直してください' });
+    const newVersion = inserted.version;
 
     // Respond immediately (async transcription kicks off)
     res.status(202).json({

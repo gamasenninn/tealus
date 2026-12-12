@@ -291,6 +291,10 @@ describe('watchdogSummaryLine (改善ループ 149: 1 時間に 1 回、見た�
   it('何も見ていない周も書く', () => {
     expect(watchdogSummaryLine([])).toContain('0 件を見ました');
   });
+  it('★ 読めなかった (error) 見張りも名前を出す (改善ループ 162: 数だけで、どれかが分からなかった)', () => {
+    const line = watchdogSummaryLine([{ id: 'db-replica', state: 'error' }, { id: 'backup', state: 'ok' }] as never);
+    expect(line).toContain('error: db-replica');
+  });
 });
 
 describe('runOnce — replication (#685、docs/09 §3.8)', () => {
