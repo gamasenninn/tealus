@@ -154,12 +154,13 @@ describe('Bot API', () => {
   // POST /api/bot/tts-audio + GET /:id (#189 aivis-cloud Socket.IO 配信)
   // ============================================
   describe('POST /api/bot/tts-audio + GET /:id', () => {
+    // ★ 改善ループ 159: 送るのは機械の口座だけ (botGuestGate.test)。取りに行く GET は人の画面が使う
     const fakeWav = Buffer.from('RIFFXXXXWAVEfake-pcm-data');
 
     it('should accept WAV upload from a room member and return id+url', async () => {
       const res = await request(app)
         .post('/api/bot/tts-audio')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .field('room_id', roomId)
         .attach('audio', fakeWav, { filename: 'tts.wav', contentType: 'audio/wav' });
 
@@ -172,7 +173,7 @@ describe('Bot API', () => {
     it('should serve the cached WAV via GET', async () => {
       const post = await request(app)
         .post('/api/bot/tts-audio')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .field('room_id', roomId)
         .attach('audio', fakeWav, { filename: 'tts.wav', contentType: 'audio/wav' });
 
@@ -205,7 +206,7 @@ describe('Bot API', () => {
     it('should require room_id', async () => {
       const res = await request(app)
         .post('/api/bot/tts-audio')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .attach('audio', fakeWav, { filename: 'tts.wav', contentType: 'audio/wav' });
       expect(res.status).toBe(400);
     });
@@ -213,7 +214,7 @@ describe('Bot API', () => {
     it('should require audio file', async () => {
       const res = await request(app)
         .post('/api/bot/tts-audio')
-        .set('Authorization', `Bearer ${user1.token}`)
+        .set('Authorization', `Bearer ${bot.token}`)
         .field('room_id', roomId);
       expect(res.status).toBe(400);
     });

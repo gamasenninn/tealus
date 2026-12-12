@@ -270,6 +270,18 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       expect(typing).toHaveLength(0);
       expect(stop).toHaveLength(0);
     });
+
+    it('★ 部屋 (UUID) でない socket の部屋には流さない (改善ループ 159: 人ごと・役割ごとの部屋にも入っている)', async () => {
+      const other = await connect(a.token);
+      const typing = events(other, 'typing:start');
+      const stop = events(other, 'typing:stop');
+      const sa = await connect(a.token);
+      sa.emit('typing:start', `user:${a.id}`);
+      sa.emit('typing:stop', `user:${a.id}`);
+      await settle();
+      expect(typing).toHaveLength(0);
+      expect(stop).toHaveLength(0);
+    });
   });
 
   describe('room:join の入り直し (改善ループ 150)', () => {

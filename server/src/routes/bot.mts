@@ -213,7 +213,8 @@ router.post('/tts-speak', botOnly, scopeByRoom('body'), async (req, res) => {
  * This is the new TTS delivery path that replaces mediasoup PlainTransport
  * for aivis-cloud auto-readout. See #189.
  */
-router.post('/tts-audio', ttsAudioMemoryUpload.single('audio'), uploadSizeError, requireUuidRoomId, scopeByRoom('body'), async (req: Request, res: Response) => {
+// ★ 改善ループ 159: 読み上げの音声も「部屋に鳴らす口」なので機械の口座だけ (12-07 の決めで tts-speak だけに付いていた)
+router.post('/tts-audio', botOnly, ttsAudioMemoryUpload.single('audio'), uploadSizeError, requireUuidRoomId, scopeByRoom('body'), async (req: Request, res: Response) => {
   const { room_id } = req.body as { room_id?: string };
   const userId = req.user!.id;
   const file = req.file;

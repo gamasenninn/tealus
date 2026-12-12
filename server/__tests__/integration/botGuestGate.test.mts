@@ -52,6 +52,7 @@ describe('機械用の口: お客様は使えない・鳴らす口は機械だ�
     ['/api/bot/status', () => ({ room_id: roomId, status: 'thinking', message: 'x' })],
     ['/api/bot/heartbeat', () => ({ name: 'gate-test' })],
     ['/api/bot/tts-speak', () => ({ room_id: roomId, text: 'x' })],
+    ['/api/bot/tts-audio', () => ({ room_id: roomId })],   // ★ 改善ループ 159: 読み上げの音声も鳴らす口 (12-07 に外れていた)
   ] as Array<[string, () => object]>)('★★ %s は機械の口座だけ (人の口座は 403)', async (url, body) => {
     const res = await call(person, 'post', url, body());
     expect(res.status).toBe(403);

@@ -145,7 +145,8 @@ export function backlogSince(events: CcEvent[], since: string | undefined, proje
   //   最初の一致なら後者に間の便と 2 回目を送り直すだけ (取りこぼすより多く送る方に倒す、上の方針と同じ)
   const idx = events.findIndex((e) => e.id === since);
   if (idx >= 0) return events.slice(idx + 1);
-  logger.warn(`[cc-stream] since=${since} が queue に見つかりません (trim 済みの可能性)。残り ${events.length} 件を全て送ります (project=${project})`);
+  // ★ 改善ループ 159: since は受け手が送ってくる値。記録に写すときは 1 行に収めて短く切る
+  logger.warn(`[cc-stream] since=${JSON.stringify(since.slice(0, 80))} が queue に見つかりません (trim 済みの可能性)。残り ${events.length} 件を全て送ります (project=${project})`);
   return events;
 }
 

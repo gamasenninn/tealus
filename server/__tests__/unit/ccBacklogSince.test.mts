@@ -9,6 +9,7 @@
  * ★ agent-server の写しは agent-server/__tests__/unit/ccBacklogSince.test.mts
  */
 import { backlogSince } from '../../src/routes/ccQueue.mts';
+import { logger } from '../../src/utils/logger.mts';
 
 const ev = (id: string) => ({ id, room_id: 'r', content: id });
 
@@ -23,5 +24,14 @@ describe('backlogSince (本体)', () => {
   it('since 無しは空・見つからなければ全部', () => {
     expect(backlogSince([ev('a')], undefined, 'p')).toEqual([]);
     expect(backlogSince([ev('a'), ev('b')], 'zz', 'p').map((e) => e.id)).toEqual(['a', 'b']);
+  });
+  it('★ 見つからない since を記録に書くときは 1 行に収め、長さも切る (受け手が送ってくる値。改善ループ 159)', () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    try {
+      backlogSince([ev('a')], 'x\n[error] y' + 'z'.repeat(500), 'p');
+      const line = String(warn.mock.calls[0][0]);
+      expect(line).not.toContain('\n');
+      expect(line.length).toBeLessThan(300);
+    } finally { warn.mockRestore(); }
   });
 });
