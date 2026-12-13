@@ -13,6 +13,13 @@ import { bumpStatusSeq } from './statusSeq.mts';
 import { errorText } from './logFormat.mts';
 
 /**
+ * ★ 改善ループ 166: 本体への要求の時間切れ。以前は無く、本体が「つながるが返さない」と、
+ *   AI の表示の送信で部屋が止まり、読み上げは全部屋で 1 本の列なので再起動まで全部屋が無言になった
+ */
+export const JSON_TIMEOUT_MS = 15_000;
+export const FILE_TIMEOUT_MS = 60_000;
+
+/**
  * #292 SPIKE safety: bot 送信 throttle check 共通化。
  * checkAndRecord で window count + soft trip + hard cap を一括判定。
  * - hard cap 抵触 → throw (= caller 側で catch、send 自体 abort)
@@ -62,6 +69,7 @@ export async function login(): Promise<LoginResult> {
 
   const res = await fetch(`${config.TEALUS_API_URL}/api/auth/login`, {
     method: 'POST',
+    timeout: JSON_TIMEOUT_MS,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       login_id: config.TEALUS_BOT_ID,
@@ -94,7 +102,7 @@ async function _doRequest(method: string, path: string, body?: unknown): Promise
     },
   };
   if (body) options.body = JSON.stringify(body);
-  return fetch(`${config.TEALUS_API_URL}/api${path}`, options);
+  return fetch(`${config.TEALUS_API_URL}/api${path}`, { ...options, timeout: JSON_TIMEOUT_MS });
 }
 
 /**
@@ -178,12 +186,19 @@ export async function pushImage(roomId: string, buffer: Buffer, filename: string
 
   const res = await fetch(`${config.TEALUS_API_URL}/api/bot/push-image`, {
     method: 'POST',
+    timeout: FILE_TIMEOUT_MS,
     headers: {
       'Authorization': `Bearer ${t}`,
       ...form.getHeaders(),
     },
     body: form,
   });
+  // ★ 改善ループ 166: 失敗を成功として扱っていた (Deep の時間切れで「N 枚を投稿しました」と書いた)
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    logger.error(`[botApi] POST ${res.url} failed: ${res.status} ${text.slice(0, 200)}`);
+    throw new Error(`Tealus API POST failed: ${res.status}`);
+  }
   return res.json();
 }
 
@@ -207,12 +222,19 @@ export async function pushFile(roomId: string, buffer: Buffer, filename: string,
 
   const res = await fetch(`${config.TEALUS_API_URL}/api/bot/push-file`, {
     method: 'POST',
+    timeout: FILE_TIMEOUT_MS,
     headers: {
       'Authorization': `Bearer ${t}`,
       ...form.getHeaders(),
     },
     body: form,
   });
+  // ★ 改善ループ 166: 失敗を成功として扱っていた (Deep の時間切れで「N 枚を投稿しました」と書いた)
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    logger.error(`[botApi] POST ${res.url} failed: ${res.status} ${text.slice(0, 200)}`);
+    throw new Error(`Tealus API POST failed: ${res.status}`);
+  }
   return res.json();
 }
 
@@ -291,6 +313,7 @@ export async function pushTtsAudio(roomId: string, wavBuffer: Buffer, contentTyp
 
   const res = await fetch(`${config.TEALUS_API_URL}/api/bot/tts-audio`, {
     method: 'POST',
+    timeout: FILE_TIMEOUT_MS,
     headers: {
       'Authorization': `Bearer ${t}`,
       ...form.getHeaders(),

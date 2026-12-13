@@ -244,6 +244,18 @@ export function dispatchEvent(
   });
 }
 
+const SEEN_TTL_MS = 30 * 60_000;
+const seenLineMessages = new Map<string, number>();
+/** この便の ID を 30 分以内に見たか (見ていなければ覚える)。改善ループ 166 */
+function seenRecently(id: string, now = Date.now()): boolean {
+  for (const [k, t] of seenLineMessages) { if (now - t < SEEN_TTL_MS) break; seenLineMessages.delete(k); }   // 古い順に並んでいる
+  if (seenLineMessages.has(id)) return true;
+  seenLineMessages.set(id, now);
+  return false;
+}
+/** テスト用 */
+export function resetLineSeenForTest(): void { seenLineMessages.clear(); }
+
 async function dispatchEventInner(
   event: LineWebhookEvent | null | undefined,
   options: DispatchOptions = {}
@@ -262,6 +274,13 @@ async function dispatchEventInner(
   // (= memory feedback_silent_skip_log_distinction.md、AI session が「届かない」誤判断するのを構造的に防止する device、恒久)
   // ★ #646 画像の組は id・何枚目/何枚 も書く (「9 枚になった」と言われたとき、LINE が 9 枚の組で送ったのか 1 枚落ちたのかを 1 行で分ける)
   const imgSet = event?.message?.imageSet;
+  // ★ 改善ループ 166: LINE の再送で同じ便が 2 回来ると 2 回投稿していた (束では重複 1 枚で「揃った」になり 1 枚欠けた)。
+  //   同じ便の ID はこのプロセスの中で 30 分覚えて捨てる
+  const lineMsgId = event?.type === 'message' ? event?.message?.id : undefined;
+  if (typeof lineMsgId === 'string' && lineMsgId && seenRecently(lineMsgId)) {
+    logger.info(`[LINE Bridge] 同じ便がもう一度届いたので捨てます: ${lineMsgId.slice(-6)}`);
+    return { skipped: 'duplicate' };
+  }
   logger.info(`[LINE Bridge] dispatchEvent: type=${event?.type}, source=${event?.source?.type}, msg=${event?.message?.type}`
     + (imgSet?.id ? ` imageSet=${String(imgSet.id).slice(0, 8)} ${imgSet.index}/${imgSet.total}` : ''));
 
@@ -517,6 +536,8 @@ router.post(
     res.status(200).json({ ok: true });
 
     // (5) Background event dispatch
+    // ★ 改善ループ 166: 入口の 1 行 (「LINE が送ってこなかった」と「届いたが events が空」を分ける。12-03 午前が判定できなかった)
+    logger.info(`[LINE Bridge] webhook: events=${Array.isArray(payload.events) ? payload.events.length : 0}`);
     if (!Array.isArray(payload.events) || payload.events.length === 0) return;
 
     // io instance を lazy import (= app circular avoid、ESM でも dynamic import で遅延を保持)

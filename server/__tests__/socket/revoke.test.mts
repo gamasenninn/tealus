@@ -117,6 +117,18 @@ describe('Socket.IO — 取り消した権限が接続中にも効く', () => {
     expect(got).toEqual([{ room_id: roomId }]);
   });
 
+  it('★ 改善ループ 166: システム管理者が人のいる部屋を消したら、残っていた人の端末に room:removed が届き、配信からも抜ける', async () => {
+    const m = await connect(member.token);
+    const t = await connect(third.token);
+    const got: string[] = [];
+    m.on('room:removed', () => got.push('m'));
+    t.on('room:removed', () => got.push('t'));
+    const res = await request(app).delete(`/api/rooms/${roomId}`).set('Authorization', `Bearer ${admin.token}`);
+    expect(res.status).toBe(200);
+    await settle(300);
+    expect(got.sort()).toEqual(['m', 't']);
+  });
+
   it('★ 残る人には room:removed は届かない', async () => {
     const t = await connect(third.token);
     const got: unknown[] = [];

@@ -57,7 +57,7 @@ jest.mock('../../src/services/lineSignature.mts', () => ({
 }));
 
 
-import { dispatchEvent } from '../../src/routes/line.mts';
+import { dispatchEvent, resetLineSeenForTest } from '../../src/routes/line.mts';
 import type { LineSenderContext } from '../../src/services/lineMessageBridge.mts';
 
 // ★ Option D (= Day 21 PM): cfg.sender で test 用に直接 sender object 渡し (= pool query bypass)
@@ -75,6 +75,7 @@ let tmpCatalog: string;
 let tmpDir: string;
 
 beforeEach(() => {
+  resetLineSeenForTest();   // ★ 改善ループ 166: 同じ便の ID を捨てる仕組みを、テストごとに空にする
   mockPostText.mockClear();
   mockPostImage.mockClear();
   mockPostImages.mockClear();
@@ -181,6 +182,16 @@ describe('dispatchEvent', () => {
     const result = await dispatchEvent(event, { config: { ...TEST_CONFIG, skipCatalog: true } });
     expect(result).toEqual({ skipped: 'unmapped-group' });
     expect(mockPostText).not.toHaveBeenCalled();
+  });
+
+  test('★ 改善ループ 166: LINE の再送で同じ便 (同じ message.id) がもう一度来たら捨てる', async () => {
+    const event = {
+      type: 'message',
+      source: { type: 'group', groupId: 'unmapped-group-Z' },
+      message: { type: 'text', id: 'dup-1', text: 'hello' },
+    };
+    expect(await dispatchEvent(event, { config: { ...TEST_CONFIG, skipCatalog: true } })).toEqual({ skipped: 'unmapped-group' });
+    expect(await dispatchEvent(event, { config: { ...TEST_CONFIG, skipCatalog: true } })).toEqual({ skipped: 'duplicate' });
   });
 
   test('non-group source (= 1:1 chat) → skip', async () => {

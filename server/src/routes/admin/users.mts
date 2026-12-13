@@ -38,6 +38,9 @@ router.get('/users', async (req, res) => {
  */
 router.post('/users', async (req, res) => {
   const { password, role = 'user', is_bot = false } = req.body;
+  // ★ 改善ループ 166: 更新の口と同じく役割と機械の印を確かめる (変な値は DB の決まりで 500 になっていた)
+  if (typeof role !== 'string' || !ROLES.has(role)) return res.status(400).json({ error: '役割は admin・user・guest のどれかです' });
+  if (typeof is_bot !== 'boolean') return res.status(400).json({ error: '機械の印は true か false です' });
   // ★ #584 前後の空白 (全角含む) を落として作る。ログインは落として照合する (#568) ので、空白つきの ID は入れなくなる
   const login_id = typeof req.body.login_id === 'string' ? req.body.login_id.trim() : req.body.login_id;
 
@@ -70,6 +73,7 @@ router.post('/users', async (req, res) => {
       [login_id, display_name, password_hash, role, is_bot, !is_bot]
     );
 
+    logger.info(`[admin] ${req.user!.id.slice(0, 8)} が利用者を作りました: ${result.rows[0].id.slice(0, 8)} role=${role} bot=${is_bot}`);   // ★ 改善ループ 166
     res.status(201).json({ user: result.rows[0] });
   } catch (err) {
     logger.error('Admin create user error:', err);
@@ -130,6 +134,7 @@ router.put('/users/:id', async (req, res) => {
       values.push(role);
     }
     if (is_bot !== undefined) {
+      if (typeof is_bot !== 'boolean') return res.status(400).json({ error: '機械の印は true か false です' });   // ★ 改善ループ 166
       updates.push(`is_bot = $${paramIndex++}`);
       values.push(is_bot);
     }
@@ -156,6 +161,14 @@ router.put('/users/:id', async (req, res) => {
     // ★ #529 役割を変えたら接続を切る。管理者は接続時に全部屋へ入るので、切らないと一般に戻した後も
     //   全部屋の配信を受け続けた。つなぎ直すと新しい役割で入り直す (昇格も同じ理由で切る)
     if (result.rows[0].role !== existing.rows[0].role) getIo().in(`user:${id}`).disconnectSockets(true);
+    // ★ 改善ループ 166: 何を何から何へ変えたかを残す (以前は「どの欄か」までで、昇格と降格が区別できなかった)。パスワードは事実だけ
+    const changed: string[] = [];
+    if (result.rows[0].role !== existing.rows[0].role) changed.push(`role ${existing.rows[0].role}→${result.rows[0].role}`);
+    if (is_bot !== undefined && is_bot !== existing.rows[0].is_bot) changed.push(`bot ${existing.rows[0].is_bot}→${is_bot}`);
+    if (is_external_contact !== undefined) changed.push(`external_contact=${is_external_contact}`);
+    if (password !== undefined) changed.push('パスワードを入れ直した');
+    if (display_name !== undefined) changed.push('表示名');
+    if (changed.length) logger.info(`[admin] ${req.user!.id.slice(0, 8)} が ${String(id).slice(0, 8)} を変えました: ${changed.join(' / ')}`);
 
     // ★ 名前を変えたら、本人が変えたとき (#498・#534) と同じく、つながっている socket の名前を書き換えて部屋に知らせる。
     //   以前は本人の道だけで、管理者が直した名前は、本人がつなぎ直すまで古い名前で配られた (改善ループ 30)
@@ -227,6 +240,7 @@ router.patch('/users/:id/status', async (req, res) => {
 
     // ★ 停止したら接続中の端末も切る (接続時にしか is_active を見ていないので、切らないと配信が届き続ける)
     if (!result.rows[0].is_active) getIo().in(`user:${id}`).disconnectSockets(true);
+    logger.info(`[admin] ${req.user!.id.slice(0, 8)} が ${String(id).slice(0, 8)} を${is_active ? '有効' : '無効'}にしました`);   // ★ 改善ループ 166
 
     res.json({ user: result.rows[0] });
   } catch (err) {

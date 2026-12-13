@@ -15,6 +15,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { safeExt } from '../utils/safeExt.mts';
 
+/**
+ * ★ 改善ループ 166: LINE への取得の時間切れ。以前は無く、LINE が返さないと Node の既定 (約 5 分) まで待ち、
+ *   1 つの webhook の中の後ろの便が全部遅れた (待っている間に再起動すると、その便は消える)
+ */
+export const LINE_FETCH_TIMEOUT_MS = 60_000;
+
 export const LINE_CONTENT_API_BASE = 'https://api-data.line.me/v2/bot/message';
 export const LINE_STICKER_CDN_BASE = 'https://stickershop.line-scdn.net/stickershop/v1/sticker';
 
@@ -83,10 +89,10 @@ export async function fetchLineContent(
   //   0 バイトを保存し、LINE の動画の 24% (57 本) が再生できないまま残った。間を空けて取り直す
   //   (webhook への返事は先に済ませているので、待っても LINE を待たせない)
   const delays = options.retryDelaysMs ?? LINE_CONTENT_RETRY_DELAYS_MS;
-  let response = await fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` } });
+  let response = await fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(LINE_FETCH_TIMEOUT_MS) });
   for (let i = 0; response.status === 202 && i < delays.length; i++) {
     await new Promise((r) => setTimeout(r, delays[i]));
-    response = await fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` } });
+    response = await fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(LINE_FETCH_TIMEOUT_MS) });
   }
 
   if (!response.ok) {
@@ -181,7 +187,7 @@ export async function fetchLineStickerImage(
   if (!fetchImpl) throw new Error('fetch implementation not available');
 
   const url = `${LINE_STICKER_CDN_BASE}/${encodeURIComponent(stickerId)}/android/sticker.png`;
-  const response = await fetchImpl(url, { method: 'GET' });
+  const response = await fetchImpl(url, { method: 'GET', signal: AbortSignal.timeout(LINE_FETCH_TIMEOUT_MS) });
 
   if (!response.ok) {
     throw new Error(`LINE Sticker CDN responded ${response.status} ${response.statusText}`);

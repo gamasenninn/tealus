@@ -112,3 +112,24 @@ describe('botApi.request status handling (#303)', () => {
     expect(fetch).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('改善ループ 166: 時間切れと、画像・ファイルの失敗', () => {
+  beforeEach(() => { jest.resetModules(); });
+
+  it('★ 本体への要求には時間切れを付ける (つながるが返さない本体で止まらない)', async () => {
+    const fetch = require('node-fetch');
+    fetch.mockImplementation((url: string) =>
+      Promise.resolve(url.includes('/auth/login') ? loginOk() : makeRes({ ok: true, status: 200, json: { ok: true } })));
+    const botApi = require('../../src/lib/botApi');
+    await botApi.pushStatus('room1', 'idle');
+    for (const call of fetch.mock.calls) expect(call[1].timeout).toBeGreaterThan(0);
+  });
+
+  it('★ 画像の送信が失敗したら成功として返さない (以前は res.ok を見ていなかった)', async () => {
+    const fetch = require('node-fetch');
+    fetch.mockImplementation((url: string) =>
+      Promise.resolve(url.includes('/auth/login') ? loginOk() : makeRes({ ok: false, status: 400, text: 'bad image' })));
+    const botApi = require('../../src/lib/botApi');
+    await expect(botApi.pushImage('11111111-1111-4111-8111-111111111111', Buffer.from('x'), 'a.png')).rejects.toThrow(/400/);
+  });
+});

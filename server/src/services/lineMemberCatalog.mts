@@ -50,6 +50,7 @@ export async function fetchMemberProfile(
   const response = await fetchImpl(url, {
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10_000),   // ★ 改善ループ 166: 名前の取得は投稿の前なので、待ち続けると文字の便も止まった
   });
   if (!response.ok) {
     throw new Error(`LINE getGroupMemberProfile responded ${response.status} ${response.statusText}`);

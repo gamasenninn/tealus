@@ -10,7 +10,10 @@ import { requireMember, requireMemberOrSystemAdmin, requireRoomAdmin, requireGro
 import { canCreateRoom, isGuest, canSearchUsers } from '../utils/permissions.mts';
 import { isUuid, badIdMessage } from '../utils/uuid.mts';
 import { attachMedia, attachTranscriptions, type AttachableMessage } from '../services/messageAttachments.mts';
-import { announceRoomJoined, announceRoomUpdated } from '../services/roomJoined.mts';
+import { announceRoomJoined, announceRoomUpdated, announceRoomLeft } from '../services/roomJoined.mts';
+import { activeCalls } from '../socket/handlers/call.mts';
+import { getIo } from '../io-registry.mts';
+import { errorText } from '../utils/logFormat.mts';
 import { rememberRoomMedia } from '../services/deletedMedia.mts';
 import { signAppPass, passTarget, buildGateUrl, loadAppPassKey } from '../utils/appPass.mts';
 import { appPassRefusal } from '../services/appPassEligibility.mts';
@@ -691,13 +694,25 @@ router.delete('/:id', requireMemberOrSystemAdmin, requireGroup, requireSoloMembe
     await client.query('BEGIN');
     // ★ #602 消すと添付の行も CASCADE で消え、/media の判定 (#601) に引っかからなくなる。消す前に記録する
     await rememberRoomMedia(String(id), client);
+    // ★ 改善ループ 166: 残っている人 (システム管理者が人のいる部屋を消したとき) に知らせるため、消す前に引く
+    const remaining = await client.query<{ user_id: string }>('SELECT user_id FROM room_members WHERE room_id = $1', [id]);
     const result = await client.query<{ id: string; name: string | null }>('DELETE FROM rooms WHERE id = $1 RETURNING id, name', [id]);
     if (result.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: E.ROOM_NOT_FOUND });
     }
     await client.query('COMMIT');
-    logger.info(`Room deleted: ${id} (${result.rows[0].name}) by user ${req.user!.id}`);
+    logger.info(`Room deleted: ${id} (${result.rows[0].name}) by user ${req.user!.id} members=${remaining.rows.length}`);
+    // ★ 改善ループ 166: 画面の確認文は「全員の画面から消え」だが、知らせが無く、ほかの人の画面には読み込み直すまで残っていた。
+    //   配信から抜き、各人に「外れた」を知らせ、通話の台帳も片付ける
+    try {
+      const io = getIo();
+      if (activeCalls.delete(String(id))) io.to(String(id)).emit('call:status', { roomId: id, active: false, count: 0 });
+      io.in(String(id)).socketsLeave(String(id));
+      for (const r of remaining.rows) announceRoomLeft(String(id), r.user_id);
+    } catch (err) {
+      logger.warn(`[rooms] 削除した部屋の知らせを配れませんでした: ${errorText(err)}`);
+    }
     res.json({ success: true, room_id: id });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
