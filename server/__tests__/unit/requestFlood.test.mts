@@ -5,7 +5,7 @@
  *   全部 debug 行だったので、ログを数えるまで誰も気づかなかった。他の日の最大は 27 回/分 (ビルド直後の一斉の読み込み)
  * ★ 止めない (429 にしない)。まず見えるようにする
  */
-import { noteRequestForFlood, floodKey, resetRequestFlood } from '../../src/middleware/requestFlood.mts';
+import { noteRequestForFlood, floodKey, resetRequestFlood, requestFloodSizeForTest } from '../../src/middleware/requestFlood.mts';
 
 const T0 = Date.parse('2026-11-04T01:00:00Z');
 
@@ -91,5 +91,16 @@ describe('★ 違う URL の数を添える (改善ループ 60)', () => {
     let line: string | null = null;
     for (let i = 0; i < 61; i++) line = noteRequestForFlood('user=a', 'GET /x', T0 + i, `GET /x?i=${i}`, 50) ?? line;
     expect(line).toContain('違う URL 50 件以上');
+  });
+});
+
+describe('改善ループ 164: 報告が出なくても古い窓は消える', () => {
+  test('★ 1 分たって次の要求が来たら、古い窓は落とす (人 × 口が溜まり続けない)', () => {
+    resetRequestFlood();
+    const t0 = 10_000_000;
+    for (let i = 0; i < 50; i++) noteRequestForFlood(`user:u${i}`, 'GET /api/rooms', t0);
+    expect(requestFloodSizeForTest()).toBe(50);
+    noteRequestForFlood('user:x', 'GET /api/rooms', t0 + 61_000);
+    expect(requestFloodSizeForTest()).toBe(1);
   });
 });

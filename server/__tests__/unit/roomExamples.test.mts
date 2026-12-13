@@ -6,6 +6,8 @@ import * as mod from '../../src/services/roomExamples.mts';
 
 const T0 = Date.parse('2026-11-01T00:00:00Z');
 const at = (h: number) => new Date(T0 + h * 3600e3).toISOString();
+// ★ 今日の日付で数えると、例の日付 (11-01) が見る幅の外へ出て落ちた (12-13 に CI で)。「いま」は決めて渡す
+const NOW = T0 + 7 * 86400e3;
 // 1 便 = 版 1 (raw + AI の整形) → 人の最新版
 const msg = (id: string, h: number, raw: string, ai: string, human: string | null) => ({ id, created_at: at(h), raw, ai, human });
 const TERMS = ['甲野', '乙山', '丙川部長', '整備場'];
@@ -48,11 +50,11 @@ describe('selectExamples', () => {
   ];
 
   test('人が直した便が少なすぎる部屋には載せない (minEdited)', () => {
-    expect(mod.selectExamples(rows, TERMS, { minEdited: 10 })).toBeNull();
+    expect(mod.selectExamples(rows, TERMS, { minEdited: 10, now: NOW })).toBeNull();
   });
 
   test('同じ崩れ方 (釜→甲野) は 1 例だけ。多い崩れ方から並べる', () => {
-    const ex = mod.selectExamples(rows, TERMS, { minEdited: 1 })!;
+    const ex = mod.selectExamples(rows, TERMS, { minEdited: 1, now: NOW })!;
     const fixed = ex.corrections.map((e) => e.raw);
     expect(fixed[0]).toBe('釜さん、取れますか'); // 釜→甲野 が 2 回で最多。最初の便
     expect(fixed.filter((r) => r.startsWith('釜')).length).toBe(1);
@@ -61,17 +63,17 @@ describe('selectExamples', () => {
 
   test('1 語あたりの例は上限まで', () => {
     const many = Array.from({ length: 10 }, (_, i) => msg(`m${i}`, i, `x${i}y、了解`, `x${i}y、了解`, '甲野、了解'));
-    const ex = mod.selectExamples(many, TERMS, { minEdited: 1, perLabel: 3 })!;
+    const ex = mod.selectExamples(many, TERMS, { minEdited: 1, perLabel: 3, now: NOW })!;
     expect(ex.corrections.length).toBe(3);
   });
 
   test('raw が長い便は例にしない', () => {
     const long = [msg('L', 1, '釜さん、' + 'あ'.repeat(200), '釜さん、' + 'あ'.repeat(200), '甲野さん、' + 'あ'.repeat(200))];
-    expect(mod.selectExamples(long, TERMS, { minEdited: 1 })!.corrections).toEqual([]);
+    expect(mod.selectExamples(long, TERMS, { minEdited: 1, now: NOW })!.corrections).toEqual([]);
   });
 
   test('「そのまま正しかった例」= 人が直した便で、文頭の呼びかけを人が変えなかった呼び出しの便', () => {
-    const ex = mod.selectExamples(rows, TERMS, { minEdited: 1 })!;
+    const ex = mod.selectExamples(rows, TERMS, { minEdited: 1, now: NOW })!;
     expect(ex.kept.map((e) => e.raw)).toEqual(['整備場、取れますか。はい']);
   });
 

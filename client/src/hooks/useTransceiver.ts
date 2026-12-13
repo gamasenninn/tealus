@@ -101,6 +101,7 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const monitorSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);   // ★ 改善ループ 164: 計測は 1 組だけ
   const handlersRef = useRef<SignalHandler[]>([]);
   const intentionalCloseRef = useRef(false);
 
@@ -130,7 +131,12 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
         audioCtxRef.current = getSharedAudioContext();   // ★ #562 共有 (接続のタップで unlockAudio() 済み)
       }
       if (!audioCtxRef.current) return;
+      // ★ 改善ループ 164: 相手が話すたびに (新しい producer ごとに) ループと音声ノードが 1 組ずつ増え、
+      //   前のループは止まらなかった (1 日で数十本が 60fps で回り続け、切断しても止まらない)。前の分を止めてから始める
+      if (animFrameRef.current) { cancelAnimationFrame(animFrameRef.current); animFrameRef.current = null; }
+      try { monitorSourceRef.current?.disconnect(); } catch { /* もう外れている */ }
       const source = audioCtxRef.current.createMediaStreamSource(stream);
+      monitorSourceRef.current = source;
       const analyser = audioCtxRef.current.createAnalyser();
       analyser.fftSize = 256;
       source.connect(analyser);
@@ -159,6 +165,8 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
     }
+    try { monitorSourceRef.current?.disconnect(); } catch { /* もう外れている */ }
+    monitorSourceRef.current = null;
     setRemoteAudioLevel(0);
     setRemoteSpeaker(null);
   }, []);
@@ -200,6 +208,11 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
         setAudioBlocked(true);
       });
 
+      // ★ 改善ループ 164: 同じ相手の前の受け (前の発話) を閉じてから置き換える (上書きで閉じずに残っていた)
+      const prev = consumersRef.current.get(producerPeerId);
+      if (prev) {
+        try { prev.audioEl.pause(); prev.audioEl.srcObject = null; prev.consumer.close(); } catch { /* もう閉じている */ }
+      }
       consumersRef.current.set(producerPeerId, { consumer, stream, audioEl });
 
       // 音声レベル計測

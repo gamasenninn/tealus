@@ -372,6 +372,8 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
           } finally {
             peer.pendingTransports = Math.max(0, (peer.pendingTransports ?? 1) - 1);
           }
+          // ★ 改善ループ 164: 作っている間に peer が消えた (すぐ退出した) なら、載せずに閉じる (誰も閉じず口を使い続けた)
+          if (getRoomPeers(roomId).get(peerId!) !== peer) { transport.close(); break; }
           transport.appData.direction = msg.direction;
           peer.transports[transport.id] = transport;
           transport.observer.once("close", () => { delete peer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
@@ -518,6 +520,7 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
           } finally {
             plainPeer.pendingTransports = Math.max(0, (plainPeer.pendingTransports ?? 1) - 1);
           }
+          if (getRoomPeers(roomId).get(peerId!) !== plainPeer) { transport.close(); break; }   // ★ 改善ループ 164 (上と同じ)
           plainPeer.transports[transport.id] = transport;
           transport.observer.once("close", () => { delete plainPeer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
 

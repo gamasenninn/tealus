@@ -5,6 +5,7 @@ import { pool } from '../../db/pool.mts';
 import { sendPushToUser } from '../../services/push.mts';
 import * as capabilityWatcher from '../../services/capabilityWatcher.mts';
 import { getOnlineUserIds } from '../presence.mts';
+import { isStaleCall } from '../staleCall.mts';
 import { isRoomMember } from '../../services/roomMembership.mts';
 import { isUuid } from '../../utils/uuid.mts';
 import { insertSystemMessage } from '../../services/systemMessage.mts';
@@ -80,7 +81,13 @@ export function registerCallHandler(socket: Socket, io: Server): void {
       // ★ メンバーでなければ何もしない (以前は部屋の ID だけで、投稿・着信・通知まで動いた)
       if (!(await isRoomMember(roomId, socket.user.id))) return;
 
-      const existing = activeCalls.get(roomId);
+      let existing = activeCalls.get(roomId);
+      // ★ 改善ループ 164: 誰もつながっていない残りの通話は、片付けてから新しく始める (socket/staleCall.mts)
+      if (existing && isStaleCall(existing.participants, getOnlineUserIds())) {
+        logger.info(`call:start: 誰もつながっていない残りの通話を片付けました (room=${roomId} participants=${existing.participants.size})`);
+        activeCalls.delete(roomId);
+        existing = undefined;
+      }
       if (!existing && joinOnly) {
         logger.info(`call:start(join) ignored: no active call (user=${socket.user.id} room=${roomId})`);
         return;

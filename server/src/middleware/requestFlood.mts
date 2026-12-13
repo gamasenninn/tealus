@@ -17,8 +17,11 @@ const DISTINCT_CAP = 200;
 
 const windows = new Map<string, { start: number; count: number; urls: Set<string> }>();
 const lastReported = new Map<string, number>();
+let lastSweep = 0;
 
-export function resetRequestFlood(): void { windows.clear(); lastReported.clear(); }
+export function resetRequestFlood(): void { windows.clear(); lastReported.clear(); lastSweep = 0; }
+/** テスト用: いま覚えている窓の数 */
+export function requestFloodSizeForTest(): number { return windows.size + lastReported.size; }
 
 /** 誰として数えるか。★ ログインしていない口は Cloudflare が付ける元の IP (req.ip は中継の IP になり、外の全員が 1 つに束なる) */
 export function floodKey(req: Request): string {
@@ -42,6 +45,13 @@ function routeOf(methodAndPath: string): string {
 export function noteRequestForFlood(
   key: string, methodAndPath: string, now = Date.now(), url = methodAndPath, distinctCap = DISTINCT_CAP,
 ): string | null {
+  // ★ 改善ループ 164: 掃除は報告のときだけだったので、報告の出ない日が続くと人 × 口の窓が 1 日 200〜300 件ずつ溜まった。
+  //   1 分に 1 回、古い窓と 10 分を過ぎた報告の印を落とす
+  if (now - lastSweep >= WINDOW_MS) {
+    lastSweep = now;
+    for (const [kk, ww] of windows) if (now - ww.start >= WINDOW_MS) windows.delete(kk);
+    for (const [kk, t] of lastReported) if (now - t >= REPORT_EVERY_MS) lastReported.delete(kk);
+  }
   const route = routeOf(methodAndPath);
   const k = `${key} ${route}`;
   let w = windows.get(k);
