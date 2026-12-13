@@ -240,6 +240,8 @@ export function dispatchEvent(
   // ★ 12-03 見直し A-3: 失敗した便は LINE が再送しないので、event をファイルに残す (あとで流し直せる)。例外は今までどおり呼ぶ側へ
   return run.catch((err) => {
     recordLineFailure('event', err, { event });
+    // ★ 改善ループ 167: 失敗した便は「見た」を外す (LINE が再送したら、もう一度受ける)
+    if (event?.type === 'message' && typeof event?.message?.id === 'string') forgetLineSeen(event.message.id);
     throw err;
   });
 }
@@ -253,6 +255,7 @@ function seenRecently(id: string, now = Date.now()): boolean {
   seenLineMessages.set(id, now);
   return false;
 }
+function forgetLineSeen(id: string): void { seenLineMessages.delete(id); }
 /** テスト用 */
 export function resetLineSeenForTest(): void { seenLineMessages.clear(); }
 

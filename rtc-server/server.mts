@@ -328,7 +328,8 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             ws.close(4403, 'forbidden');
             return;
           }
-          peerId = peerId || msg.peerId || null;
+          // ★ 改善ループ 167: ログインした人は必ず自分の id (退出で peerId が空になったあと、画面の送る peerId を名乗れた)
+          peerId = user?.id || peerId || msg.peerId || null;
           roomId = msg.roomId || "default";
           const existingRoom = getRoomPeers(roomId);
           const existingPeer = existingRoom.get(peerId!);
@@ -375,10 +376,17 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
           // ★ 改善ループ 164: 作っている間に peer が消えた (すぐ退出した) なら、載せずに閉じる (誰も閉じず口を使い続けた)
           if (getRoomPeers(roomId).get(peerId!) !== peer) { transport.close(); break; }
           transport.appData.direction = msg.direction;
+          transport.appData.ws = ws;   // ★ 改善ループ 167: どの接続が作ったか (古い通り道を閉じるのは、その接続がもう無いときだけ)
           peer.transports[transport.id] = transport;
           transport.observer.once("close", () => { delete peer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
           // ★ 改善ループ 163: つなぎ直しで作り直したら、同じ向きの古い通り道を閉じる (残ると上限に当たり入れなくなった)
-          for (const oldId of sameDirectionToClose(peer.transports, msg.direction, transport.id)) {
+          // ★★ 改善ループ 167: 作った接続がまだ開いている (同じ人が別の端末・通話とトランシーバーで同じ部屋にいる) 通り道は閉じない。
+          //   閉じると先にいた方の音が黙って止まった。閉じるのは接続が切れた後のつなぎ直しで残ったものだけ
+          const stale = sameDirectionToClose(peer.transports, msg.direction, transport.id).filter((id) => {
+            const w = peer.transports[id]?.appData?.ws as WebSocket | undefined;
+            return !w || w.readyState !== WebSocket.OPEN;
+          });
+          for (const oldId of stale) {
             logger.info(`[WS] 同じ向きの古い通り道を閉じます: ${oldId.slice(0, 8)} (${transportLabel(peerId, msg.direction)})`);
             peer.transports[oldId]?.close();
           }

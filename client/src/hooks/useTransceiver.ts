@@ -194,6 +194,10 @@ export function useTransceiver(roomId: string): UseTransceiverResult {
         rtpParameters: resp.rtpParameters,
       });
 
+      // ★ 改善ループ 167: トランシーバーは音だけ。通話の画面は同じ人から音声と映像の 2 本を出すので、映像を受けると
+      //   下の「同じ相手の前の受けを閉じる」で音声の受けが閉じられ、通話の音が聞こえなくなった
+      if (consumer.kind !== 'audio') { consumer.close(); return; }
+
       send({ type: 'resumeConsumer', consumerId: resp.consumerId });
       await consumer.resume();
 

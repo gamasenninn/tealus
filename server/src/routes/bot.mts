@@ -1021,6 +1021,18 @@ interface SearchResultRow {
   transcription_raw: string | null;
 }
 
+/**
+ * 検索の since / until が日付として読めるか (改善ループ 165・167)。年から始まる形で、月日が実在すること
+ * (「2026-02-30」は JS では 3 月に繰り上がって通るが、DB では落ちて 500 になっていた)
+ */
+export function isReadableDate(v: string): boolean {
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(v);
+  if (!m || Number.isNaN(Date.parse(v))) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 router.get('/search', async (req, res) => {
   const {
     q, room_id, sender_id, type, tag_names, is_done,
@@ -1051,7 +1063,7 @@ router.get('/search', async (req, res) => {
   //   AI は自分の書き方が原因と分からず障害と読んでいた。先に確かめて理由を返す
   for (const [name, v] of [['since', since], ['until', until]] as const) {
     // 年から始まる形だけ (「12-13」は JS では読めても DB では読めない)
-    if (v && (!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(String(v)) || Number.isNaN(Date.parse(String(v))))) {
+    if (v && !isReadableDate(String(v))) {
       return res.status(400).json({ error: `${name} は日付として読めません (例: 2026-12-13 か 2026-12-13T09:00:00+09:00)` });
     }
   }

@@ -83,10 +83,14 @@ export function registerCallHandler(socket: Socket, io: Server): void {
 
       let existing = activeCalls.get(roomId);
       // ★ 改善ループ 164: 誰もつながっていない残りの通話は、片付けてから新しく始める (socket/staleCall.mts)
-      if (existing && isStaleCall(existing.participants, getOnlineUserIds())) {
+      // ★ 改善ループ 167: 新しく掛けるときは掛けた本人を数えない (アプリを落として開き直した本人が台帳に残っていると、
+      //   本人はつながっているので片付かず、相手に着信が出なかった)。途中参加 (join) では本人も数える
+      const others = joinOnly ? existing?.participants : new Set([...(existing?.participants ?? [])].filter((id) => id !== socket.user.id));
+      if (existing && others && isStaleCall(others, getOnlineUserIds())) {
         logger.info(`call:start: 誰もつながっていない残りの通話を片付けました (room=${roomId} participants=${existing.participants.size})`);
         activeCalls.delete(roomId);
         existing = undefined;
+        broadcastCallStatus(roomId, io);   // ★ 改善ループ 167: 片付けた直後に join で戻る道でも「通話中」の表示を消す
       }
       if (!existing && joinOnly) {
         logger.info(`call:start(join) ignored: no active call (user=${socket.user.id} room=${roomId})`);

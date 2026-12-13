@@ -21,3 +21,8 @@ export function setFormDraft(messageId: string, values: FormValues): void {
 export function clearFormDraft(messageId: string): void {
   drafts.delete(messageId);
 }
+
+/** ログアウトしたとき (改善ループ 167): 同じ窓で次にログインした人に、前の人の書きかけを見せない */
+export function clearAllFormDrafts(): void {
+  drafts.clear();
+}

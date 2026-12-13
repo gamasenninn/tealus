@@ -86,7 +86,7 @@ describe('bot の API — ID の形を確かめる', () => {
     expect(res.body.error).toContain('room_id');
   });
 
-  test.each(['yesterday', '12-13', '2026-13-45x'])('★ 改善ループ 165: 検索の since に日付として読めない %s を渡すと 400 (以前は 500「サーバーエラー」)', async (v) => {
+  test.each(['yesterday', '12-13', '2026-13-45x', '2026-02-30'])('★ 改善ループ 165: 検索の since に日付として読めない %s を渡すと 400 (以前は 500「サーバーエラー」)', async (v) => {
     const res = await request(app).get(`/api/bot/search?since=${encodeURIComponent(v)}`).set('Authorization', `Bearer ${botToken}`);
     expect(res.status).toBe(400);
     expect(res.body.error).toContain('since');

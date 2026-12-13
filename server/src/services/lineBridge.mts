@@ -19,7 +19,8 @@ import { safeExt } from '../utils/safeExt.mts';
  * ★ 改善ループ 166: LINE への取得の時間切れ。以前は無く、LINE が返さないと Node の既定 (約 5 分) まで待ち、
  *   1 つの webhook の中の後ろの便が全部遅れた (待っている間に再起動すると、その便は消える)
  */
-export const LINE_FETCH_TIMEOUT_MS = 60_000;
+// ★ 改善ループ 167: 中身を受け取り終わるまでの時間なので、大きな動画でも切らないよう長めにとる (60 秒では足りない恐れ)
+export const LINE_FETCH_TIMEOUT_MS = 5 * 60_000;
 
 export const LINE_CONTENT_API_BASE = 'https://api-data.line.me/v2/bot/message';
 export const LINE_STICKER_CDN_BASE = 'https://stickershop.line-scdn.net/stickershop/v1/sticker';
