@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   getDeviceId, setActiveDevice, setActiveDevices, shouldReadAloudHere, startActiveDeviceReporting,
-  noteRoomOpened, noteRoomLeft, resetActiveDeviceForTest,
+  noteRoomOpened, noteRoomLeft, resetActiveDeviceForTest, applyActiveDevice,
 } from '../../src/services/activeDevice';
 
 const X = '11111111-1111-4111-8111-111111111111';
@@ -107,6 +107,32 @@ describe('activeDevice', () => {
     noteRoomOpened(X, vi.fn());
     setActiveDevice(X, 'other-device');
     document.dispatchEvent(new Event('pointerdown'));
+    expect(emit).not.toHaveBeenCalled();
+  });
+  it('★ 改善ループ 163: 同じ端末の別のタブが手放したら、まだ開いて見えているこの窓が取り直す', () => {
+    const emit = vi.fn();
+    noteRoomOpened(X, emit);                   // この窓は X を開いている (目印 = この端末)
+    emit.mockClear();
+    applyActiveDevice(X, null, emit);          // 同じ端末の別のタブが離れて、本体が「手放された」を配った
+    expect(emit).toHaveBeenCalledWith(getDeviceId(), X);
+    expect(shouldReadAloudHere(X)).toBe(true);
+  });
+
+  it('★ 手放されたのがほかの端末の目印なら取り直さない (ほかの端末の手放しで、この端末へ移さない)', () => {
+    const emit = vi.fn();
+    noteRoomOpened(X, emit);
+    setActiveDevice(X, 'other-device');        // そのあと別の端末が X を触った
+    emit.mockClear();
+    applyActiveDevice(X, null, emit);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('この窓が X を開いていなければ取り直さない', () => {
+    const emit = vi.fn();
+    noteRoomOpened(X, emit);
+    noteRoomOpened(Y, emit);                   // Y へ移った (X の目印はこの端末のまま)
+    emit.mockClear();
+    applyActiveDevice(X, null, emit);
     expect(emit).not.toHaveBeenCalled();
   });
 });

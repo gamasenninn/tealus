@@ -18,10 +18,23 @@ export function isDeviceId(v: unknown): v is string {
   return typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 }
 
+/**
+ * 1 人が覚えておく部屋の数の上限 (改善ループ 164)。
+ * ★ 本体は部屋の ID の形しか見ないので、でたらめな ID を送り続けると際限なく増え、つなぐたびに全部を返していた。
+ *   超えたら古く触った部屋から忘れる (忘れた部屋は「まだ誰も」= 開いている端末が今までどおり鳴る)。
+ */
+export const MAX_ROOMS_PER_USER = 300;
+
 export function setActiveDevice(userId: string, roomId: string, deviceId: string): void {
   let rooms = byUser.get(userId);
   if (!rooms) { rooms = new Map(); byUser.set(userId, rooms); }
+  rooms.delete(roomId);   // 触った順に並べ直す (いちばん古いものが先頭)
   rooms.set(roomId, deviceId);
+  while (rooms.size > MAX_ROOMS_PER_USER) {
+    const oldest = rooms.keys().next().value;
+    if (oldest === undefined) break;
+    rooms.delete(oldest);
+  }
 }
 
 /** 目印がその端末のときだけ手放す。手放したら true */

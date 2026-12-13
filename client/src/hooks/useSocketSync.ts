@@ -76,6 +76,8 @@ interface TtsSpeakPayload {
   sender_id?: string;
   /** 選んだ送り主の投稿のとき、書いた人 (本人の端末では読まない。2026-12-12 フォーム 7 番 A) */
   author_id?: string;
+  /** 読み上げごとの id (改善ループ 164。同じ端末で 1 回の鍵) */
+  id?: string;
   text: string;
 }
 
@@ -275,7 +277,8 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
       //   飛ばしてもメッセージ自体はルームに残るので、失われるものは無い。
       if (isAudioHeld()) return;
       // ★ 同じ端末の 2 つ目のタブ・パネルでは鳴らさない (12-12 フォーム 6 番 A)
-      void claimTtsOnce(`speak|${roomId}|${data.text}`).then((first) => { if (first && !isAudioHeld()) speakAuto(data.text); });
+      // ★ 改善ループ 164: 鍵は本体が付ける読み上げごとの id (文だと「了解」が 15 秒以内に 2 回来ると 2 回目を読まなかった)。古い本体は今までどおり
+      void claimTtsOnce(data.id ? `speak|${data.id}` : `speak|${roomId}|${data.text}`).then((first) => { if (first && !isAudioHeld()) speakAuto(data.text); });
     };
 
     // #189 aivis-cloud TTS: server が合成済 WAV の URL を Socket.IO 経由で配布。

@@ -50,6 +50,20 @@ export function setActiveDevice(roomId: string, deviceId: string | null): void {
   else active.delete(roomId);
 }
 
+/**
+ * 本体から届いた 1 部屋分の知らせを当てる。
+ * ★ 改善ループ 163: 目印は端末ごと (localStorage) なので、同じ端末で同じ部屋を 2 つのタブ (や外の窓とパネル) で
+ *   開いていて片方が離れると、もう片方が開いたままなのに手放され、ほかの端末まで鳴る側に戻っていた。
+ *   手放されたのが**この端末の目印**で、この窓がまだその部屋を開いていて見えているなら、取り直す。
+ */
+export function applyActiveDevice(roomId: string, deviceId: string | null, emit: Emit): void {
+  const wasMine = active.get(roomId) === getDeviceId();
+  setActiveDevice(roomId, deviceId);
+  if (deviceId) return;
+  const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+  if (wasMine && openRoom === roomId && visible) claim(roomId, emit);
+}
+
 /** つないだときに本体が渡す、部屋ごとの目印の一覧で置き換える */
 export function setActiveDevices(rooms: Record<string, unknown> | null | undefined): void {
   active.clear();

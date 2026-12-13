@@ -30,8 +30,23 @@ function checkAndMark(key: string): boolean {
   return true;
 }
 
+/** 鳴らせるタブを先にするため、鳴らしにくいタブが取りに行くのを遅らせる間 */
+export const TTS_DEFER_MS = 400;
+
+/**
+ * ★ 改善ループ 164: 読み込んでから一度も触っていないタブはブラウザが自動の再生を断るので、そのタブが先に取ると
+ *   どのタブでも鳴らなかった。触っていない・見えていないタブは少し遅れて取りに行く (触っているタブが先に取る)。
+ *   どれも鳴らしにくいときは遅れても 1 つは取るので、今までどおり鳴る。
+ */
+function shouldDefer(): boolean {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return true;
+  const ua = typeof navigator !== 'undefined' ? (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation : undefined;
+  return ua?.hasBeenActive === false;
+}
+
 /** この鍵の読み上げを、この端末で鳴らしてよいか (最初の 1 回だけ true) */
 export async function claimTtsOnce(key: string): Promise<boolean> {
+  if (shouldDefer()) await new Promise((r) => setTimeout(r, TTS_DEFER_MS));
   const locks = (typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined);
   if (locks && typeof locks.request === 'function') {
     try {

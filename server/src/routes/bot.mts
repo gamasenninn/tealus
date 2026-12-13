@@ -194,6 +194,7 @@ router.post('/tts-speak', botOnly, scopeByRoom('body'), async (req, res) => {
     // Socket.IO broadcast — clients with ttsReadAloud=on will speak via Web Speech API
     const io = getIo();
     io.to(room_id).emit('tts:speak', {
+      id: crypto.randomUUID(),   // ★ 改善ループ 164: 画面の「同じ端末で 1 回」の鍵 (文だと同じ文が続くと 2 回目を読まなかった)
       text: text.trim(),
       room_id,
       sender_id: userId,

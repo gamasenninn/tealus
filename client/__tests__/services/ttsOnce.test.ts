@@ -3,7 +3,7 @@
  * (2026-12-12 改善ループのフォーム 6 番 A。docs/07 §3.4)
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { claimTtsOnce, TTS_ONCE_TTL_MS } from '../../src/services/ttsOnce';
+import { claimTtsOnce, TTS_ONCE_TTL_MS, TTS_DEFER_MS } from '../../src/services/ttsOnce';
 
 describe('claimTtsOnce', () => {
   beforeEach(() => { localStorage.clear(); vi.useRealTimers(); });
@@ -40,5 +40,13 @@ describe('claimTtsOnce', () => {
   it('localStorage が壊れていても鳴らす (読めないなら今までどおり)', async () => {
     localStorage.setItem('tealusTtsRecent', '{not json');
     expect(await claimTtsOnce('x')).toBe(true);
+  });
+  it('★ 改善ループ 164: 一度も触っていないタブは遅れて取りに行く (触っているタブが先に取る)', async () => {
+    vi.stubGlobal('navigator', { ...navigator, userActivation: { hasBeenActive: false }, locks: undefined });
+    const idle = claimTtsOnce('k-defer');            // 触っていないタブ
+    vi.stubGlobal('navigator', { ...navigator, userActivation: { hasBeenActive: true }, locks: undefined });
+    expect(await claimTtsOnce('k-defer')).toBe(true);   // 触っているタブがあとから来ても先に取る
+    expect(await idle).toBe(false);
+    expect(TTS_DEFER_MS).toBeGreaterThan(0);
   });
 });

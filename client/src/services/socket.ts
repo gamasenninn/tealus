@@ -4,7 +4,7 @@ import { useRoomStore, fetchRoomsFromEvent } from '../stores/roomStore';
 import { applyUserUpdated } from './userProfileSync';
 import { api } from './api';
 import { BUILD_ID } from '../utils/buildVersion';
-import { setActiveDevice, setActiveDevices, startActiveDeviceReporting } from './activeDevice';
+import { applyActiveDevice, setActiveDevices, startActiveDeviceReporting } from './activeDevice';
 
 /** #539 本体の socket の認証で断られたときの文言 (server/src/socket/index.mts の next(new Error(...)) と同じ) */
 const SOCKET_AUTH_ERRORS = new Set(['認証トークンがありません', 'ユーザーが見つかりません', 'トークンが無効です']);
@@ -118,7 +118,8 @@ export function connectSocket(token: string): Socket {
   s.on('device:active', (data: { device_id?: unknown; room_id?: unknown; rooms?: unknown } | null) => {
     if (!data) return;
     if (data.rooms && typeof data.rooms === 'object') { setActiveDevices(data.rooms as Record<string, unknown>); return; }
-    if (typeof data.room_id === 'string') setActiveDevice(data.room_id, typeof data.device_id === 'string' ? data.device_id : null);
+    // ★ 改善ループ 163: 同じ端末の別のタブが手放したら、まだ開いて見えている窓が取り直す
+    if (typeof data.room_id === 'string') applyActiveDevice(data.room_id, typeof data.device_id === 'string' ? data.device_id : null, reportDeviceActive);
   });
   // 触ったら、開いている部屋について知らせる (画面に 1 つだけ。送るのはそのときの socket)
   if (!stopDeviceReporting) stopDeviceReporting = startActiveDeviceReporting(reportDeviceActive);
