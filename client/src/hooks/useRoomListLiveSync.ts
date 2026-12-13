@@ -12,6 +12,7 @@ import { useRoomStore, isRoomsFetchInflight, fetchRoomsFromEvent } from '../stor
 import { getSocket, joinRoom, leaveRoom } from '../services/socket';
 import { shouldPlayMessageSound, soundPrefsFor } from '../utils/messageSound';
 import { shouldRefreshOnNewMessage } from '../utils/roomListRefresh';
+import { claimTtsOnce } from '../services/ttsOnce';
 
 export function useRoomListLiveSync(enabled: boolean): void {
   const rooms = useRoomStore((s) => s.rooms);
@@ -36,7 +37,7 @@ export function useRoomListLiveSync(enabled: boolean): void {
     };
     socket.on('connect', joinAllRooms);
 
-    const handleNewMessage = (msg: { sender_id?: string; type?: string; room_id?: string; push_kind?: 'human' | 'machine' | 'off' }) => {
+    const handleNewMessage = (msg: { id?: string; sender_id?: string; type?: string; room_id?: string; push_kind?: 'human' | 'machine' | 'off' }) => {
       // ★ この effect は部屋の数が変わったときしか張り直さないので、一覧と設定は届いた時点のものを読む
       const { rooms: current, error } = useRoomStore.getState();
       if (shouldRefreshOnNewMessage(msg.room_id, current, { inflight: isRoomsFetchInflight(), failed: !!error })) void fetchRoomsFromEvent();   // ★ 一覧に無い部屋 (管理者の見守り) では取り直さない (改善ループ 31)
@@ -45,7 +46,10 @@ export function useRoomListLiveSync(enabled: boolean): void {
       const me = useAuthStore.getState().user;
       const prefs = soundPrefsFor(room, me);   // ★ 1 対 1 は機械の投稿でも鳴らす (utils/messageSound)
       if (me && shouldPlayMessageSound(msg, me.id, prefs)) {
-        new Audio('/notification.wav').play().catch(() => {});
+        // ★ 改善ループ 165: 同じ端末で 2 つのタブを開いていると 1 件で 2 回鳴った。読み上げと同じ「同じ端末で 1 回」の鍵を使う
+        const play = () => { new Audio('/notification.wav').play().catch(() => {}); };
+        if (msg.id) void claimTtsOnce(`sound|${msg.id}`).then((first) => { if (first) play(); });
+        else play();
       }
     };
 

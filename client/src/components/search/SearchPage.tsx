@@ -113,7 +113,8 @@ function SearchPage() {
         setResults(data.results);
         saveCache(q.trim(), data.results, tags);
       } else {
-        setResults(prev => [...prev, ...data.results]);
+        // ★ 改善ループ 165: 読み足す間に新しい投稿が入ると同じ行が 2 回来る。id で重なりを除く
+        setResults(prev => { const seen = new Set(prev.map((r) => r.id)); return [...prev, ...data.results.filter((r) => !seen.has(r.id))]; });
       }
       setHasMore(data.results.length >= 50);
     } catch (err) {

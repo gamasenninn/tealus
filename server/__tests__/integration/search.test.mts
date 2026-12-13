@@ -61,6 +61,24 @@ describe('Search API', () => {
       expect(under.body.results).toEqual([]);
     });
 
+    it('★ 改善ループ 165: スタンプとフォームは語で当てない (本文が ID や JSON)', async () => {
+      const pool = getTestPool();
+      await pool.query(`INSERT INTO messages (room_id, sender_id, content, type) VALUES ($1, $2, 'cafe0000-1111-4222-8333-444444444444', 'stamp')`, [room1Id, user1.user.id]);
+      await pool.query(`INSERT INTO messages (room_id, sender_id, content, type) VALUES ($1, $2, '{"title":"会議","fields":[]}', 'form')`, [room1Id, user1.user.id]);
+      const res = await request(app).get('/api/search?q=cafe').set('Authorization', `Bearer ${user1.token}`);
+      expect(res.body.results).toEqual([]);
+      const res2 = await request(app).get(`/api/search?q=${encodeURIComponent('会議')}`).set('Authorization', `Bearer ${user1.token}`);
+      expect(res2.body.results.every((r: { type: string }) => r.type === 'text')).toBe(true);
+    });
+
+    it('★ 改善ループ 165: 個別トークの部屋名は相手の名前 (自分の投稿でも自分の名前にしない)', async () => {
+      await getTestPool().query(`UPDATE rooms SET type = 'direct' WHERE id = $1`, [room1Id]);
+      const res = await request(app).get(`/api/search?q=${encodeURIComponent('のらぼう菜')}`).set('Authorization', `Bearer ${user1.token}`);
+      expect(res.body.results).toHaveLength(1);
+      expect(res.body.results[0].room_name).toBe('鈴木花子');
+      // 検索語はログに書かない
+    });
+
     it('should search across all rooms', async () => {
       const res = await request(app)
         .get('/api/search?q=会議')

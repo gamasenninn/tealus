@@ -86,6 +86,17 @@ describe('bot の API — ID の形を確かめる', () => {
     expect(res.body.error).toContain('room_id');
   });
 
+  test.each(['yesterday', '12-13', '2026-13-45x'])('★ 改善ループ 165: 検索の since に日付として読めない %s を渡すと 400 (以前は 500「サーバーエラー」)', async (v) => {
+    const res = await request(app).get(`/api/bot/search?since=${encodeURIComponent(v)}`).set('Authorization', `Bearer ${botToken}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('since');
+  });
+
+  test('★ 改善ループ 165: 読める日付の until はそのまま通る', async () => {
+    const res = await request(app).get('/api/bot/search?q=x&until=2026-12-13').set('Authorization', `Bearer ${botToken}`);
+    expect(res.status).toBe(200);
+  });
+
   test('★ 改善ループ 150: JSON の room_id が文字でないときも 400', async () => {
     const res = await request(app).post('/api/bot/push').set('Authorization', `Bearer ${botToken}`).send({ room_id: ['x'], content: 'a' });
     expect(res.status).toBe(400);

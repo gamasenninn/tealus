@@ -6,7 +6,7 @@
  *   今は useRoomListLiveSync にし、外枠 (DesktopShell) が 1 回だけ呼ぶ。載る条件は前と同じ (パネルの中では呼ばない)
  * ★ 開く → 新着 → 離れる の順で、鳴る・取り直す・聞くのをやめる を確かめる
  */
-import { render, act } from '@testing-library/react';
+import { render, act, waitFor } from '@testing-library/react';
 import { readSrc } from '../helpers/srcFiles';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -36,6 +36,7 @@ vi.stubGlobal('Audio', FakeAudio);
 
 const fetchRooms = vi.fn();
 beforeEach(() => {
+  localStorage.clear();   // 「同じ端末で 1 回」の鍵を残さない
   handlers.clear(); fetchRooms.mockClear(); play.mockClear(); joinRoom.mockClear(); leaveRoom.mockClear();
   useAuthStore.setState({ user: { id: 'me', role: 'user', display_name: '私', notification_sound: true } } as never);
   useRoomStore.setState({ rooms: [{ id: 'r1', type: 'group', name: '営業', member_count: 3, unread_count: 2 }], fetchRooms, error: null } as never);
@@ -44,11 +45,19 @@ beforeEach(() => {
 function Host({ enabled = true }: { enabled?: boolean }) { useRoomListLiveSync(enabled); return null; }
 
 describe('useRoomListLiveSync — 開く → 新着 → 離れる', () => {
-  it('★ 開くと全部の部屋に入り、ほかの人の新着で 1 回鳴る', () => {
+  it('★ 開くと全部の部屋に入り、ほかの人の新着で 1 回鳴る', async () => {
     render(<Host />);
     expect(joinRoom).toHaveBeenCalledWith('r1');
     act(() => handlers.get('message:new')!({ id: 'm1', room_id: 'r1', sender_id: 'other', type: 'text' }));
-    expect(play).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+  });
+
+  it('★ 改善ループ 165: 同じ端末の別のタブが同じ新着を先に鳴らしていたら鳴らさない', async () => {
+    localStorage.setItem('tealusTtsRecent', JSON.stringify({ 'sound|m9': Date.now() }));
+    render(<Host />);
+    act(() => handlers.get('message:new')!({ id: 'm9', room_id: 'r1', sender_id: 'other', type: 'text' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('自分の投稿では鳴らない', () => {

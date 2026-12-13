@@ -108,7 +108,8 @@ export function buildBotSearchQuery(f: BotSearchFilters): { query: string; param
   const selectFields = `
     m.id, m.room_id, m.sender_id, m.content, m.type, m.created_at,
     u.display_name AS sender_display_name,
-    r.name AS room_name, r.type AS room_type
+    r.name AS room_name, r.type AS room_type,
+    CASE WHEN r.type = 'direct' THEN (SELECT u2.display_name FROM room_members rm2 JOIN users u2 ON u2.id = rm2.user_id WHERE rm2.room_id = m.room_id AND rm2.user_id <> $${userIdParamIdx} ORDER BY u2.display_name LIMIT 1) END AS dm_partner_name
   `;
 
   let query: string;
@@ -128,7 +129,7 @@ export function buildBotSearchQuery(f: BotSearchFilters): { query: string; param
       JOIN rooms r ON r.id = m.room_id
       ${latestTranscriptionLateral('m')}
       WHERE NOT m.is_deleted${commonWhere}${tagFilterSQL}
-      ORDER BY m.created_at DESC
+      ORDER BY m.created_at DESC, m.id DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
     `;
   } else {
@@ -153,6 +154,7 @@ export function buildBotSearchQuery(f: BotSearchFilters): { query: string; param
       JOIN users u ON u.id = m.sender_id
       JOIN rooms r ON r.id = m.room_id
       WHERE NOT m.is_deleted
+        AND m.type <> 'stamp'
         AND m.content ILIKE $${qIdx} ESCAPE '\\'${commonWhere}${tagFilterSQL}
     `;
 
@@ -178,8 +180,12 @@ export function buildBotSearchQuery(f: BotSearchFilters): { query: string; param
 
     query = `
       ${tagCteSQL}
-      SELECT * FROM (${unionSQL}) u
-      ORDER BY created_at DESC
+      SELECT * FROM (
+        -- ★ 改善ループ 165: 本文と文字起こしの両方で当たった音声は 2 行になっていた (列が違うので合わせても重ならない)
+        SELECT DISTINCT ON (id) * FROM (${unionSQL}) u0
+        ORDER BY id, transcription_formatted NULLS LAST
+      ) u
+      ORDER BY created_at DESC, id DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
     `;
   }

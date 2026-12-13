@@ -27,6 +27,7 @@ interface SearchQuery {
 /** 検索結果 1 行 (タグフィルタ時のみ is_done/priority/tag_* が付く) */
 interface SearchResultRow {
   id: string;
+  dm_partner_name?: string | null;   // ★ 改善ループ 165: 個別トークの相手
   room_id: string;
   sender_id: string;
   content: string | null;
@@ -129,21 +130,24 @@ router.get('/', async (req, res) => {
       // ★ 先に候補を索引 (trgm) で絞る (改善ループ 13 回目)。OR が LATERAL をまたぐと索引が使われず、
       //   0 件でも毎回 3.4 万便を全部読んでいた (本番 300ms)。候補は文字起こしのどの版で当たってもよく、
       //   下の条件 (最新の版で当たるか) は今までどおりなので、結果は変わらない
+      // ★ 改善ループ 165: スタンプ (本文はスタンプの ID) とフォーム (本文は JSON) は語で当てない。
+      //   「12」「cafe」が UUID に、「label」が全フォームに当たり、結果に ID や JSON が並んでいた
       wheres.push(`m.id IN (
-        SELECT id FROM messages WHERE content ILIKE $${kwIdx}
+        SELECT id FROM messages WHERE content ILIKE $${kwIdx} AND type NOT IN ('stamp', 'form')
         UNION
         SELECT message_id FROM voice_transcriptions WHERE formatted_text ILIKE $${kwIdx} OR raw_text ILIKE $${kwIdx}
       )`);
       wheres.push(`(
-        m.content ILIKE $${kwIdx}
+        (m.content ILIKE $${kwIdx} AND m.type NOT IN ('stamp', 'form'))
         OR (m.type = 'voice' AND (vt.formatted_text ILIKE $${kwIdx} OR vt.raw_text ILIKE $${kwIdx}))
       )`);
     }
 
     // ソート
-    let orderBy = 'm.created_at DESC';
+    // ★ 改善ループ 165: 同じ時刻の投稿 (まとめ入れ) がページの境目で重なる・抜けないよう id でも並べる (部屋の履歴の #664 と同じ)
+    let orderBy = 'm.created_at DESC, m.id DESC';
     if (sort === 'priority' && hasTagFilter) {
-      orderBy = 'mt.priority DESC, m.created_at DESC';
+      orderBy = 'mt.priority DESC, m.created_at DESC, m.id DESC';
     }
 
     params.push(parsedLimit, parsedOffset);
@@ -153,7 +157,8 @@ router.get('/', async (req, res) => {
       SELECT m.id, m.room_id, m.sender_id, m.content, m.type, m.created_at, m.is_deleted,
              u.display_name AS sender_display_name, u.avatar_url AS sender_avatar_url,
              r.name AS room_name, r.type AS room_type,
-             vt.formatted_text AS transcription_text, vt.raw_text AS transcription_raw
+             vt.formatted_text AS transcription_text, vt.raw_text AS transcription_raw,
+             CASE WHEN r.type = 'direct' THEN (SELECT u2.display_name FROM room_members rm2 JOIN users u2 ON u2.id = rm2.user_id WHERE rm2.room_id = m.room_id AND rm2.user_id <> $1 ORDER BY u2.display_name LIMIT 1) END AS dm_partner_name
              ${hasTagFilter ? ', mt.is_done, mt.priority, t_filter.id AS tag_id, t_filter.name AS tag_name' : ''}
       FROM messages m
       JOIN users u ON u.id = m.sender_id
@@ -166,7 +171,8 @@ router.get('/', async (req, res) => {
     `;
 
     const result = await pool.query<SearchResultRow>(query, params);
-    logger.debug(`search: q=${q || ''} room=${room_id || 'all'} tags=${tag_names || tag_id || ''} results=${result.rows.length}`);
+    // ★ 改善ループ 165: 検索語は書かない (bot の検索と同じく字数だけ)
+    logger.debug(`search: q=${q ? `<${String(q).length} 字>` : ''} room=${room_id || 'all'} tags=${tag_names || tag_id || ''} results=${result.rows.length}`);
 
     // For voice messages, use transcription as display content
     const results = result.rows.map(r => {
@@ -174,8 +180,9 @@ router.get('/', async (req, res) => {
         r.content = r.transcription_text || r.transcription_raw || null;
       }
       // Get room display name for direct rooms
+      // ★ 改善ループ 165: 個別トークは相手の名前 (以前は送った人の名前で、自分の投稿だと部屋名が自分になった)
       if (r.room_type === 'direct') {
-        r.room_name = r.sender_display_name;
+        r.room_name = r.dm_partner_name || r.sender_display_name;
       }
       return r;
     });

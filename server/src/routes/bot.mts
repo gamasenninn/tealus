@@ -1008,6 +1008,7 @@ router.get('/messages/:id/edit-history', scopeByMessage, requireUuidId, async (r
 /** GET /search の結果行 (Case 1 / Case 2 両 path 共通の SELECT 列) */
 interface SearchResultRow {
   id: string;
+  dm_partner_name?: string | null;   // ★ 改善ループ 165: 個別トークの相手
   room_id: string;
   sender_id: string;
   content: string | null;
@@ -1046,6 +1047,14 @@ router.get('/search', async (req, res) => {
   if (q && q.length > 500) {
     return res.status(400).json({ error: 'q は 500 文字以下' });
   }
+  // ★ 改善ループ 165: 日付として読めない since / until は DB の変換で落ちて 500「サーバーエラー」になり、
+  //   AI は自分の書き方が原因と分からず障害と読んでいた。先に確かめて理由を返す
+  for (const [name, v] of [['since', since], ['until', until]] as const) {
+    // 年から始まる形だけ (「12-13」は JS では読めても DB では読めない)
+    if (v && (!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(String(v)) || Number.isNaN(Date.parse(String(v))))) {
+      return res.status(400).json({ error: `${name} は日付として読めません (例: 2026-12-13 か 2026-12-13T09:00:00+09:00)` });
+    }
+  }
 
   const parsedLimit = parseLimit(limit, 10, 50);
   const parsedOffset = parseOffset(offset);   // ★ 改善ループ 146: 上限つきの 1 か所へ
@@ -1070,7 +1079,7 @@ router.get('/search', async (req, res) => {
       return {
         message_id: r.id,
         room_id: r.room_id,
-        room_name: r.room_type === 'direct' ? r.sender_display_name : r.room_name,
+        room_name: r.room_type === 'direct' ? (r.dm_partner_name || r.sender_display_name) : r.room_name,   // ★ 改善ループ 165: 個別トークは相手の名前
         sender_id: r.sender_id,
         sender_display_name: r.sender_display_name,
         type: r.type,
