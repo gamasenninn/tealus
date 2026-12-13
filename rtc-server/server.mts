@@ -16,7 +16,7 @@ import url from 'node:url';
 import { isLocalUnproxied, checkRoomMember } from './wsAccess.mts';
 import { transportLabel, watchIceStart } from './transportLog.mts';
 import { closingIsCurrent } from "./peerSocket.mts";
-import { canAddTransport, MAX_TRANSPORTS_PER_PEER } from "./transportLimit.mts";
+import { canAddTransport, sameDirectionToClose, MAX_TRANSPORTS_PER_PEER } from "./transportLimit.mts";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -167,6 +167,8 @@ interface Peer {
   producers: Record<string, mediasoup.types.Producer>;
   consumers: Record<string, mediasoup.types.Consumer>;
   reconnectTimer?: NodeJS.Timeout | null;
+  /** ★ 改善ループ 163: 作っている途中 (await の間) の通り道の数。上限の確かめに入れる */
+  pendingTransports?: number;
 }
 type Room = Map<string, Peer>;
 
@@ -357,14 +359,27 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             break;
           }
           // ★ フォーム 9 番 A (12-12): 1 人の通り道は 4 本まで (全社で 101 個の口を分け合っている。transportLimit.mts)
-          if (!canAddTransport(peer.transports)) {
+          if (!canAddTransport(peer.transports, peer.pendingTransports ?? 0)) {
             logger.warn(`[WS] 通り道が上限 (${MAX_TRANSPORTS_PER_PEER} 本) なので断りました: ${peerId}`);
             send(ws, { type: "error", message: "too many transports" });
             break;
           }
-          const transport = await createWebRtcTransport(transportLabel(peerId, msg.direction));
+          // ★ 改善ループ 163: 作っている途中も数える (await の間に来た分が素通りしていた)
+          peer.pendingTransports = (peer.pendingTransports ?? 0) + 1;
+          let transport: mediasoup.types.WebRtcTransport;
+          try {
+            transport = await createWebRtcTransport(transportLabel(peerId, msg.direction));
+          } finally {
+            peer.pendingTransports = Math.max(0, (peer.pendingTransports ?? 1) - 1);
+          }
+          transport.appData.direction = msg.direction;
           peer.transports[transport.id] = transport;
           transport.observer.once("close", () => { delete peer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
+          // ★ 改善ループ 163: つなぎ直しで作り直したら、同じ向きの古い通り道を閉じる (残ると上限に当たり入れなくなった)
+          for (const oldId of sameDirectionToClose(peer.transports, msg.direction, transport.id)) {
+            logger.info(`[WS] 同じ向きの古い通り道を閉じます: ${oldId.slice(0, 8)} (${transportLabel(peerId, msg.direction)})`);
+            peer.transports[oldId]?.close();
+          }
 
           send(ws, {
             type: "transportCreated",
@@ -399,6 +414,7 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             rtpParameters: msg.rtpParameters!,
           });
           peer.producers[producer.id] = producer;
+          producer.observer.once("close", () => { delete peer.producers[producer.id]; });   // ★ 改善ループ 163: 通り道ごと閉じたものを残さない
 
           send(ws, { type: "produced", producerId: producer.id, kind: msg.kind });
 
@@ -437,6 +453,7 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             paused: true,
           });
           peer.consumers[consumer.id] = consumer;
+          consumer.observer.once("close", () => { delete peer.consumers[consumer.id]; });   // ★ 改善ループ 163
 
           send(ws, {
             type: "consumed",
@@ -460,6 +477,14 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
           // 意図的な退出 — 即座にクリーンアップ（再接続待ちなし）
           logger.info(`Peer leaving: ${peerId} from room ${roomId}`);
           const room = getRoomPeers(roomId);
+          // ★ 改善ループ 163: 古い接続 (同じ人があとから別の端末・タブで入った) の退出では、新しい方の peer を外さない (close と同じ)
+          const leavingPeer = room.get(peerId!);
+          if (leavingPeer && !closingIsCurrent(leavingPeer.ws, ws)) {
+            logger.info(`  古い接続からの退出なので peer は残します: ${peerId}`);
+            peerId = null;
+            roomId = null;
+            break;
+          }
           for (const [otherId, otherPeer] of room) {
             if (otherId === peerId) continue;
             if (otherPeer.ws) send(otherPeer.ws, { type: "peerLeft", peerId });
@@ -477,16 +502,22 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             send(ws, { type: "error", message: "not joined" });
             break;
           }
-          if (!canAddTransport(plainPeer.transports)) {
+          if (!canAddTransport(plainPeer.transports, plainPeer.pendingTransports ?? 0)) {
             logger.warn(`[WS] 通り道が上限 (${MAX_TRANSPORTS_PER_PEER} 本) なので断りました: ${peerId}`);
             send(ws, { type: "error", message: "too many transports" });
             break;
           }
-          const transport = await router.createPlainTransport({
-            listenIp: { ip: "0.0.0.0", announcedIp: "127.0.0.1" },
-            rtcpMux: true,
-            comedia: true, // 送信元 IP:port を自動検知
-          });
+          plainPeer.pendingTransports = (plainPeer.pendingTransports ?? 0) + 1;   // ★ 改善ループ 163 (createTransport と同じ)
+          let transport: mediasoup.types.PlainTransport;
+          try {
+            transport = await router.createPlainTransport({
+              listenIp: { ip: "0.0.0.0", announcedIp: "127.0.0.1" },
+              rtcpMux: true,
+              comedia: true, // 送信元 IP:port を自動検知
+            });
+          } finally {
+            plainPeer.pendingTransports = Math.max(0, (plainPeer.pendingTransports ?? 1) - 1);
+          }
           plainPeer.transports[transport.id] = transport;
           transport.observer.once("close", () => { delete plainPeer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
 

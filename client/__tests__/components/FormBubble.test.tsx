@@ -373,6 +373,17 @@ describe('FormBubble — 問いの場所 (source)', () => {
     window.removeEventListener('form:open-source', h);
   });
 
+  it('改善ループ 163: 吹き出しが外れて (一覧の置き換え) 描き直されても、書きかけの答えは残る', () => {
+    const MSG2 = { ...MSG, id: 'draft-form-1' };
+    const { unmount } = render(<FormBubble message={MSG2} schema={SRC_SCHEMA} roomId="room1" />);
+    fireEvent.click(screen.getByRole('radio', { name: '直したままでよい' }));
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: '書きかけ' } });
+    unmount();
+    render(<FormBubble message={MSG2} schema={SRC_SCHEMA} roomId="room1" />);
+    expect((screen.getByRole('radio', { name: '直したままでよい' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('書きかけ');
+  });
+
   it('「投稿へ」はトーク画面のその投稿へ動かす合図を出す (既存の message:scroll-to)', () => {
     const seen = vi.fn();
     const h = (e: Event) => seen((e as CustomEvent).detail);

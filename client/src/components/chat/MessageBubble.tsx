@@ -96,10 +96,15 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
   // ★ 12-12 フォームの問いの「✎ 開く」(utils/formSource): 添付音声のある投稿だけ、その秒から連続編集を開く
   const [editSeekSec, setEditSeekSec] = useState<number | null>(null);
   const hasAudio = hasAudioAttachment(message.media);
+  // ★ 改善ループ 163: 直せない人には開かず投稿へ動かすだけ (音声の吹き出しと同じ判断。本体は 403 で守っている)
+  const canEditAudio = canEditTranscription({ isOwn, isGuest: isGuestUser, allowMemberEdit: !!currentRoom?.allow_member_transcription_edit, senderIsBot });
   useEffect(() => {
     if (!hasAudio) return;
-    return onOpenSource(message.id, (at) => { setEditSeekSec(at); setIsEditingMessage(true); });
-  }, [message.id, hasAudio]);
+    return onOpenSource(message.id, (at) => {
+      if (!canEditAudio) { window.dispatchEvent(new CustomEvent('message:scroll-to', { detail: { id: message.id } })); return; }
+      setEditSeekSec(at); setIsEditingMessage(true);
+    });
+  }, [message.id, hasAudio, canEditAudio]);
   const [showEditHistory, setShowEditHistory] = useState(false);
   const [editHistory, setEditHistory] = useState<MessageEditEntry[]>([]);
   const [expanded, setExpanded] = useState(false);

@@ -55,7 +55,11 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
     const offs = [
       onVoiceMessage(VOICE_EDIT, (id) => { if (id === message.id) handleStartEdit(); }),
       onVoiceMessage(VOICE_HISTORY, (id) => { if (id === message.id) handleShowHistory(); }),
-      onOpenSource(message.id, (at) => { setEditSeekSec(at); handleStartEdit(); }),
+      // ★ 改善ループ 163: 直せない人 (お客様・部屋の設定) には編集画面を開かず、投稿へ動かすだけ (本体は 403 で守っている)
+      onOpenSource(message.id, (at) => {
+        if (!canEditTranscription) { window.dispatchEvent(new CustomEvent('message:scroll-to', { detail: { id: message.id } })); return; }
+        setEditSeekSec(at); handleStartEdit();
+      }),
       onVoiceMessage(VOICE_PLAY, (id) => {
         if (id !== message.id) return;
         const audio = audioRef.current;
@@ -64,7 +68,7 @@ function VoiceBubble({ message, media, transcription, isOwn, canEditTranscriptio
       }),
     ];
     return () => { offs.forEach((off) => off()); };
-  }, [message.id, transcription]);
+  }, [message.id, transcription, canEditTranscription]);
 
   // 音声レベル設定を反映
   useEffect(() => {

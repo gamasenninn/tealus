@@ -5,6 +5,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { buildAnswerText, hasUserAnsweredForm, type FormValues } from '../../utils/parseForm';
 import { isFormCollapsed, setFormCollapsed } from '../../utils/formCollapse';
 import { formSourceOf, formatAt, requestOpenSource, type FormSource } from '../../utils/formSource';
+import { getFormDraft, setFormDraft, clearFormDraft } from '../../utils/formDraft';
 import type { FormSchema, Message } from '../../types';
 import './FormBubble.css';
 
@@ -33,7 +34,14 @@ interface FormBubbleProps {
  *   (MessageInput.handleSend と同じ socket 優先・REST fallback)。
  */
 function FormBubble({ message, schema, roomId, expanded, onToggleExpand }: FormBubbleProps) {
-  const [values, setValues] = useState<FormValues>({});
+  // ★ 改善ループ 163: 書きかけは吹き出しの外に持つ (「✎ 開く」で一覧が置き換わると吹き出しが外れて消えていた)
+  const [values, setValuesState] = useState<FormValues>(() => getFormDraft(message.id));
+  const setValues = (fn: (prev: FormValues) => FormValues) =>
+    setValuesState((prev) => {
+      const next = fn(prev);
+      setFormDraft(message.id, next);
+      return next;
+    });
   const [sending, setSending] = useState(false);
   // ★ 送れなかった理由 (改善ループ 10-13。以前はボタンが戻るだけで何も出なかった)
   const [sendError, setSendError] = useState<string | null>(null);
@@ -116,6 +124,7 @@ function FormBubble({ message, schema, roomId, expanded, onToggleExpand }: FormB
       // ★ #537 切れていればつながり直すのを待ち、つながらなければ投げる (下の catch で再試行可能に)
       await sendRoomMessage({ roomId, content, replyTo: message.id });
       setSent(true);
+      clearFormDraft(message.id);
       window.dispatchEvent(new CustomEvent('scroll:bottom'));
     } catch (err) {
       console.error('Form answer send error:', err);
