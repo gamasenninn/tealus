@@ -21,7 +21,7 @@ export interface UseMessageScrollResult {
  */
 export function useMessageScroll(roomId: string): UseMessageScrollResult {
   const { user } = useAuthStore();
-  const { messages, isStale, loadMore, hasMore, hasNewer, loadNewer, fetchMessages } = useMessageStore();
+  const { messages, isStale, loadMore, hasMore, hasNewer, loadNewer, fetchMessages, trimToLatest } = useMessageStore();
   // ★ #511 最新まで読み終えていないか。イベントの中でも今の値を読むので ref に写す
   const hasNewerRef = useRef(hasNewer);
   hasNewerRef.current = hasNewer;
@@ -131,6 +131,8 @@ export function useMessageScroll(roomId: string): UseMessageScrollResult {
       // ★ #511 最新まで読み終えていない間 (と読み足しの直後) は追いかけない。追いかけると読み足すたびに下へ飛ばされ、最新まで一気に流れる
       if (atBottom.current && !hasNewerRef.current && !isLoadingNewer.current) {
         pinToBottom();
+        // ★ 12-13 フォーム 3: 一番下を見ている間は新しい 300 件だけ残す (上の古い分は見えていないので、位置は動かない)
+        trimToLatest();
         // #474 裏にある間は既読にしない (その間の分は useSocketSync が溜めて、画面に戻ったときに既読にする)
         // ★ 2026-11-23 人が使っていない (窓が選ばれていない・3 分触っていない) 間も同じ (services/attention.ts)
         // ★ 改善ループ 99: 使っていないときは「待ち」を立てる。表に戻った・つなぎ直したときの取り直しで入った便は

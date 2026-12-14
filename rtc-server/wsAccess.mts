@@ -33,3 +33,23 @@ export async function checkRoomMember(apiUrl: string, token: string, roomId: str
     return false;
   }
 }
+
+/**
+ * 通話の途中に、まだその部屋にいてよいかを確かめ直す (12-13 フォーム 11)。
+ * ★ checkRoomMember (入るとき) と違い、届かないときは「分からない」を返す。入るときは断る側に倒すが、
+ *   途中で切るのは本体が「いない」と答えたときだけ (本体の再起動中に全員の通話を切らない)
+ */
+export async function roomAccessNow(apiUrl: string, token: string, roomId: string, fetchFn: FetchLike = fetch): Promise<'member' | 'removed' | 'unknown'> {
+  if (!UUID_RE.test(roomId)) return 'removed';
+  try {
+    const res = await fetchFn(`${apiUrl}/api/rooms/${roomId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.status === 200) return 'member';
+    if (res.status === 401 || res.status === 403 || res.status === 404) return 'removed';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}

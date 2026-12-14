@@ -76,6 +76,7 @@ export function buildBotUnreadQuery({ userId, roomId, requester, requesterCondit
         WHERE m.room_id = $1
           AND m.sender_id != $2
           AND m.is_deleted = false
+          AND m.type <> 'system'   -- ★ 12-13 フォーム 8 (一覧の未読と同じ数え方)
           AND m.created_at > GREATEST(
             (SELECT last_read_at FROM room_read_cursors WHERE room_id = $1 AND user_id = $2),
             (SELECT joined_at FROM room_members WHERE room_id = $1 AND user_id = $2)   -- ★ docs/02
@@ -91,6 +92,7 @@ export function buildBotUnreadQuery({ userId, roomId, requester, requesterCondit
         WHERE m.sender_id != $1
           AND ($2::uuid IS NULL OR ${requesterCondition})   -- ★ #564
           AND m.is_deleted = false
+          AND m.type <> 'system'   -- ★ 12-13 フォーム 8 (一覧の未読と同じ数え方)
           AND m.created_at > GREATEST(
             (SELECT last_read_at FROM room_read_cursors WHERE room_id = m.room_id AND user_id = $1),
             rm.joined_at   -- ★ docs/02

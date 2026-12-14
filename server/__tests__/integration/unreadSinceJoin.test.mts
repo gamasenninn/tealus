@@ -134,3 +134,41 @@ describe('既読位置が無いときは、入った時刻から数える', () =
     expect(res.body.last_read_message_id).toBe(m.rows[0].id);
   });
 });
+
+// ★ 12-13 フォーム 8: 入退室・通話の開始と終了などの知らせ (type=system) は未読に数えない。
+//   音も通知も無いのに数だけ増え、開くと知らせしか無かった。4 つの口で同じ数になること
+describe('知らせ (system) は未読に数えない', () => {
+  let me: { id: string; token: string };
+  let roomId: string;
+  beforeAll(async () => { await setupTestDb(); });
+  afterAll(async () => { await closeTestDb(); });
+  beforeEach(async () => {
+    await cleanTestDb();
+    mockSend.mockReset();
+    mockSend.mockResolvedValue({});
+    const pool = getTestPool();
+    const m = await createTestUser({ login_id: 'EMP311', display_name: '見る人' });
+    const o = await createTestUser({ login_id: 'EMP312', display_name: '話す人' });
+    me = { id: m.user.id, token: m.token };
+    roomId = (await pool.query<{ id: string }>(`INSERT INTO rooms (type, name) VALUES ('group', '現場') RETURNING id`)).rows[0].id;
+    for (const u of [me.id, o.user.id]) await pool.query(`INSERT INTO room_members (room_id, user_id, joined_at) VALUES ($1, $2, '2026-01-01T00:00:00Z')`, [roomId, u]);
+    await pool.query(`INSERT INTO messages (room_id, sender_id, content, type, created_at) VALUES ($1, $2, '本文', 'text', '2026-10-02T00:00:00Z')`, [roomId, o.user.id]);
+    await pool.query(`INSERT INTO messages (room_id, sender_id, content, type, created_at) VALUES ($1, $2, '話す人が通話を開始しました', 'system', '2026-10-03T00:00:00Z')`, [roomId, o.user.id]);
+  });
+
+  it('部屋の一覧・バッジ・全部既読・AI の未読、どれも本文の 1 便だけ', async () => {
+    const list = await request(app).get('/api/rooms').set('Authorization', `Bearer ${me.token}`);
+    expect(list.body.rooms.find((r: { id: string }) => r.id === roomId).unread_count).toBe(1);
+
+    await getTestPool().query(
+      `INSERT INTO push_subscriptions (user_id, endpoint, p256dh_key, auth_key) VALUES ($1, 'https://push.example/y', 'p', 'a')`, [me.id]);
+    await sendPushToUser(me.id, { title: 't', body: 'b' });
+    expect(JSON.parse(mockSend.mock.calls[0][1]).total_unread).toBe(1);
+
+    const bot = await request(app).get(`/api/bot/unread?room_id=${roomId}`).set('Authorization', `Bearer ${me.token}`);
+    expect(bot.body.messages.map((m: { content: string }) => m.content)).toEqual(['本文']);
+
+    const all = await request(app).post(`/api/rooms/${roomId}/read/all`).set('Authorization', `Bearer ${me.token}`);
+    expect(all.body.count).toBe(1);
+  });
+});

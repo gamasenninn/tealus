@@ -3,6 +3,10 @@
  * ★ 通話の開始・終了・拒否、既読、入力中。どれも以前は部屋の ID だけで動いた
  * ★ 各項に「メンバーなら動く」を並べて置く (何もしなくても「動かない」が通る形にしないため)
  */
+const mockSend = jest.fn();
+jest.mock('web-push', () => ({ __esModule: true, default: {
+  setVapidDetails: jest.fn(), sendNotification: (...a: unknown[]) => mockSend(...a),
+} }));
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io as Client, type Socket as ClientSocket } from 'socket.io-client';
@@ -86,6 +90,20 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       await settle();
       expect(await systemMessages(dmId)).toEqual(['📞 Aさん が通話を開始しました']);
       expect(incoming).toHaveLength(1);
+    });
+
+    // ★ 12-13 フォーム 7: 1 対 1 の着信は、相手がどこか 1 台でつながっていてもスマホに通知する
+    //   (以前はつながっている人には送らず、会社の PC が開いているとスマホは鳴らなかった)
+    it('★ 相手がつながっていても、着信のプッシュを送る', async () => {
+      mockSend.mockReset(); mockSend.mockResolvedValue({});
+      await getTestPool().query(
+        `INSERT INTO push_subscriptions (user_id, endpoint, p256dh_key, auth_key) VALUES ($1, 'https://push.example/b', 'p', 'a')`, [b.id]);
+      await connect(b.token, [dmId]);
+      const sa = await connect(a.token, [dmId]);
+      sa.emit('call:start', { roomId: dmId });
+      await settle(500);
+      const titles = mockSend.mock.calls.map((c) => JSON.parse(c[1] as string).title);
+      expect(titles).toContain('📞 着信');
     });
 
     it('★ メンバーでなければ何も起きない (投稿も着信も無い)', async () => {

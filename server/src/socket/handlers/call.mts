@@ -132,21 +132,19 @@ export function registerCallHandler(socket: Socket, io: Server): void {
           'SELECT user_id FROM room_members WHERE room_id = $1 AND user_id != $2',
           [roomId, socket.user.id]
         );
-        const onlineUserIds = new Set(getOnlineUserIds());
         for (const row of result.rows) {
           io.to(`user:${row.user_id}`).emit('call:incoming', {
             roomId,
             callerId: socket.user.id,
             callerName: socket.user.display_name,
           });
-          // オフラインならプッシュ通知
-          if (!onlineUserIds.has(row.user_id)) {
-            sendPushToUser(row.user_id, {
-              title: '📞 着信',
-              body: `${socket.user.display_name} からの通話`,
-              data: { roomId, type: 'call' },
-            });
-          }
+          // ★ 12-13 フォーム 7: つながっていてもプッシュを送る。以前はどこか 1 台 (会社の PC など) がつながっていると送らず、
+          //   その場にいないとスマホが鳴らなかった。画面の着信とスマホの通知が両方出るのは受け入れる (おまかせを受けて本体班が決めた)
+          sendPushToUser(row.user_id, {
+            title: '📞 着信',
+            body: `${socket.user.display_name} からの通話`,
+            data: { roomId, type: 'call' },
+          });
         }
       }
 

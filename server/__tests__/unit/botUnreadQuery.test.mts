@@ -21,6 +21,7 @@ const BEFORE_133 = {
         WHERE m.room_id = $1
           AND m.sender_id != $2
           AND m.is_deleted = false
+          AND m.type <> 'system'
           AND m.created_at > GREATEST(
             (SELECT last_read_at FROM room_read_cursors WHERE room_id = $1 AND user_id = $2),
             (SELECT joined_at FROM room_members WHERE room_id = $1 AND user_id = $2)
@@ -32,6 +33,7 @@ const BEFORE_133 = {
         WHERE m.sender_id != $1
           AND ($2::uuid IS NULL OR ${COND})
           AND m.is_deleted = false
+          AND m.type <> 'system'
           AND m.created_at > GREATEST(
             (SELECT last_read_at FROM room_read_cursors WHERE room_id = m.room_id AND user_id = $1),
             rm.joined_at

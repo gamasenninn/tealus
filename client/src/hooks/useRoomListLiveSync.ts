@@ -40,7 +40,11 @@ export function useRoomListLiveSync(enabled: boolean): void {
     const handleNewMessage = (msg: { id?: string; sender_id?: string; type?: string; room_id?: string; push_kind?: 'human' | 'machine' | 'off' }) => {
       // ★ この effect は部屋の数が変わったときしか張り直さないので、一覧と設定は届いた時点のものを読む
       const { rooms: current, error } = useRoomStore.getState();
-      if (shouldRefreshOnNewMessage(msg.room_id, current, { inflight: isRoomsFetchInflight(), failed: !!error })) void fetchRoomsFromEvent();   // ★ 一覧に無い部屋 (管理者の見守り) では取り直さない (改善ループ 31)
+      const known = shouldRefreshOnNewMessage(msg.room_id, current, { inflight: isRoomsFetchInflight(), failed: !!error });
+      if (known) void fetchRoomsFromEvent();   // ★ 一覧に無い部屋 (管理者の見守り) では取り直さない (改善ループ 31)
+      // ★ 12-13 フォーム 6: 同じ理由で、一覧に無い部屋では鳴らさない (管理者は入っていない部屋・1 対 1 の投稿でも鳴り、止める手段が無かった)。
+      //   招かれた直後 (取り直しの最中) は known になるので、新しい部屋の最初の便は今までどおり鳴る
+      if (!known) return;
       // ★ 自分・system メッセージ・通知音オフ・「このルームの通知」オフは鳴らさない (utils/messageSound)
       const room = current.find(r => r.id === msg.room_id);
       const me = useAuthStore.getState().user;

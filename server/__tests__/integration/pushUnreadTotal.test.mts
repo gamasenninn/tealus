@@ -61,4 +61,20 @@ describe('通知の未読合計', () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(JSON.parse(mockSend.mock.calls[0][1]).total_unread).toBe(3);
   });
+
+  // ★ 12-13 フォーム 5: 自分の一覧から隠した部屋 (#655) の、隠す前の未読はバッジに数えない。隠した後の便は数える (その部屋は一覧に戻る)
+  test('隠した部屋は、隠した時刻より後の便だけ数える', async () => {
+    const pool = getTestPool();
+    const me = (await createTestUser({ login_id: 'EMP011', display_name: '自分' })).user;
+    const other = (await createTestUser({ login_id: 'EMP012', display_name: '相手' })).user;
+    const r = (await pool.query<{ id: string }>(`INSERT INTO rooms (type, name) VALUES ('group', '隠す') RETURNING id`)).rows[0].id;
+    await pool.query(`INSERT INTO room_members (room_id, user_id, joined_at) VALUES ($1, $2, '2026-01-01T00:00:00Z'), ($1, $3, '2026-01-01T00:00:00Z')`, [r, me.id, other.id]);
+    await pool.query(`UPDATE room_members SET hidden_at = '2026-09-10T00:00:00Z' WHERE room_id = $1 AND user_id = $2`, [r, me.id]);
+    for (const at of ['2026-09-01', '2026-09-02', '2026-09-11']) {
+      await pool.query(`INSERT INTO messages (room_id, sender_id, content, type, created_at) VALUES ($1, $2, 'x', 'text', $3)`, [r, other.id, `${at}T00:00:00Z`]);
+    }
+    await pool.query(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh_key, auth_key) VALUES ($1, 'https://push.example/z', 'p', 'a')`, [me.id]);
+    await sendPushToUser(me.id, { title: 't', body: 'b' });
+    expect(JSON.parse(mockSend.mock.calls[0][1]).total_unread).toBe(1);
+  });
 });

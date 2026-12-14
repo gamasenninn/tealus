@@ -216,7 +216,10 @@ router.patch('/:msgId/publish', async (req: Request, res: Response) => {
 
     // Socket.IO broadcast
     const io = getIo();
-    io.to(roomId).emit('message:published', { message_id: msgId, is_published });
+    // ★ 12-13 フォーム 4: ホームのお知らせは部屋のメンバーでない人にも出るので、全員に配る (以前は部屋の中だけで、
+    //   メンバーでない人のホームは開き直すまで古かった)。載せるのは投稿の ID と公開かどうかだけ (本文は載せない)。
+    //   ゲストにも届くが、ゲストのホームのお知らせは空なので取り直しても何も出ない。音・通知は出さない
+    io.emit('message:published', { message_id: msgId, is_published });
 
     res.json({ message: result.rows[0] });
   } catch (err) {

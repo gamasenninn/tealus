@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { issuedBeforePasswordChange } from '../utils/passwordChanged.mts';
 import type { Request, Response, NextFunction } from 'express';
 import { pool } from '../db/pool.mts';
 import { isAdmin } from '../utils/permissions.mts';
@@ -105,8 +106,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   //   (2026-10-29 19:45、migrate 前の起動で SELECT が 25 秒失敗し、利用者がログイン画面へ落ちた)
   let result;
   try {
-    result = await pool.query<AuthUser>(
-      `SELECT ${SELF_USER_COLUMNS} FROM users WHERE id = $1 AND is_active = true`,   // ★ 列は 1 か所 (改善ループ 73)
+    result = await pool.query<AuthUser & { password_changed_at?: Date | null }>(
+      `SELECT ${SELF_USER_COLUMNS}, password_changed_at FROM users WHERE id = $1 AND is_active = true`,   // ★ 列は 1 か所 (改善ループ 73)
       [decoded.id]
     );
   } catch (err) {
@@ -118,7 +119,14 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     return res.status(401).json({ error: 'ユーザーが見つかりません' });
   }
 
-  req.user = result.rows[0];
+  // ★ 12-13 フォーム 9: 管理者がパスワードを入れ直す前のログインの鍵は断る (utils/passwordChanged.mts)
+  const { password_changed_at: pwChangedAt, ...self } = result.rows[0];
+  if (issuedBeforePasswordChange(decoded, pwChangedAt)) {
+    logger.info(`[auth] 401 reason=password-reset ${req.method} ${(req.originalUrl ?? req.url ?? '').split('?')[0].slice(0, 100)}`);
+    return res.status(401).json({ error: 'トークンが無効です' });
+  }
+
+  req.user = self as AuthUser;
   // ★ 使っている間に延ばす (2026-11-12、docs/05 §5)。画面は api.request でこのヘッダーを受けて鍵を差し替える。
   //   ヘッダーを読まない相手 (ボット等) には無害 (今の鍵はそのまま期限まで使える)
   const cacheKey = `${decoded.id}:${decoded.exp}`;

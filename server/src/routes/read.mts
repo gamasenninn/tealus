@@ -113,6 +113,7 @@ router.post('/all', requireMember, async (req: Request, res: Response) => {
        WHERE m.room_id = $1
          AND m.sender_id != $2
          AND m.is_deleted = false
+         AND m.type <> 'system'   -- ★ 12-13 フォーム 8 (一覧の未読と同じ数え方)
          AND m.created_at > $3`,
       [roomId, userId, since]
     );

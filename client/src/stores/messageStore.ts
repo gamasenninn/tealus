@@ -42,6 +42,8 @@ interface MessageState {
   /** つなぎ直したとき、表示中の最新 20 件の中身を取り直して差し替える (並びは変えない) */
   refreshRecent: (roomId: string) => Promise<void>;
   addMessage: (message: Message) => void;
+  /** 12-13 フォーム 3: 新しい MAX_LIVE_MESSAGES 件だけ残す (一番下を見ているときに useMessageScroll が呼ぶ) */
+  trimToLatest: () => void;
   updateReadCount: (messageId: string, readCount: number) => void;
   updateReactions: (messageId: string, reactions: Reaction[]) => void;
   /** #496 投稿のタグを丸ごと差し替える (message:tags の知らせ) */
@@ -63,6 +65,12 @@ interface MessageState {
   clearPendingAgentMessage: () => void;
   clearMessages: () => void;
 }
+
+/**
+ * 開いている部屋に持っておく投稿の上限 (12-13 フォーム 3)。何日も開いたままにすると新着のたびに伸び、
+ * 新着ごとに全部を描き直して入力が引っかかった。一番下を見ているときだけ縮め、上へ戻れば読み足す
+ */
+export const MAX_LIVE_MESSAGES = 300;
 
 /** 本体が「部屋のメンバーでない」(外された・消された) ときの 403 の文言 (server/src/constants/errors.mts と同じ) */
 const ROOM_ACCESS_DENIED = 'このルームにアクセスする権限がありません';
@@ -204,6 +212,12 @@ export const useMessageStore = create<MessageState>()((set, get) => ({
       if (state.messages.some((m) => m.id === message.id)) return state;
       return { messages: [...state.messages, message] };
     });
+  },
+
+  trimToLatest: () => {
+    set((state) => (state.messages.length > MAX_LIVE_MESSAGES
+      ? { messages: state.messages.slice(-MAX_LIVE_MESSAGES), hasMore: true }
+      : state));
   },
 
   updateReadCount: (messageId, readCount) => {

@@ -60,6 +60,14 @@ describe('useRoomListLiveSync — 開く → 新着 → 離れる', () => {
     expect(play).not.toHaveBeenCalled();
   });
 
+  it('★ 12-13 フォーム 6: 自分の一覧に無い部屋 (管理者の見守りで届く) の新着では鳴らさない', async () => {
+    useAuthStore.setState({ user: { id: 'me', role: 'system_admin', display_name: '私', notification_sound: true } } as never);
+    render(<Host />);
+    act(() => handlers.get('message:new')!({ id: 'm7', room_id: 'not-mine', sender_id: 'other', type: 'text' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(play).not.toHaveBeenCalled();
+  });
+
   it('自分の投稿では鳴らない', () => {
     render(<Host />);
     act(() => handlers.get('message:new')!({ id: 'm2', room_id: 'r1', sender_id: 'me', type: 'text' }));

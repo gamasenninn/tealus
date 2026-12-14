@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isLocalUnproxied, checkRoomMember } from '../wsAccess.mts';
+import { isLocalUnproxied, checkRoomMember, roomAccessNow } from '../wsAccess.mts';
 
 const req = (remote: string, headers: Record<string, string> = {}) =>
   ({ socket: { remoteAddress: remote }, headers }) as unknown as import('node:http').IncomingMessage;
@@ -45,4 +45,15 @@ test('★ 部屋の ID の形が違えば本体に聞かずに断る / 本体に
   assert.equal(called, false);
   const boom = async () => { throw new Error('ECONNREFUSED'); };
   assert.equal(await checkRoomMember('http://x', 'tok', '11111111-1111-4111-8111-111111111111', boom), false);
+});
+
+// ★ 12-13 フォーム 11: 通話の途中で部屋から外された・無効にされた人を切る。確かめ直しで「外れた」と言えるのは
+//   本体が断った (401・403・404) ときだけ。届かない・本体が 500 などは「分からない」(切らない。本体の再起動で全員を切らない)
+test('★ roomAccessNow: 200 は member、401・403・404 は removed、それ以外と届かないは unknown', async () => {
+  const room = '11111111-1111-4111-8111-111111111111';
+  const st = (status: number) => async () => new Response('{}', { status });
+  assert.equal(await roomAccessNow('http://x', 'tok', room, st(200)), 'member');
+  for (const s of [401, 403, 404]) assert.equal(await roomAccessNow('http://x', 'tok', room, st(s)), 'removed');
+  for (const s of [500, 502, 503]) assert.equal(await roomAccessNow('http://x', 'tok', room, st(s)), 'unknown');
+  assert.equal(await roomAccessNow('http://x', 'tok', room, async () => { throw new Error('ECONNREFUSED'); }), 'unknown');
 });

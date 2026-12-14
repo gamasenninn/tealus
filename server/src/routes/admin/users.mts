@@ -124,6 +124,8 @@ router.put('/users/:id', async (req, res) => {
       // ★ 管理者が入れ直したパスワードも、本人に変えてもらう (機械と、管理者が自分のを入れ直したときは除く、042)
       updates.push(`must_change_password = $${paramIndex++}`);
       values.push(!(is_bot ?? existing.rows[0].is_bot) && id !== req.user!.id);
+      // ★ 12-13 フォーム 9: 入れ直す前にログインした端末は入り直し (自分のを入れ直したときは今の端末を落とさないので残さない)
+      if (id !== req.user!.id) updates.push('password_changed_at = now()');
     }
     if (role !== undefined) {
       if (typeof role !== 'string' || !ROLES.has(role)) return res.status(400).json({ error: '役割は admin・user・guest のどれかです' });

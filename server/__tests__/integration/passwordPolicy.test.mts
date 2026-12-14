@@ -45,8 +45,10 @@ describe('パスワードの決まり', () => {
   it('★ 管理者がパスワードを入れ直したら、また変更を求める', async () => {
     const u = await createTestUser({ login_id: 'EMP010', display_name: '社員' });
     await request(app).put(`/api/admin/users/${u.user.id}`).set('Authorization', `Bearer ${admin.token}`).send({ password: 'reset-pass1' });
-    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${u.token}`);
-    expect(me.body.user.must_change_password).toBe(true);
+    // ★ 12-13 フォーム 9: 入れ直す前の鍵は使えなくなる (同じ秒だけは通る) ので、新しいパスワードで入り直して確かめる
+    const login = await request(app).post('/api/auth/login').send({ login_id: 'EMP010', password: 'reset-pass1' });
+    expect(login.status).toBe(200);
+    expect(login.body.user.must_change_password).toBe(true);
   });
 
   it('★ プロフィール・アバターの保存の応答にも must_change_password が入る (画面は応答の user で置き換えるので、無いと変更の画面が消える)', async () => {

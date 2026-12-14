@@ -9,7 +9,7 @@ import { renderHook, act } from '@testing-library/react';
 
 let messages: { id: string; sender_id: string }[] = [];
 vi.mock('../../src/stores/messageStore', () => ({
-  useMessageStore: () => ({ messages, loadMore: vi.fn(), hasMore: false }),
+  useMessageStore: () => ({ messages, loadMore: vi.fn(), hasMore: false, trimToLatest: vi.fn() }),
 }));
 vi.mock('../../src/stores/authStore', () => ({ useAuthStore: () => ({ user: { id: 'u1' } }) }));
 const fetchRooms = vi.fn();

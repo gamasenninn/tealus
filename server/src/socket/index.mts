@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { issuedBeforePasswordChange } from '../utils/passwordChanged.mts';
 import type { Server } from 'socket.io';
 import { clientLabel, buildLabel } from './clientLabel.mts';
 import { logger } from '../utils/logger.mts';
@@ -47,9 +48,9 @@ export function setupSocketHandlers(io: Server): void {
       return next(new Error('認証トークンがありません'));
     }
 
-    let decoded: { id: string };
+    let decoded: { id: string; iat?: number; auth_at?: number };
     try {
-      decoded = jwt.verify(token, JWT_SECRET) as { id: string };
+      decoded = jwt.verify(token, JWT_SECRET) as { id: string; iat?: number; auth_at?: number };
     } catch (err) {
       // ★ 改善ループ 47: 断った理由を残す (期限切れの入り直しが REST の 401 にしか見えていなかった)
       logger.info(socketAuthRejectLine(err, token, clientLabel(socket.handshake, socket.conn.transport?.name)));
@@ -57,14 +58,20 @@ export function setupSocketHandlers(io: Server): void {
     }
     // ★ DB の失敗は「トークンが無効」にしない。画面はその文言でログイン画面へ落とす (HTTP の authenticate と同じ)
     try {
-      const result = await pool.query<SocketUser>(
-        'SELECT id, login_id, display_name, avatar_url, role FROM users WHERE id = $1 AND is_active = true',
+      const result = await pool.query<SocketUser & { password_changed_at?: Date | null }>(
+        'SELECT id, login_id, display_name, avatar_url, role, password_changed_at FROM users WHERE id = $1 AND is_active = true',
         [decoded.id]
       );
       if (result.rows.length === 0) {
         return next(new Error('ユーザーが見つかりません'));
       }
-      socket.user = result.rows[0];
+      // ★ 12-13 フォーム 9: 管理者がパスワードを入れ直す前のログインの鍵は断る (REST の authenticate と同じ)
+      const { password_changed_at: pwChangedAt, ...socketUser } = result.rows[0];
+      if (issuedBeforePasswordChange(decoded, pwChangedAt)) {
+        logger.info(`[socket] 断りました reason=password-reset user=${decoded.id.slice(0, 8)}`);
+        return next(new Error('トークンが無効です'));
+      }
+      socket.user = socketUser as SocketUser;
       next();
     } catch (err) {
       logger.error('[socket] ユーザーの読み込みに失敗:', err instanceof Error ? err.message : err);

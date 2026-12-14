@@ -13,7 +13,7 @@ import os from 'node:os';
 import dns from 'node:dns';
 import jwt from 'jsonwebtoken';
 import url from 'node:url';
-import { isLocalUnproxied, checkRoomMember } from './wsAccess.mts';
+import { isLocalUnproxied, checkRoomMember, roomAccessNow } from './wsAccess.mts';
 import { transportLabel, watchIceStart } from './transportLog.mts';
 import { closingIsCurrent } from "./peerSocket.mts";
 import { canAddTransport, sameDirectionToClose, MAX_TRANSPORTS_PER_PEER } from "./transportLimit.mts";
@@ -245,6 +245,8 @@ interface WsAuthUser {
 
 // ★ D (2026-10-26): 部屋のメンバーかは本体に聞く (rtc-server は DB を持たない)
 const TEALUS_API_URL = process.env.TEALUS_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
+/** 12-13 フォーム 11: 通話の途中で部屋にいてよいかを本体に聞き直す間隔 (外した・無効にしてから切れるまで最長この長さ) */
+const ROOM_RECHECK_MS = 30_000;
 
 function authenticateWs(req: http.IncomingMessage): WsAuthUser | null {
   const parsed = url.parse(req.url!, true);
@@ -300,6 +302,29 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
   let peerId: string | null = user?.id || null;
   let roomId: string | null = null;
 
+  // ★ 12-13 フォーム 11: 通話の途中で部屋から外された・無効にされた人を切る。入るときにしか確かめておらず、
+  //   本人が切るまで通話・トランシーバーが続いた。本体が「いない」と答えたときだけ切る (届かないときは切らない、wsAccess.mts)
+  let recheckTimer: NodeJS.Timeout | null = null;
+  const startRecheck = () => {
+    if (!user || recheckTimer) return;
+    recheckTimer = setInterval(async () => {
+      if (!roomId || !peerId || ws.readyState !== WebSocket.OPEN) return;
+      const r = await roomAccessNow(TEALUS_API_URL, user.token, roomId);
+      if (r !== 'removed' || !roomId || !peerId) return;
+      logger.info(`[WS] 部屋にいられなくなったので切ります: ${peerId} -> room ${roomId}`);
+      const room = getRoomPeers(roomId);
+      if (room.get(peerId)?.ws === ws) {
+        for (const [otherId, otherPeer] of room) {
+          if (otherId !== peerId && otherPeer.ws) send(otherPeer.ws, { type: "peerLeft", peerId });
+        }
+        removePeer(roomId, peerId);
+      }
+      send(ws, { type: "error", message: "この部屋のメンバーではなくなりました" });
+      ws.close(4403, 'removed');
+    }, ROOM_RECHECK_MS);
+    recheckTimer.unref?.();
+  };
+
   // keepalive
   const aliveWs = ws as KeepaliveSocket;
   aliveWs.isAlive = true;
@@ -349,6 +374,7 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
             logger.info(`Peer joined: ${peerId} -> room ${roomId}`);
             send(ws, { type: "joined", routerRtpCapabilities: router.rtpCapabilities });
           }
+          startRecheck();
           break;
         }
 
@@ -608,6 +634,7 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
   });
 
   ws.on("close", () => {
+    if (recheckTimer) { clearInterval(recheckTimer); recheckTimer = null; }
     if (peerId && roomId) {
       const room = getRoomPeers(roomId);
       const peer = room.get(peerId);

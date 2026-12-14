@@ -25,6 +25,7 @@ export function setBadge(count: number): void {
 }
 
 export function syncBadgeFromRooms(rooms: Room[] | null | undefined): void {
-  const total = (rooms || []).reduce((sum, r) => sum + (Number(r.unread_count) || 0), 0);
+  // ★ 12-13 フォーム 5: 自分の一覧から隠した部屋 (#655) は数えない (一覧からは消えるのにバッジだけ数が残った)。本体のプッシュの数も同じ (services/push.mts)
+  const total = (rooms || []).reduce((sum, r) => sum + (r.is_hidden ? 0 : Number(r.unread_count) || 0), 0);
   setBadge(total);
 }

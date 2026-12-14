@@ -63,6 +63,8 @@ async function calculateTotalUnreadForUser(userId: string): Promise<number> {
       WHERE rm.user_id = $1
         AND msg.is_deleted = false
         AND msg.sender_id != $1
+        AND msg.type <> 'system'   -- ★ 12-13 フォーム 8: 入退室・通話の知らせは未読に数えない (4 つの口で同じ)
+        AND (rm.hidden_at IS NULL OR msg.created_at > rm.hidden_at)   -- ★ 12-13 フォーム 5: 隠した部屋の、隠す前の便は数えない
     `, [userId]);
     return r.rows[0]?.total || 0;
   } catch (err) {

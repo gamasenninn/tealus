@@ -442,6 +442,7 @@ router.get('/', async (req, res) => {
          WHERE msg.room_id = r.id
            AND msg.is_deleted = false
            AND msg.sender_id != $1
+           AND msg.type <> 'system'   -- ★ 12-13 フォーム 8: 入退室・通話の知らせは未読に数えない (4 つの口で同じ)
            -- ★ 既読位置と入った時刻の新しい方から (入る前の便も、抜けていた間の便も未読にしない、docs/02)。
            --   GREATEST は NULL を飛ばすので、既読位置が無ければ入った時刻になる
            AND msg.created_at > GREATEST(
