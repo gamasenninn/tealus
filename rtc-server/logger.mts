@@ -27,3 +27,23 @@ export const logger = createLogger({
     }),
   ],
 });
+
+/**
+ * 記録を書き終えてから終わる (2026-12-14)。
+ * ★ ファイルへの書き込みは後から行われるので、logger.error のすぐ後に process.exit すると最後の行が消えた。
+ *   12-14 に 2 回、古い rtc-server が口 3100 を持ったまま新しい方が起動に失敗したが、記録には
+ *   「使用中です」の行が残っておらず、何が起きたか分からなかった
+ * ★ 書き終わらなくても timeoutMs で終わる (終われない方が困る)
+ */
+export function exitAfterFlush(
+  log: { once: (ev: 'finish', fn: () => void) => unknown; end: () => unknown },
+  code: number,
+  exit: (code: number) => void = (c) => process.exit(c),
+  timeoutMs = 2000,
+): void {
+  let done = false;
+  const finish = () => { if (!done) { done = true; exit(code); } };
+  log.once('finish', finish);
+  setTimeout(finish, timeoutMs).unref?.();
+  log.end();
+}

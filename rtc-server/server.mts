@@ -5,7 +5,7 @@ dotenv.config({ path: path.join(import.meta.dirname, '../server/.env') });
 import * as mediasoup from 'mediasoup';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { logger } from './logger.mts';
+import { logger, exitAfterFlush } from './logger.mts';
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -734,11 +734,16 @@ async function main(): Promise<void> {
       logger.error(`  Linux/Mac:  lsof -ti:${config.listenPort} | xargs kill -9`);
       logger.error(`  Windows:    netstat -ano | findstr :${config.listenPort}`);
       logger.error('              (PID 確認後 taskkill /F /PID <pid>)');
-      process.exit(1);
+      exitAfterFlush(logger, 1);   // ★ 12-14: すぐに exit するとこの行が記録に残らなかった
+      return;
     }
-    logger.error('RTC Server start error:', err);
-    process.exit(1);
+    logger.error(`RTC Server start error: ${err.message}`);
+    exitAfterFlush(logger, 1);
   });
 }
 
-main();
+// ★ 12-14: 起動の途中 (mediasoup の起動など) で落ちたときも理由を記録に残す (以前は画面にしか出なかった)
+main().catch((err: unknown) => {
+  logger.error(`RTC Server start error: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+  exitAfterFlush(logger, 1);
+});
