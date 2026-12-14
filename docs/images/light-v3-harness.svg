@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="1190" viewBox="0 0 1140 1190" font-family="'Yu Gothic UI','Yu Gothic','Meiryo','Hiragino Sans','Noto Sans JP',sans-serif">
+  <defs>
+    <marker id="a-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B6EA8"/></marker>
+    <marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3C8D5A"/></marker>
+    <marker id="a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C0473A"/></marker>
+    <marker id="a-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C98A1B"/></marker>
+    <marker id="a-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#777"/></marker>
+  </defs>
+  <rect width="1140" height="1190" fill="#FFFFFF"/>
+
+  <!-- タイトル -->
+  <text x="40" y="44" font-size="24" font-weight="bold" fill="#222">ライト v3 のハーネス (案)</text>
+  <text x="40" y="68" font-size="13" fill="#666">2026-12-14 部屋「内部エージェント改善」の壁打ちから・サポート班</text>
+
+  <!-- ===== 主の流れ ===== -->
+  <!-- 入口 -->
+  <rect x="90" y="90" width="400" height="60" rx="10" fill="#EEF1F5" stroke="#555" stroke-width="1.5"/>
+  <text x="290" y="115" font-size="17" font-weight="bold" fill="#222" text-anchor="middle">入口 (部屋 / CLI)</text>
+  <text x="290" y="137" font-size="12.5" fill="#444" text-anchor="middle">依頼・頼んだ人・部屋の直近・返信先 を同じ「依頼」の形にする</text>
+  <line x1="290" y1="150" x2="290" y2="186" stroke="#3B6EA8" stroke-width="2" marker-end="url(#a-blue)"/>
+
+  <!-- ① 見立て -->
+  <rect x="90" y="190" width="400" height="64" rx="10" fill="#EAF2FB" stroke="#3B6EA8" stroke-width="2"/>
+  <text x="290" y="217" font-size="17" font-weight="bold" fill="#1F4E7A" text-anchor="middle">① 見立て</text>
+  <text x="290" y="240" font-size="13" fill="#333" text-anchor="middle">1 手で済む? それとも何手か要る?</text>
+  <line x1="290" y1="254" x2="290" y2="296" stroke="#3B6EA8" stroke-width="2" marker-end="url(#a-blue)"/>
+  <text x="300" y="280" font-size="12" fill="#3B6EA8">何手か</text>
+
+  <!-- ② 段取り -->
+  <rect x="90" y="300" width="400" height="70" rx="10" fill="#EAF2FB" stroke="#3B6EA8" stroke-width="2"/>
+  <text x="290" y="328" font-size="17" font-weight="bold" fill="#1F4E7A" text-anchor="middle">② 段取り</text>
+  <text x="290" y="352" font-size="13" fill="#333" text-anchor="middle">手順の一覧 + 終わりの条件 (何が入っていれば済みか)</text>
+  <line x1="290" y1="370" x2="290" y2="412" stroke="#3B6EA8" stroke-width="2" marker-end="url(#a-blue)"/>
+
+  <!-- ③ 進める -->
+  <rect x="90" y="416" width="400" height="150" rx="10" fill="#E8F5EC" stroke="#3C8D5A" stroke-width="2"/>
+  <text x="290" y="443" font-size="17" font-weight="bold" fill="#24603A" text-anchor="middle">③ 進める (1 手ずつ)</text>
+  <rect x="102" y="462" width="112" height="52" rx="6" fill="#FFFFFF" stroke="#3C8D5A"/>
+  <text x="158" y="484" font-size="12" fill="#222" text-anchor="middle">モデルが</text>
+  <text x="158" y="502" font-size="12" fill="#222" text-anchor="middle">次の 1 手を選ぶ</text>
+  <line x1="214" y1="488" x2="232" y2="488" stroke="#3C8D5A" stroke-width="1.8" marker-end="url(#a-green)"/>
+  <rect x="234" y="462" width="112" height="52" rx="6" fill="#FFFFFF" stroke="#3C8D5A"/>
+  <text x="290" y="484" font-size="12" fill="#222" text-anchor="middle">ハーネスが</text>
+  <text x="290" y="502" font-size="12" fill="#222" text-anchor="middle">道具を実行</text>
+  <line x1="346" y1="488" x2="364" y2="488" stroke="#3C8D5A" stroke-width="1.8" marker-end="url(#a-green)"/>
+  <rect x="366" y="462" width="112" height="52" rx="6" fill="#FFFFFF" stroke="#3C8D5A"/>
+  <text x="422" y="484" font-size="12" fill="#222" text-anchor="middle">結果を見て</text>
+  <text x="422" y="502" font-size="12" fill="#222" text-anchor="middle">次の手へ</text>
+  <path d="M422,514 L422,538 L158,538 L158,518" fill="none" stroke="#3C8D5A" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#a-green)"/>
+  <text x="290" y="556" font-size="12" fill="#24603A" text-anchor="middle">手順が終わるまでくり返す</text>
+  <line x1="290" y1="566" x2="290" y2="612" stroke="#3B6EA8" stroke-width="2" marker-end="url(#a-blue)"/>
+
+  <!-- ④ 確かめ -->
+  <rect x="90" y="616" width="400" height="84" rx="10" fill="#FFF4E0" stroke="#C98A1B" stroke-width="2"/>
+  <text x="290" y="643" font-size="17" font-weight="bold" fill="#8A5A0B" text-anchor="middle">④ 確かめ</text>
+  <text x="290" y="666" font-size="13" fill="#333" text-anchor="middle">終わりの条件と突き合わせる</text>
+  <text x="290" y="688" font-size="12" fill="#555" text-anchor="middle">それでも足りない → 分かった所と分からない所を正直に出す</text>
+  <line x1="290" y1="700" x2="290" y2="742" stroke="#3B6EA8" stroke-width="2" marker-end="url(#a-blue)"/>
+
+  <!-- 出口 -->
+  <rect x="90" y="746" width="400" height="56" rx="10" fill="#EEF1F5" stroke="#555" stroke-width="1.5"/>
+  <text x="290" y="771" font-size="17" font-weight="bold" fill="#222" text-anchor="middle">出口</text>
+  <text x="290" y="792" font-size="12.5" fill="#444" text-anchor="middle">部屋 / 端末 / 試験の記録 (違うのはここだけ)</text>
+
+  <!-- 1 手のときの近道 ①→③ (② を飛ばし、③ を 1 手だけ) -->
+  <path d="M90,222 L50,222 L50,440 L86,440" fill="none" stroke="#3B6EA8" stroke-width="2" stroke-dasharray="7,4" marker-end="url(#a-blue)"/>
+  <text x="40" y="330" font-size="13" fill="#3B6EA8" text-anchor="middle" transform="rotate(-90 40 330)">1 手: ② を飛ばし ③ を 1 手だけ</text>
+
+  <!-- 作り直し ③→② -->
+  <path d="M490,440 L540,440 L540,335 L494,335" fill="none" stroke="#C0473A" stroke-width="2" marker-end="url(#a-red)"/>
+  <text x="548" y="376" font-size="12.5" fill="#C0473A">前提が崩れた</text>
+  <text x="548" y="394" font-size="12.5" fill="#C0473A">→ 作り直し</text>
+  <text x="548" y="412" font-size="12.5" font-weight="bold" fill="#C0473A">(2 回まで)</text>
+
+  <!-- 戻る ④→③ -->
+  <path d="M490,650 L600,650 L600,530 L494,530" fill="none" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+  <text x="608" y="584" font-size="12.5" fill="#8A5A0B">足りない</text>
+  <text x="608" y="602" font-size="12.5" font-weight="bold" fill="#8A5A0B">→ 1 回だけ戻る</text>
+
+  <!-- ===== 右の部品 ===== -->
+  <text x="700" y="104" font-size="15" font-weight="bold" fill="#444">部品</text>
+
+  <!-- モデルの口 -->
+  <rect x="700" y="116" width="400" height="148" rx="10" fill="#F7F7F9" stroke="#888"/>
+  <text x="716" y="142" font-size="15" font-weight="bold" fill="#222">モデルを呼ぶ口は 1 つ</text>
+  <text x="716" y="164" font-size="12.5" fill="#444">後ろを差し替えて付ける</text>
+  <rect x="716" y="176" width="100" height="32" rx="16" fill="#FFFFFF" stroke="#3B6EA8"/>
+  <text x="766" y="197" font-size="13" fill="#1F4E7A" text-anchor="middle">OpenAI</text>
+  <rect x="826" y="176" width="100" height="32" rx="16" fill="#FFFFFF" stroke="#3B6EA8"/>
+  <text x="876" y="197" font-size="13" fill="#1F4E7A" text-anchor="middle">Codex</text>
+  <rect x="936" y="176" width="150" height="32" rx="16" fill="#FFFFFF" stroke="#3B6EA8"/>
+  <text x="1011" y="197" font-size="13" fill="#1F4E7A" text-anchor="middle">Ollama (gemma4 等)</text>
+  <text x="716" y="236" font-size="12.5" fill="#444">段ごとに変えられる:</text>
+  <text x="716" y="254" font-size="12.5" fill="#444">①②④・出口はローカル、③ は強いモデル など (§6.5)</text>
+
+  <!-- 道具 -->
+  <rect x="700" y="280" width="400" height="104" rx="10" fill="#F7F7F9" stroke="#888"/>
+  <text x="716" y="306" font-size="15" font-weight="bold" fill="#222">道具</text>
+  <text x="716" y="329" font-size="12.5" fill="#444">今の tealus の道具をそのまま使う</text>
+  <text x="716" y="349" font-size="12.5" fill="#444">実行するのはハーネス なので、</text>
+  <text x="716" y="369" font-size="12.5" fill="#444">試験では読むだけの道具以外を「記録だけ」に (§4.7)</text>
+
+  <!-- 枠 -->
+  <rect x="700" y="400" width="400" height="104" rx="10" fill="#F7F7F9" stroke="#888"/>
+  <text x="716" y="426" font-size="15" font-weight="bold" fill="#222">枠 (3 つ)</text>
+  <text x="716" y="449" font-size="12.5" fill="#444">手数 ・ 作り直しの回数 ・ 秒数</text>
+  <text x="716" y="469" font-size="12.5" fill="#444">超えたら ④ へ飛んで、そこまでの分で答える</text>
+  <text x="716" y="489" font-size="12.5" fill="#444">(利用上限は本番と同じ契約なので必須)</text>
+
+  <!-- 記録 -->
+  <rect x="700" y="520" width="400" height="84" rx="10" fill="#F7F7F9" stroke="#888"/>
+  <text x="716" y="546" font-size="15" font-weight="bold" fill="#222">記録</text>
+  <text x="716" y="569" font-size="12.5" fill="#444">全段を 1 行ずつ: どの段で・何を考え・</text>
+  <text x="716" y="589" font-size="12.5" fill="#444">どの道具・何秒・何トークン (cached も) → 人も AI も読んで直す</text>
+
+  <!-- 置き場所 -->
+  <rect x="700" y="620" width="400" height="104" rx="10" fill="#F3EEF9" stroke="#7A5AA8"/>
+  <text x="716" y="646" font-size="15" font-weight="bold" fill="#4B3275">置き場所</text>
+  <text x="716" y="669" font-size="12.5" fill="#444">v3 として #292 の差し替え口へ (v2 はそのまま)</text>
+  <text x="716" y="689" font-size="12.5" fill="#444">今の Codex 版は比べる相手に残す</text>
+  <text x="716" y="709" font-size="12.5" fill="#444">切り替えは設定 1 行 + 再起動 (全部屋まとめて)</text>
+
+  <!-- ===== 下段: CLI と改善ループ ===== -->
+  <line x1="40" y1="830" x2="1100" y2="830" stroke="#DDD" stroke-width="1.5"/>
+
+  <!-- CLI -->
+  <rect x="40" y="852" width="500" height="300" rx="10" fill="#F4F8F4" stroke="#3C8D5A" stroke-width="1.5"/>
+  <text x="60" y="882" font-size="18" font-weight="bold" fill="#24603A">CLI (端末から使う口)</text>
+  <rect x="60" y="900" width="96" height="30" rx="6" fill="#24603A"/>
+  <text x="108" y="920" font-size="14" fill="#FFF" text-anchor="middle" font-family="Consolas,monospace">run</text>
+  <text x="170" y="920" font-size="13" fill="#333">「依頼」を 1 回流し、答えと段ごとの記録を出す</text>
+  <rect x="60" y="944" width="96" height="30" rx="6" fill="#24603A"/>
+  <text x="108" y="964" font-size="14" fill="#FFF" text-anchor="middle" font-family="Consolas,monospace">chat</text>
+  <text x="170" y="964" font-size="13" fill="#333">端末で続けて話す (Claude Code のような形)</text>
+  <rect x="60" y="988" width="96" height="30" rx="6" fill="#24603A"/>
+  <text x="108" y="1008" font-size="14" fill="#FFF" text-anchor="middle" font-family="Consolas,monospace">eval</text>
+  <text x="170" y="1002" font-size="13" fill="#333">問題の束をまとめて流し、前回や</text>
+  <text x="170" y="1020" font-size="13" fill="#333">ほかのモデル・v2 と並べて表にする</text>
+  <rect x="60" y="1040" width="460" height="96" rx="8" fill="#FFFFFF" stroke="#3C8D5A" stroke-dasharray="5,3"/>
+  <text x="76" y="1064" font-size="13" font-weight="bold" fill="#24603A">問題 1 つ = 小さなファイル</text>
+  <text x="76" y="1088" font-size="12.5" fill="#333">・依頼　・部屋の状態</text>
+  <text x="76" y="1110" font-size="12.5" fill="#333">・終わりの条件　・やってはいけないこと</text>
+  <text x="76" y="1128" font-size="11.5" fill="#777">本番も CLI も同じ入口を呼ぶ。違うのは出口だけ</text>
+
+  <!-- 改善ループ -->
+  <rect x="580" y="852" width="520" height="300" rx="10" fill="#FBF6EE" stroke="#C98A1B" stroke-width="1.5"/>
+  <text x="600" y="882" font-size="18" font-weight="bold" fill="#8A5A0B">改善ループ (人でも AI でも同じ)</text>
+  <rect x="620" y="906" width="190" height="50" rx="8" fill="#FFF" stroke="#C98A1B"/>
+  <text x="715" y="937" font-size="13.5" fill="#222" text-anchor="middle">1. 記録を読む</text>
+  <rect x="870" y="906" width="200" height="50" rx="8" fill="#FFF" stroke="#C98A1B"/>
+  <text x="970" y="928" font-size="13.5" fill="#222" text-anchor="middle">2. 1 つだけ変える</text>
+  <text x="970" y="946" font-size="11.5" fill="#666" text-anchor="middle">段の指示 か 枠</text>
+  <rect x="870" y="1000" width="200" height="50" rx="8" fill="#FFF" stroke="#C98A1B"/>
+  <text x="970" y="1030" font-size="13.5" fill="#222" text-anchor="middle">3. eval で比べる</text>
+  <rect x="620" y="1000" width="190" height="50" rx="8" fill="#FFF" stroke="#C98A1B"/>
+  <text x="715" y="1030" font-size="13.5" fill="#222" text-anchor="middle">4. 良ければ残す</text>
+  <line x1="810" y1="931" x2="866" y2="931" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+  <line x1="970" y1="956" x2="970" y2="996" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+  <line x1="870" y1="1025" x2="814" y2="1025" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+  <line x1="715" y1="1000" x2="715" y2="960" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+  <rect x="600" y="1068" width="480" height="66" rx="8" fill="#FDECEA" stroke="#C0473A"/>
+  <text x="616" y="1093" font-size="13" font-weight="bold" fill="#C0473A">直してよいのはハーネスの側だけ</text>
+  <text x="616" y="1116" font-size="12.5" fill="#7A2A22">問題と終わりの条件には触らせない (試験に合わせて点を取りにいくため)</text>
+
+  <text x="40" y="1176" font-size="11.5" fill="#999">ローカル試し (12-14): gemma4:e4b は道具を正しく呼んだ・温まって 3.5〜4.6 秒 / qwen2.5-coder:7b は呼び出しを文章で書いた</text>
+</svg>
