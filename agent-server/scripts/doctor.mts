@@ -29,6 +29,8 @@ import { judgeBackup, readLatestBackupLog } from '../src/lib/doctorBackup.mts';
 import { judgeCapacity, measureMedia, measureFree, measureProcs } from '../src/lib/doctorCapacity.mts';
 // ★ DB が指すのにファイルが無い添付 (改善ループ 34)。★★ 在るかを見るだけ = 中身は開かない・外を叩かない
 import { judgeMediaRefs, findMissingMedia } from '../src/lib/doctorMediaRefs.mts';
+// ★ 構造の見直し 16 (12-14): 2 つの .env で同じはずの値 (JWT_SECRET など) の突き合わせ。値は出さない
+import { judgeSharedEnv } from '../src/lib/doctorSharedEnv.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -48,6 +50,7 @@ const mediaRefPaths = await fetchMediaRefPaths(process.env);
 const findings: Finding[] = [
   ...runDoctor(process.env),
   ...runDeepChecks(process.env),
+  ...judgeSharedEnv(process.env, fs.existsSync(serverEnvPath) ? serverEnv : null),
   ...(await runDbChecks(process.env)),
   judgeCiStatus(await fetchCiRuns(), new Date()),
   judgeDueDates(await fetchOpenIssues(), new Date()),
