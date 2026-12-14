@@ -12,14 +12,14 @@ import path from 'node:path';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import { promptForLog } from '../lib/promptText.mts';
-import { expandEnvRefs } from '../lib/envRefs.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import * as botApi from '../lib/botApi.mts';
 import { updateContext } from '../context/sessionManager.mts';
 import * as deepRegistry from './deepRegistry.mts';
 import type { DeepProcess } from './deepRegistry.mts';
 import { tealusApiUrlForCurrentRequester } from '../lib/requesterContext.mts';
-import { readRoomConfigJson, roomConfigExists, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { roomConfigExists, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { loadRoomMcpServers } from '../lib/roomMcpConfig.mts';
 import { errorText } from '../lib/logFormat.mts';
 
 interface McpServerDef {
@@ -72,23 +72,8 @@ export function createDeepMcpConfig(workspacePath: string, roomId: string): stri
   };
 
   // ルーム固有 MCP があればマージ (★ G-1 置き場は workspace の外 `_room-configs`。AI が書ける場所から読まない)
-  const roomMcpPath = roomConfigPath(workspacePath, 'mcp_config.json');
-  const roomMcp = readRoomConfigJson<{ mcpServers?: Record<string, McpServerDef> }>(workspacePath, 'mcp_config.json');
-  if (roomMcp) {
-    try {
-      // ★ #419 設定には ${VAR} の参照だけを書き、実体は .env に置く。子プロセスは参照を解釈しない
-      const roomServers = expandEnvRefs(roomMcp.mcpServers || {});
-      // ★ 改善ループ 9 回目の F と同じ (lightV2.mts)。tealus は本体班が組み立てる (中継の向け先・機械の資格)。部屋の設定では置き換えさせない
-      if (roomServers.tealus) {
-        logger.warn(`[deep] 部屋の mcp_config.json の tealus は使わない (本体班の組み立てを優先): ${roomMcpPath}`);
-        delete roomServers.tealus;
-      }
-      Object.assign(mcpConfig.mcpServers, roomServers);
-    } catch (err) {
-      const message = errorText(err);
-      logger.warn(`Failed to load room MCP config: ${message}`);
-    }
-  }
+  // ★ 構造の見直し 14: 置き場・${VAR} の実体化 (#419)・tealus を外すは lib/roomMcpConfig の 1 か所
+  Object.assign(mcpConfig.mcpServers, loadRoomMcpServers<McpServerDef>(workspacePath, { tag: 'deep' }));
 
   // ★ #419 workspace の外へ書く。<WORKSPACE_ROOT>/_mcp-configs/<agentId>/<roomId>.json
   //   (filesystem MCP の root は <WORKSPACE_ROOT>/<agentId>/<roomId> なので、ここには届かない)

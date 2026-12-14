@@ -22,7 +22,6 @@ import type {
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import { ownRoomSentText, finalAlreadyDelivered, isDeliveryToolCall } from '../lib/ownRoomSend.mts';
-import { expandEnvRefs } from '../lib/envRefs.mts';
 import * as botApi from '../lib/botApi.mts';
 import { loadMemoryForPrompt } from '../memory/fileMemory.mts';
 import { loadOrganonPolysemeForPrompt } from '../lib/organonContext.mts';
@@ -42,7 +41,8 @@ import { tealusApiUrlForCurrentRequester, currentRequester } from '../lib/reques
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import { FILESYSTEM_MCP_PACKAGE } from '../lib/mcpPackages.mts';
 import { tealusMcpLaunch } from '../lib/tealusMcpLaunch.mts';
-import { readRoomConfig, readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { readRoomConfig } from '../lib/roomConfigPaths.mts';
+import { loadRoomMcpServers } from '../lib/roomMcpConfig.mts';
 import { todayLine } from '../lib/todayLine.mts';
 import { moveCodexRollout, codexHomePath } from '../lib/codexRollout.mts';
 import { loadGlobalMcpServers } from '../lib/globalMcpConfig.mts';
@@ -230,25 +230,12 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
 
   // 3. ルーム固有 MCP (★ G-1 置き場は workspace の外 `_room-configs`。filesystem MCP の root = workspace から読まない)
   if (workspacePath) {
-    const roomMcpPath = roomConfigPath(workspacePath, 'mcp_config.json');
-    const roomMcp = readRoomConfigJson<{ mcpServers?: Record<string, CodexConfigObject> }>(workspacePath, 'mcp_config.json');
-    if (roomMcp) {
-      try {
-        // ★ #419 ${VAR} を実体に置き換えてから codex へ渡す (codex は参照を解釈しない)
-        const roomServers = expandEnvRefs(roomMcp.mcpServers || {});
-        // ★ 改善ループ 9 回目の F: 以前は Object.assign で上書きし、部屋の設定に tealus を書くと
-        //   上の待ちの指定 (required) と中継の向け先が黙って消えた。tealus は部屋の設定では置き換えさせない
-        if (roomServers.tealus && mcp_servers.tealus) {
-          logger.warn(`[LightV2] 部屋の mcp_config.json の tealus は使わない (本体班の組み立てを優先): ${roomMcpPath}`);
-          delete roomServers.tealus;
-        }
-        // ★ 部屋に足した道具は、その部屋の仕事に要るもの。付くまで待つ (監査 1)
-        for (const [name, def] of Object.entries(roomServers)) mcp_servers[name] = withStartupDefaults(def, true);
-      } catch (err) {
-        const message = errorText(err);
-        logger.warn(`[LightV2] Failed to load room MCP config: ${message}`);
-      }
-    }
+    // ★ 構造の見直し 14: 置き場・${VAR} の実体化 (#419)・tealus を外す (改善ループ 9 回目の F) は lib/roomMcpConfig の 1 か所。
+    //   以前は Object.assign で上書きし、部屋の設定に tealus を書くと上の待ちの指定 (required) と中継の向け先が黙って消えた。
+    //   本体班の tealus を組めなかった (資格が無い) ときだけ、部屋の tealus を残す (以前と同じ)
+    const roomServers = loadRoomMcpServers<CodexConfigObject>(workspacePath, { tag: 'LightV2', dropTealus: !!mcp_servers.tealus });
+    // ★ 部屋に足した道具は、その部屋の仕事に要るもの。付くまで待つ (監査 1)
+    for (const [name, def] of Object.entries(roomServers)) mcp_servers[name] = withStartupDefaults(def, true);
   }
 
   // 4. グローバル MCP (filesystem 重複を避けて除外)

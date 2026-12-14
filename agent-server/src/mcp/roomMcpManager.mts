@@ -11,10 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
-import { expandEnvRefs } from '../lib/envRefs.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import { FILESYSTEM_MCP_PACKAGE, TEALUS_MCP_PACKAGE } from '../lib/mcpPackages.mts';
-import { readRoomConfigJson, roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { roomConfigPath } from '../lib/roomConfigPaths.mts';
+import { loadRoomMcpServers } from '../lib/roomMcpConfig.mts';
 import { loadGlobalMcpServers } from '../lib/globalMcpConfig.mts';
 import { errorText } from '../lib/logFormat.mts';
 
@@ -22,10 +22,6 @@ interface McpServerDef {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-}
-
-interface McpConfigFile {
-  mcpServers?: Record<string, McpServerDef>;
 }
 
 interface RoomMcpEntry {
@@ -289,19 +285,12 @@ async function createRoomMcp(key: string, roomId: string, workspacePath: string)
 
   // ルーム固有 mcp_config.json を先に読む（filesystem重複チェック用）
   // ★ G-1 置き場は workspace の外 `_room-configs` (AI が write_file で道具を足せないように)
-  const roomConfigFile = roomConfigPath(workspacePath, 'mcp_config.json');
-  let roomConfig: McpConfigFile = {};
-  const rawRoomConfig = readRoomConfigJson<McpConfigFile>(workspacePath, 'mcp_config.json');
-  if (rawRoomConfig) {
-    try {
-      // ★ #419 設定には ${VAR} の参照だけを書き、実体は agent-server の .env に置く
-      roomConfig = expandEnvRefs(rawRoomConfig);
-    } catch (err) {
-      logger.error(`[RoomMCP] Room config parse error: ${errorText(err)}`);
-    }
-  }
+  // ★ 構造の見直し 14: 置き場・${VAR} の実体化 (#419)・tealus を外すは lib/roomMcpConfig の 1 か所。
+  //   tealus は本体班が組み立てる (共有の側にある)。ここでつなぐと、会話モードの道具の取り込みは先勝ちなので
+  //   send_message 等が部屋側 (別の向け先・資格) に向く
+  const roomServerDefs = loadRoomMcpServers<McpServerDef>(workspacePath, { tag: 'RoomMCP' });
 
-  const hasCustomFilesystem = !!roomConfig.mcpServers?.filesystem;
+  const hasCustomFilesystem = !!roomServerDefs.filesystem;
 
   // 1. filesystem MCP（カスタムfilesystemがなければ自動生成、#226 で npx 経由に変更）
   if (!hasCustomFilesystem) {
@@ -324,14 +313,8 @@ async function createRoomMcp(key: string, roomId: string, workspacePath: string)
   }
 
   // 2. ルーム固有 mcp_config.json
-  if (roomConfig.mcpServers) {
-    // ★ 改善ループ 9 回目の F と同じ (lightV2.mts / deep.mts)。tealus は本体班が組み立てる (共有の側にある)。
-    //   ここでつなぐと、会話モードの道具の取り込みは先勝ちなので send_message 等が部屋側 (別の向け先・資格) に向く
-    if (roomConfig.mcpServers.tealus) {
-      logger.warn(`[RoomMCP] 部屋の mcp_config.json の tealus は使わない (本体班の組み立てを優先): ${roomConfigFile}`);
-      delete roomConfig.mcpServers.tealus;
-    }
-    const roomServers = await connectFromConfig(roomConfig.mcpServers, `room-${roomId}`);
+  if (Object.keys(roomServerDefs).length > 0) {
+    const roomServers = await connectFromConfig(roomServerDefs, `room-${roomId}`);
     servers.push(...roomServers);
   }
 
