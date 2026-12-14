@@ -14,7 +14,7 @@ jest.mock('../../src/lib/logger.mts', () => ({ logger: {
 } }));
 jest.mock('../../src/webhook/handler.mts', () => ({ handleWebhook: jest.fn(async () => {}) }));
 
-import { createWebhookRouter } from '../../src/webhook/routes.mts';
+import { createWebhookRouter, keepRawBody } from '../../src/webhook/routes.mts';
 
 const SECRET = 'test-secret-for-signature';
 const body = { event: 'message.created', data: { message: { id: 'm1' } } };
@@ -67,5 +67,34 @@ describe('鍵が無い設定', () => {
     const res = await request(app).post('/webhook/tealus').send(body);
     expect(res.status).toBe(200);
     expect(handle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('★ 構造の見直し 15 (12-14): 署名は届いた生の本文で確かめる', () => {
+  function appWithRaw(secret: string) {
+    const handle = jest.fn(async (_b: unknown) => {});
+    const app = express();
+    app.use(express.json({ verify: keepRawBody }));
+    app.use('/webhook', createWebhookRouter({ secret, handle }));
+    return { app, handle };
+  }
+  // 送り手が組み直しと違う形で送っても (空白・\u 表記・数の書き方)、生の本文に付いた署名なら通る
+  const raw = '{ "event": "message.created", "data": {"message": {"id": "m1", "content": "\u3042", "n": 1.0}} }';
+  const signRaw = (secret: string, s: string) => `sha256=${crypto.createHmac('sha256', secret).update(s).digest('hex')}`;
+
+  it('★ 生の本文への正しい署名なら受け取る (組み直した JSON とは文字が違っても)', async () => {
+    const { app, handle } = appWithRaw(SECRET);
+    const res = await request(app).post('/webhook/tealus')
+      .set('Content-Type', 'application/json').set('X-Tealus-Signature', signRaw(SECRET, raw)).send(raw);
+    expect(res.status).toBe(200);
+    expect(handle).toHaveBeenCalledTimes(1);
+  });
+
+  it('★ 組み直した JSON への署名は、生の本文と違えば受け取らない', async () => {
+    const { app, handle } = appWithRaw(SECRET);
+    const res = await request(app).post('/webhook/tealus')
+      .set('Content-Type', 'application/json').set('X-Tealus-Signature', signRaw(SECRET, JSON.stringify(JSON.parse(raw)))).send(raw);
+    expect(res.status).toBe(401);
+    expect(handle).not.toHaveBeenCalled();
   });
 });

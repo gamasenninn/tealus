@@ -5,7 +5,7 @@
 import * as config from './config.mts';
 import express from 'express';
 import cors from 'cors';
-import { router as webhookRoutes } from './webhook/routes.mts';
+import { router as webhookRoutes, keepRawBody } from './webhook/routes.mts';
 import { router as settingsRoutes } from './routes/settings.mts';
 import { router as logsRoutes } from './routes/logs.mts';
 import { router as ttsRoutes } from './routes/tts.mts';
@@ -22,7 +22,8 @@ export const app = express();
 app.use('/tealus-scoped', createScopedProxy({ upstream: () => config.TEALUS_API_URL }));
 // ★ 本体の webhook は投稿の本文を丸ごと載せる (改善ループ 19 回目)。既定の 100KB では日本語約 3 万 4 千字で 413 になり、
 //   本体は 4xx をやり直さないので AI が起動しなかった。本文の決まり (5 万字) が入る大きさにする
-app.use(express.json({ limit: '1mb' }));
+// ★ 構造の見直し 15 (12-14): webhook の署名を生の本文で確かめるため、本文を残す (keepRawBody)
+app.use(express.json({ limit: '1mb', verify: keepRawBody }));
 app.use(cors());
 // 断られた要求と変更には「誰が」を残す (改善ループ 9 回目の B・C)。★ /tealus-scoped は上で先に返るので通らない
 app.use(requestLog);

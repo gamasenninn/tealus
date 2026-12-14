@@ -15,10 +15,19 @@ interface WebhookRouterOptions {
   handle: (body: WebhookPayload) => Promise<void>;
 }
 
+/**
+ * express.json の verify に渡す: 届いた生の本文を req.rawBody に残す (構造の見直し 15、2026-12-14)
+ * ★ 署名は送り手が送った文字列に付いている。組み直した JSON (JSON.stringify(req.body)) で確かめると、
+ *   空白・\u 表記・数の書き方 (1.0 → 1) が違うだけで正しい便を 401 にし、逆に生の本文と違うものが通る余地を残す
+ */
+export function keepRawBody(req: unknown, _res: unknown, buf: Buffer): void {
+  (req as { rawBody?: Buffer }).rawBody = buf;
+}
+
 /** 署名が鍵で作られたものか。長さが違う・形が崩れているものは false (timingSafeEqual が投げないように先に弾く) */
-function signatureMatches(secret: string, body: unknown, signature: unknown): boolean {
+function signatureMatches(secret: string, signed: Buffer | string, signature: unknown): boolean {
   if (typeof signature !== 'string') return false;
-  const expected = Buffer.from(`sha256=${crypto.createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex')}`);
+  const expected = Buffer.from(`sha256=${crypto.createHmac('sha256', secret).update(signed).digest('hex')}`);
   const given = Buffer.from(signature);
   return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
@@ -36,7 +45,9 @@ export function createWebhookRouter({ secret, handle }: WebhookRouterOptions) {
    * Tealus Serverからの Webhook受信
    */
   router.post('/tealus', (req: Request, res: Response) => {
-    if (secret && !signatureMatches(secret, req.body, req.headers['x-tealus-signature'])) {
+    // ★ 生の本文があればそれで確かめる。無い (keepRawBody を付けずに組んだ) ときだけ以前の組み直しに戻る
+    const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+    if (secret && !signatureMatches(secret, raw ?? JSON.stringify(req.body), req.headers['x-tealus-signature'])) {
       logger.warn('Webhook signature missing or mismatch');
       return res.status(401).json({ error: 'Invalid signature' });
     }
