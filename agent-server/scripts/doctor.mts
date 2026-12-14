@@ -61,7 +61,7 @@ const findings: Finding[] = [
   judgeBackup({ dir: process.env.BACKUP_LOG_DIR, ...(process.env.BACKUP_LOG_DIR ? await readLatestBackupLog(process.env.BACKUP_LOG_DIR) : { latest: null }) }, new Date()),
   judgeCapacity({ media: await measureMedia(mediaDir, now), freeBytes: await measureFree(mediaDir), procs: await measureProcs(now) }),
   judgeMediaRefs(mediaRefPaths === null ? null : findMissingMedia(mediaDir, mediaRefPaths)),
-  judgeOrphanRoomConfigs(listRoomConfigRoomIds(WORKSPACE_ROOT), await fetchRoomIds(process.env)),
+  judgeOrphanRoomConfigs(listRoomConfigRoomIds(WORKSPACE_ROOT), await fetchRoomIds(process.env, serverEnv)),
   ...(probe ? await runProbeChecks(process.env) : []),
 ];
 

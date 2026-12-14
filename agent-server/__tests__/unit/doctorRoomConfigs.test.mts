@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { listRoomConfigRoomIds, judgeOrphanRoomConfigs } from '../../src/lib/doctorRoomConfigs.mts';
+import { systemDbEnv } from '../../src/lib/doctorDeep.mts';
 
 describe('listRoomConfigRoomIds', () => {
   it('_room-configs/<agentId>/<roomId> の roomId を集める (無ければ空)', () => {
@@ -40,5 +41,16 @@ describe('judgeOrphanRoomConfigs', () => {
     const f = judgeOrphanRoomConfigs(['r1'], new Set());
     expect(f.level).toBe('info');
     expect(f.detail).toMatch(/確かめていません/);
+  });
+});
+
+describe('systemDbEnv (12-14 小野さん判断: 部屋を数えるときだけ人のいない仕事の口座)', () => {
+  it('server/.env に DB_SYSTEM_USER があれば口座だけ差し替える (DB の場所はそのまま)', () => {
+    const got = systemDbEnv({ DB_HOST: 'h', DB_USER: 'app', DB_PASSWORD: 'p1' }, { DB_SYSTEM_USER: 'sys', DB_SYSTEM_PASSWORD: 'p2' });
+    expect(got).toEqual({ DB_HOST: 'h', DB_USER: 'sys', DB_PASSWORD: 'p2' });
+  });
+  it('無ければ agent-server の設定のまま', () => {
+    const env = { DB_USER: 'app' };
+    expect(systemDbEnv(env, {})).toBe(env);
   });
 });

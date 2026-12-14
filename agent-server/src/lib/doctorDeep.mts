@@ -288,9 +288,17 @@ export async function fetchMediaRefPaths(env: DoctorEnv): Promise<string[] | nul
 /**
  * 構造の見直し 19 (12-14): 今ある部屋の id。★ 読むだけ。引けなければ null (判定側が「確かめていない」と言う)
  */
-export async function fetchRoomIds(env: DoctorEnv): Promise<Set<string> | null> {
-  return withClient(env, async (c) => {
+export async function fetchRoomIds(env: DoctorEnv, serverEnv: DoctorEnv = {}): Promise<Set<string> | null> {
+  // ★ 12-14 小野さん判断: RLS のもとで部屋を数えるため、server/.env の人のいない仕事の口座 (DB_SYSTEM_USER) を使う。
+  //   docs/17 §3.4 の表に行がある。読むだけ・この 1 文だけ。無ければ以前どおり agent-server の口座 (見えなければ判定側が「確かめていない」)
+  return withClient(systemDbEnv(env, serverEnv), async (c) => {
     const { rows } = await c.query<{ id: string }>('SELECT id FROM rooms');
     return new Set(rows.map((r) => r.id));
   });
+}
+
+/** 構造の見直し 19: 部屋を数える接続の env。DB_SYSTEM_USER があればその口座に差し替える (DB の場所は agent-server の設定のまま) */
+export function systemDbEnv(env: DoctorEnv, serverEnv: DoctorEnv): DoctorEnv {
+  if (!serverEnv.DB_SYSTEM_USER) return env;
+  return { ...env, DB_USER: serverEnv.DB_SYSTEM_USER, DB_PASSWORD: serverEnv.DB_SYSTEM_PASSWORD };
 }
