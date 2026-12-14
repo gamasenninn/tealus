@@ -25,7 +25,7 @@ import {
 import { loginThrottle } from './middleware/loginThrottle.mts';
 import { requestLog } from './middleware/requestLog.mts';
 import { router as ccQueueRoutes } from './routes/ccQueue.mts';
-import { describeCcIntake, learnAssistantSender, checkAgentIntake, warnIfAliasesNotCarried } from './services/cc/ccIntake.mts';
+import { describeCcIntake, learnAssistantSender, knownAssistantSender, checkAgentIntake, warnIfAliasesNotCarried } from './services/cc/ccIntake.mts';
 import { broadcastBye } from './services/cc/ccSubscribers.mts';
 import { claimWriter, releaseWriter } from './services/cc/ccWriter.mts';
 import { getCcQueueDir } from './services/cc/ccQueue.mts';
@@ -356,7 +356,8 @@ if (import.meta.main) {
     const ask = async (): Promise<void> => {
       tries++;
       const token = () => jwt.sign({ id: 'tealus-server', login_id: 'SYSTEM' }, JWT_SECRET, { expiresIn: 60 });
-      const id = await learnAssistantSender(agentUrl(), token());
+      // ★ 構造の見直し 18: 鼓動から覚えていれば聞かない (agent-server が 1 分ごとに送る)。聞くのは鼓動がまだ来ていない間の予備
+      const id = knownAssistantSender() ?? await learnAssistantSender(agentUrl(), token());
       if (!skewChecked) skewChecked = (await checkAgentIntake(agentUrl(), token())) !== 'unreachable';
       if (tries === 10 && !id) logger.info('[cc-queue] アシスタントの口座をまだ聞けていません (agent-server を使っていなければ問題ありません)。'
         + '使っているなら、聞けるまでアシスタントの投稿も班を起こします。確実に止めるなら CC_SKIP_SENDER_IDS に書く');

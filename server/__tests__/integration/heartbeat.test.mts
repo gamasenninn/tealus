@@ -9,6 +9,7 @@ import { app } from '../../src/app.mts';
 import { setupTestDb, cleanTestDb, closeTestDb, getTestPool } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 import { getHeartbeat } from '../../src/services/heartbeats.mts';
+import { isCcSkippedSender, _resetCcSkipSenderIds, knownAssistantSender, _resetKnownAssistantSender } from '../../src/services/cc/ccIntake.mts';
 
 describe('POST /api/bot/heartbeat', () => {
   let bot: { user: { id: string }; token: string };
@@ -70,5 +71,22 @@ describe('POST /api/bot/heartbeat', () => {
   it('ログインしていなければ 401', async () => {
     const res = await request(app).post('/api/bot/heartbeat').send({ name: 'x' });
     expect(res.status).toBe(401);
+  });
+
+  describe('★ 構造の見直し 18 (12-14): agent-server の鼓動の送り主をアシスタントの口座として覚える', () => {
+    beforeEach(() => { _resetCcSkipSenderIds(); _resetKnownAssistantSender(); });
+
+    it('name = agent-server の鼓動を送った口座は、@cc- で班を起こさない口座になる', async () => {
+      expect(isCcSkippedSender(bot.user.id)).toBe(false);
+      await beat(bot.token, { name: 'agent-server', info: {} });
+      expect(isCcSkippedSender(bot.user.id)).toBe(true);
+      expect(knownAssistantSender()).toBe(bot.user.id);
+    });
+
+    it('ほかの名前の鼓動では覚えない', async () => {
+      await beat(other.token, { name: 'radio-sender', info: {} });
+      expect(isCcSkippedSender(other.user.id)).toBe(false);
+      expect(knownAssistantSender()).toBeNull();
+    });
   });
 });

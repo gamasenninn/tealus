@@ -28,6 +28,7 @@ import { isRoomMember } from '../services/roomMembership.mts';
 import { formatLocalTime } from '../lib/localTime.mts';
 import { announceRoomJoined } from '../services/roomJoined.mts';
 import { recordHeartbeat, validateHeartbeatBody } from '../services/heartbeats.mts';
+import { noteAssistantSender } from '../services/cc/ccIntake.mts';
 import { emitAgentStatus } from '../services/agentStatus.mts';
 import { readRequester, requesterOf, scopeByRoom, scopeByMessage, requesterRoomCondition } from '../services/requesterScope.mts';
 import { isDeliverableName, notDeliverableMessage } from '../services/deliverableFile.mts';
@@ -329,6 +330,7 @@ router.post('/heartbeat', botOnly, async (req, res) => {
   if (typeof v === 'string') return res.status(400).json({ error: v });
   try {
     await recordHeartbeat(req.user!.id, v.name, v.info);
+    if (v.name === 'agent-server') noteAssistantSender(req.user!.id);   // ★ 構造の見直し 18: 聞きに行かずに、鼓動の送り主を覚える
     res.json({ success: true });
   } catch (err) {
     logger.error('Bot heartbeat error:', err);

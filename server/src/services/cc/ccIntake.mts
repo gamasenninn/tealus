@@ -34,6 +34,27 @@ export function addCcSkipSenderId(id: string): void {
 export function _resetCcSkipSenderIds(): void {
   extraSkipIds.clear();
 }
+/**
+ * 構造の見直し 18 (2026-12-14): agent-server の鼓動 (POST /api/bot/heartbeat、name = 'agent-server') の送り主を、
+ * アシスタントの口座として覚える。以前は本体が agent-server の /agent/identity を、自分で作った鍵で聞き続けていた
+ * (agent-server が別の機械・後から上がる・答えないと、聞けるまで 1〜5 分おきに聞き続ける)。
+ * ★ 鼓動は機械の口座だけが送れる (botOnly)。名乗った口座が自分の @cc- を止めるだけなので、なりすましても他人は困らない
+ */
+let assistantSender: string | null = null;
+export function noteAssistantSender(id: string): void {
+  if (!id) return;
+  addCcSkipSenderId(id);
+  if (assistantSender !== id) {
+    assistantSender = id;
+    logger.info(`[cc-queue] アシスタントの口座 ${id} を鼓動から覚えました。この口座の @cc- は班を起こしません (docs/14 §11 の 1)`);
+  }
+}
+export function knownAssistantSender(): string | null {
+  return assistantSender;
+}
+export function _resetKnownAssistantSender(): void {
+  assistantSender = null;
+}
 export function isCcSkippedSender(senderId: string | null | undefined): boolean {
   if (!senderId) return false;
   return extraSkipIds.has(senderId) || loadSkipSenderIds().has(senderId);
