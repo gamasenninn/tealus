@@ -31,3 +31,14 @@ test('空いていれば onListening', async () => {
   assert.equal(ok, true);
   wss.close(); server.close();
 });
+
+test('★ Ctrl+C (SIGINT) と SIGTERM で終わる処理を呼ぶ (mediasoup の受け手があっても終わるように)', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { exitOnSignals } = await import('../startup.mts');
+  const proc = new EventEmitter();
+  const got: string[] = [];
+  exitOnSignals(proc as never, (s) => got.push(s));
+  proc.emit('SIGINT');
+  proc.emit('SIGTERM');
+  assert.deepEqual(got, ['SIGINT', 'SIGTERM']);
+});

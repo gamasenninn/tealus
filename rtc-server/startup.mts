@@ -27,3 +27,19 @@ export function listenOrExplain(
   wss.on('error', fail);
   server.listen(port, onListening);
 }
+
+/**
+ * Ctrl+C (SIGINT) / SIGTERM で必ず終わる (2026-12-14)
+ *
+ * ★ mediasoup の Worker は自分の後片付けのために SIGINT・SIGTERM の受け手を付ける (node_modules/mediasoup Worker.js)。
+ *   受け手が 1 つでもあると Node は「Ctrl+C で終わる」既定の動きをやめるので、Worker だけ閉じて
+ *   http サーバ (口 3100) は動き続けた。端末の npm と cmd は終わり、親の無い node が口を持ったまま残る
+ *   → 次に起動した rtc-server が口を取れない。12-14 に 3 回 (小野さん「Ctrl+C で止めた」)
+ */
+export function exitOnSignals(
+  proc: { once: (ev: 'SIGINT' | 'SIGTERM', fn: () => void) => unknown },
+  onSignal: (signal: 'SIGINT' | 'SIGTERM') => void,
+): void {
+  proc.once('SIGINT', () => onSignal('SIGINT'));
+  proc.once('SIGTERM', () => onSignal('SIGTERM'));
+}

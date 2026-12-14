@@ -6,7 +6,7 @@ import * as mediasoup from 'mediasoup';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { logger, exitAfterFlush } from './logger.mts';
-import { listenOrExplain } from './startup.mts';
+import { listenOrExplain, exitOnSignals } from './startup.mts';
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -723,6 +723,12 @@ async function main(): Promise<void> {
       client.ping();
     });
   }, PING_INTERVAL);
+
+  // ★ 12-14: Ctrl+C で必ず終わる。mediasoup が SIGINT の受け手を付けるので、無いと Worker だけ閉じて口 3100 を持ったまま残った (startup.mts)
+  exitOnSignals(process, (signal) => {
+    logger.info(`${signal} を受けたので終わります`);
+    exitAfterFlush(logger, 0, (c) => process.exit(c), 1000);
+  });
 
   // ★ 12-14: 口が取れないときは WebSocketServer にも error が流れる。受け手が無いと案内を出す前に落ちていた (startup.mts)
   listenOrExplain(server, wss, config.listenPort, () => {
