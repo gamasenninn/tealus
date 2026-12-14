@@ -38,6 +38,15 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
     s.on('connect_error', reject);
   });
   const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+  // ★ 12-14 CI (RLS on の束) で、300ms では投稿がまだ書かれておらず rows[0] が無いことがあった。行が現れるまで待つ (最大 5 秒)
+  const firstTextId = async (roomId: string): Promise<string> => {
+    for (let i = 0; i < 50; i++) {
+      const r = await getTestPool().query<{ id: string }>(`SELECT id FROM messages WHERE room_id = $1 AND type = 'text'`, [roomId]);
+      if (r.rows[0]) return r.rows[0].id;
+      await settle(100);
+    }
+    throw new Error(`部屋 ${roomId} に投稿が書かれませんでした`);
+  };
   const events = (s: ClientSocket, name: string) => {
     const got: unknown[] = [];
     s.on(name, (d: unknown) => got.push(d));
@@ -238,7 +247,7 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       const sb = await connect(b.token, [dmId]);
       sa.emit('message:send', { room_id: dmId, content: 'こんにちは' });
       await settle();
-      const msgId = (await getTestPool().query<{ id: string }>(`SELECT id FROM messages WHERE room_id = $1 AND type = 'text'`, [dmId])).rows[0].id;
+      const msgId = await firstTextId(dmId);
       sb.emit('message:read', { room_id: dmId, message_ids: [msgId] });
       await settle();
       expect(await cursor(dmId, b.id)).toBe(1);
@@ -248,7 +257,7 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       const sa = await connect(a.token, [dmId]);
       sa.emit('message:send', { room_id: dmId, content: 'こんにちは' });
       await settle();
-      const msgId = (await getTestPool().query<{ id: string }>(`SELECT id FROM messages WHERE room_id = $1 AND type = 'text'`, [dmId])).rows[0].id;
+      const msgId = await firstTextId(dmId);
       const sc = await connect(c.token);
       sc.emit('message:read', { room_id: dmId, message_ids: [msgId] });
       await settle();
@@ -259,7 +268,7 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       const sc = await connect(c.token, [otherId]);
       sc.emit('message:send', { room_id: otherId, content: 'Cの部屋の投稿' });
       await settle();
-      const foreignId = (await getTestPool().query<{ id: string }>(`SELECT id FROM messages WHERE room_id = $1 AND type = 'text'`, [otherId])).rows[0].id;
+      const foreignId = await firstTextId(otherId);
       const sa = await connect(a.token, [dmId]);
       sa.emit('message:read', { room_id: dmId, message_ids: [foreignId] });
       await settle();
