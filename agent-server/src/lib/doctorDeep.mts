@@ -284,3 +284,13 @@ export async function fetchMediaRefPaths(env: DoctorEnv): Promise<string[] | nul
     return rows.map((r) => r.p);
   });
 }
+
+/**
+ * 構造の見直し 19 (12-14): 今ある部屋の id。★ 読むだけ。引けなければ null (判定側が「確かめていない」と言う)
+ */
+export async function fetchRoomIds(env: DoctorEnv): Promise<Set<string> | null> {
+  return withClient(env, async (c) => {
+    const { rows } = await c.query<{ id: string }>('SELECT id FROM rooms');
+    return new Set(rows.map((r) => r.id));
+  });
+}
