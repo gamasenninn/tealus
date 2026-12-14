@@ -6,6 +6,7 @@ import * as mediasoup from 'mediasoup';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { logger, exitAfterFlush } from './logger.mts';
+import { listenOrExplain } from './startup.mts';
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -723,21 +724,19 @@ async function main(): Promise<void> {
     });
   }, PING_INTERVAL);
 
-  server.listen(config.listenPort, () => {
+  // ★ 12-14: 口が取れないときは WebSocketServer にも error が流れる。受け手が無いと案内を出す前に落ちていた (startup.mts)
+  listenOrExplain(server, wss, config.listenPort, () => {
     logger.info(`Server running at http://localhost:${config.listenPort}`);
-  });
-
-  server.on('error', (err: NodeJS.ErrnoException) => {
+  }, (err) => {
     if (err.code === 'EADDRINUSE') {
-      logger.error(`Port ${config.listenPort} は既に使用中です。`);
+      logger.error(`Port ${config.listenPort} は既に使用中です (古い rtc-server が残っていることが多い)。`);
       logger.error('既存のプロセスを停止してから再起動してください:');
       logger.error(`  Linux/Mac:  lsof -ti:${config.listenPort} | xargs kill -9`);
       logger.error(`  Windows:    netstat -ano | findstr :${config.listenPort}`);
       logger.error('              (PID 確認後 taskkill /F /PID <pid>)');
-      exitAfterFlush(logger, 1);   // ★ 12-14: すぐに exit するとこの行が記録に残らなかった
-      return;
+    } else {
+      logger.error(`RTC Server start error: ${err.message}`);
     }
-    logger.error(`RTC Server start error: ${err.message}`);
     exitAfterFlush(logger, 1);
   });
 }
