@@ -52,8 +52,8 @@
 
   <!-- ④ 確かめ -->
   <rect x="90" y="616" width="400" height="84" rx="10" fill="#FFF4E0" stroke="#C98A1B" stroke-width="2"/>
-  <text x="290" y="643" font-size="17" font-weight="bold" fill="#8A5A0B" text-anchor="middle">④ 確かめ</text>
-  <text x="290" y="666" font-size="13" fill="#333" text-anchor="middle">終わりの条件と突き合わせる</text>
+  <text x="290" y="643" font-size="17" font-weight="bold" fill="#8A5A0B" text-anchor="middle">答えを書く → ④ 確かめ</text>
+  <text x="290" y="666" font-size="13" fill="#333" text-anchor="middle">答えの下書きを、終わりの条件と突き合わせる</text>
   <text x="290" y="688" font-size="12" fill="#555" text-anchor="middle">それでも足りない → 分かった所と分からない所を正直に出す</text>
   <line x1="290" y1="700" x2="290" y2="742" stroke="#3B6EA8" stroke-width="2" marker-end="url(#a-blue)"/>
 
@@ -64,7 +64,7 @@
 
   <!-- 1 手のときの近道 ①→③ (② を飛ばし、③ を 1 手だけ) -->
   <path d="M90,222 L50,222 L50,440 L86,440" fill="none" stroke="#3B6EA8" stroke-width="2" stroke-dasharray="7,4" marker-end="url(#a-blue)"/>
-  <text x="40" y="330" font-size="13" fill="#3B6EA8" text-anchor="middle" transform="rotate(-90 40 330)">1 手: ② を飛ばし ③ を 1 手だけ</text>
+  <text x="40" y="330" font-size="13" fill="#3B6EA8" text-anchor="middle" transform="rotate(-90 40 330)">1 手以内: ② を飛ばして ③ へ</text>
 
   <!-- 作り直し ③→② -->
   <path d="M490,440 L540,440 L540,335 L494,335" fill="none" stroke="#C0473A" stroke-width="2" marker-end="url(#a-red)"/>
@@ -91,7 +91,7 @@
   <rect x="936" y="176" width="150" height="32" rx="16" fill="#FFFFFF" stroke="#3B6EA8"/>
   <text x="1011" y="197" font-size="13" fill="#1F4E7A" text-anchor="middle">Ollama (gemma4 等)</text>
   <text x="716" y="236" font-size="12.5" fill="#444">段ごとに変えられる:</text>
-  <text x="716" y="254" font-size="12.5" fill="#444">①②④・出口はローカル、③ は強いモデル など (§6.5)</text>
+  <text x="716" y="254" font-size="12.5" fill="#444">①②・答えを書く・④ はローカル、③ は強いモデル (§6.5)</text>
 
   <!-- 道具 -->
   <rect x="700" y="280" width="400" height="104" rx="10" fill="#F7F7F9" stroke="#888"/>
