@@ -69,6 +69,14 @@ async function getCodex(): Promise<typeof CodexClass> {
   }
   return CodexCtor;
 }
+/**
+ * テスト専用: Codex の入れ物を差し替える (LH 段階 0、docs/18 §7)。
+ * ★ codex-sdk は動的 import なので Jest の mock が届かず、Codex に渡す直前の前置き全文 (fullPrompt) を見る口がこれしか無い。
+ *   本番からは呼ばない。null で元に戻す (次の getCodex がまた本物を読む)
+ */
+export function _setCodexForTest(ctor: typeof CodexClass | null): void {
+  CodexCtor = ctor;
+}
 
 // ★ #439 Step 5: loadSystemPrompt は lib/systemPrompt.mts へ移した (light.mts と重複していた)。
 
@@ -304,6 +312,48 @@ export interface ProcessLightV2Args {
 }
 
 /**
+ * v2 が Codex に渡す前置き全文 (LH 段階 0 で processLightV2 の中から取り出した。docs/18 §7)。
+ * ★ 中身・並べ方は取り出す前と 1 字も同じ (__tests__/unit/lightV2FullPrompt.test.mts が固定している)。
+ *   CLI (tealus-lh) も同じものを呼んで、本番と同じ前置きを作る (写しを作らない、docs/18 §2 の 2)
+ */
+export function buildLightV2FullPrompt({ prompt, workspacePath, knowledge = true, dbKnowledge = true }: {
+  prompt: string; workspacePath: string; knowledge?: boolean; dbKnowledge?: boolean;   // ★ 型は processLightV2 と同じ (作業場所は必ず渡す。空の文字なら部屋の指示とワークスペースの節が無い)
+}): string {
+  // memory + system prompt 構築
+  // ★ #439 Step 3: 何を載せるかは宣言表 (promptKnowledge) に聞く。
+  //   並べ方 (system → ルーム固有 → 記憶 → organon → 語彙) はここに残す。
+  //   ★★ 表を 1 か所直せば Light v1 / v2 / 委譲が同時に追随する = 片方だけ直る事故が消える。
+  const parts = partsFor('lightV2');
+  let systemPrompt = parts.includes('system') ? loadSystemPrompt() : '';
+  // ルーム固有 Light プロンプト (Light v1 と parity、#258 follow-up)
+  if (parts.includes('roomPrompt') && workspacePath) {
+    // ★ G-1 置き場は workspace の外 (AI が書ける場所から指示を読まない)
+    const roomPrompt = (readRoomConfig(workspacePath, 'light_prompt.md') ?? '').trim();
+    if (roomPrompt) systemPrompt += `\n\n## ルーム固有の指示\n${roomPrompt}`;
+  }
+  if (parts.includes('memory')) {
+    const memory = loadMemoryForPrompt(workspacePath);
+    if (memory) systemPrompt += `\n\n## 記憶\n${memory}`;
+  }
+  // #276 follow-up: organon polyseme.sql_mapping を DB 検索精度向上のため inject
+  if (knowledge && dbKnowledge && parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
+  // vocab inject: STT vocab (別名→正規名) を OCR/文章読みの正規化用に inject (opt-in)
+  if (knowledge && parts.includes('vocab')) systemPrompt += loadVocabForPrompt();
+  if (workspacePath) {
+    const normalizedPath = workspacePath.replace(/\\/g, '/');
+    systemPrompt += `\n\n## ワークスペース\nファイル操作ツールを使う際は、以下のパスを使ってください:\n${normalizedPath}`;
+  }
+
+  // ★ 改善ループ 141: 今日の日付 (v2 には時刻の道具が無い。タスクの期限を「明日まで」から直すときに使う)
+  systemPrompt += `
+
+## 今日
+${todayLine()}`;
+
+  return `${systemPrompt}\n\n---\n\nユーザーの質問: ${prompt}`;
+}
+
+/**
  * Light v2 でメッセージを処理
  */
 export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true }: ProcessLightV2Args): Promise<string | null> {
@@ -344,36 +394,9 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
       apiKey: codexOpts.apiKey, mcpServers: Object.keys(mcp_servers), model: lightModel,
     }));
 
-    // memory + system prompt 構築
-    // ★ #439 Step 3: 何を載せるかは宣言表 (promptKnowledge) に聞く。
-    //   並べ方 (system → ルーム固有 → 記憶 → organon → 語彙) はここに残す。
-    //   ★★ 表を 1 か所直せば Light v1 / v2 / 委譲が同時に追随する = 片方だけ直る事故が消える。
-    const parts = partsFor('lightV2');
-    let systemPrompt = parts.includes('system') ? loadSystemPrompt() : '';
-    // ルーム固有 Light プロンプト (Light v1 と parity、#258 follow-up)
-    if (parts.includes('roomPrompt') && workspacePath) {
-      // ★ G-1 置き場は workspace の外 (AI が書ける場所から指示を読まない)
-      const roomPrompt = (readRoomConfig(workspacePath, 'light_prompt.md') ?? '').trim();
-      if (roomPrompt) systemPrompt += `\n\n## ルーム固有の指示\n${roomPrompt}`;
-    }
-    if (parts.includes('memory')) {
-      const memory = loadMemoryForPrompt(workspacePath);
-      if (memory) systemPrompt += `\n\n## 記憶\n${memory}`;
-    }
-    // #276 follow-up: organon polyseme.sql_mapping を DB 検索精度向上のため inject
-    if (knowledge && dbKnowledge && parts.includes('organon')) systemPrompt += loadOrganonPolysemeForPrompt();
-    // vocab inject: STT vocab (別名→正規名) を OCR/文章読みの正規化用に inject (opt-in)
-    if (knowledge && parts.includes('vocab')) systemPrompt += loadVocabForPrompt();
-    if (workspacePath) {
-      const normalizedPath = workspacePath.replace(/\\/g, '/');
-      systemPrompt += `\n\n## ワークスペース\nファイル操作ツールを使う際は、以下のパスを使ってください:\n${normalizedPath}`;
-    }
-
-    // ★ 改善ループ 141: 今日の日付 (v2 には時刻の道具が無い。タスクの期限を「明日まで」から直すときに使う)
-    systemPrompt += `
-
-## 今日
-${todayLine()}`;
+    // memory + system prompt 構築 → 前置き全文。codex は system prompt を thread option で取らないので、user prompt 先頭に注入
+    // ★ LH 段階 0 で buildLightV2FullPrompt へ取り出した。組み立てる時点 (thread を作る前) は取り出す前と同じ
+    const fullPrompt = buildLightV2FullPrompt({ prompt, workspacePath, knowledge, dbKnowledge });
 
     // thread 開始 (per-message 都度新規)
     // sandboxMode='danger-full-access' を試行: workspace-write + networkAccessEnabled=true
@@ -395,8 +418,6 @@ ${todayLine()}`;
 
     await botApi.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
 
-    // codex は system prompt を thread option で取らないので、user prompt 先頭に注入
-    const fullPrompt = `${systemPrompt}\n\n---\n\nユーザーの質問: ${prompt}`;
 
     const { events } = await thread.runStreamed(fullPrompt);
 
