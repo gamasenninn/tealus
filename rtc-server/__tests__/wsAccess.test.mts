@@ -4,27 +4,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isLocalUnproxied, checkRoomMember, roomAccessNow } from '../wsAccess.mts';
+import { checkRoomMember, roomAccessNow } from '../wsAccess.mts';
 
-const req = (remote: string, headers: Record<string, string> = {}) =>
-  ({ socket: { remoteAddress: remote }, headers }) as unknown as import('node:http').IncomingMessage;
-
-test('★ 鍵なしで入れるのは、同じマシンから直接 (中継を通っていない) だけ', () => {
-  assert.equal(isLocalUnproxied(req('127.0.0.1')), true);
-  assert.equal(isLocalUnproxied(req('::1')), true);
-  assert.equal(isLocalUnproxied(req('::ffff:127.0.0.1')), true);
-});
-
-test('★★ 本体の中継を通ったもの (外から) は、同じマシンからに見えても鍵なしでは入れない', () => {
-  assert.equal(isLocalUnproxied(req('127.0.0.1', { 'x-forwarded-for': '203.0.113.5' })), false);
-  assert.equal(isLocalUnproxied(req('127.0.0.1', { 'cf-ray': 'abc' })), false);
-  assert.equal(isLocalUnproxied(req('127.0.0.1', { 'x-real-ip': '203.0.113.5' })), false);
-  assert.equal(isLocalUnproxied(req('127.0.0.1', { 'cf-connecting-ip': '203.0.113.5' })), false);
-});
-
-test('★★ 社内 LAN の別のマシンからは鍵なしでは入れない', () => {
-  assert.equal(isLocalUnproxied(req('192.168.1.20')), false);
-  assert.equal(isLocalUnproxied(req('10.0.0.2')), false);
+// ★ 12-15 見直し D-1 (小野さん「使っていない」): 鍵なしで入れる例外 (同じマシンから直接 = agent-server の古い読み上げの送り) を消した。
+//   今は鍵が無ければ、どこから来ても断る。例外が戻らないよう、入口の形を文字で確かめる
+test('★ 鍵が無ければ、同じマシンからでも断る (古い読み上げの送りのための例外は消した)', async () => {
+  const mod = await import('../wsAccess.mts') as Record<string, unknown>;
+  assert.equal(mod.isLocalUnproxied, undefined);
+  const src = (await import('node:fs')).readFileSync(new URL('../server.mts', import.meta.url), 'utf8');
+  assert.match(src, /if \(!user\) \{\s*logger\.warn\(`\[WS\] 鍵の無い接続を断りました/);
+  assert.doesNotMatch(src, /createPlainTransport|plainProduce/);
 });
 
 test('★★ メンバーかどうかは本体に聞く: 200 なら入れる、それ以外は断る', async () => {

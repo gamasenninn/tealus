@@ -25,11 +25,8 @@ const PKGS = ['server', 'client', 'dashboard', 'agent-server', 'rtc-server', 'co
  * ★ 例外。★★ **CI で相手の依存も install している組だけ**が入れる。
  *   入れるときは `.github/workflows/test.yml` の該当 step を一緒に直すこと。
  */
-const ALLOWED = new Map<string, string>([
-  // .github/workflows/test.yml: rtc-server-typecheck が
-  //   「Install agent-server dependencies (rtc-server が横断 import)」を持っている
-  ['rtc-server → agent-server', 'test.yml の rtc-server-typecheck が agent-server の依存も install する'],
-]);
+// ★ 12-15 構造の見直し D-1: 唯一の例外 (rtc-server/tts-speak.mts → agent-server の tts-core、古い読み上げの道) を消したので、今は空
+const ALLOWED = new Map<string, string>([]);
 
 const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'logs', 'public', 'tts_samples']);
 function walk(dir: string, out: string[] = []): string[] {

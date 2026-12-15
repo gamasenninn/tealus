@@ -3,7 +3,7 @@
  *
  * ★ なぜ tts-core.mts に足さないか:
  *   ★★ `tts-core.mts` は **rtc-server から横断 import されている唯一の共有面**
- *   (`rtc-server/tts-speak.mts:26`)。★★★ docs/05:423 が「新たな横断依存は増やさない」と決めている。
+ *   (`rtc-server/tts-speak.mts:26`。★ 12-15 に tts-speak ごと消したので、今は横断 import は無い。分けておくのは役割の分担のため)。★★★ docs/05:423 が「新たな横断依存は増やさない」と決めている。
  *   → ★ 別ファイルにして 共有面を広げない。
  *
  * ★★ fetch は注入できる形にする (★ lineBridge.mts と同じ作法)。

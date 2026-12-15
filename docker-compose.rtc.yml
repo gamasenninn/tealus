@@ -1,7 +1,7 @@
 # Tealus rtc-server compose (#188 Phase A optional)
 #
-# 通話 / トランシーバー (PTT) / aivis-cloud TTS の transceiver gateway
-# broadcast を有効化したい user 向け。docker-compose.full.yml に **追加で**
+# 通話 / トランシーバー (PTT) を使いたい user 向け
+# (AI の読み上げを受信機へ流す道は 2026-12-15 に消した)。docker-compose.full.yml に **追加で**
 # 起動する形:
 #
 #   docker compose -f docker-compose.full.yml -f docker-compose.rtc.yml up -d

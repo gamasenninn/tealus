@@ -14,7 +14,7 @@ import os from 'node:os';
 import dns from 'node:dns';
 import jwt from 'jsonwebtoken';
 import url from 'node:url';
-import { isLocalUnproxied, checkRoomMember, roomAccessNow } from './wsAccess.mts';
+import { checkRoomMember, roomAccessNow } from './wsAccess.mts';
 import { transportLabel, watchIceStart } from './transportLog.mts';
 import { closingIsCurrent } from "./peerSocket.mts";
 import { canAddTransport, sameDirectionToClose, MAX_TRANSPORTS_PER_PEER } from "./transportLimit.mts";
@@ -164,7 +164,7 @@ let router!: mediasoup.types.Router;
 
 interface Peer {
   ws: WebSocket | null;
-  transports: Record<string, mediasoup.types.WebRtcTransport | mediasoup.types.PlainTransport>;
+  transports: Record<string, mediasoup.types.WebRtcTransport>;
   producers: Record<string, mediasoup.types.Producer>;
   consumers: Record<string, mediasoup.types.Consumer>;
   reconnectTimer?: NodeJS.Timeout | null;
@@ -283,7 +283,6 @@ interface ClientMessage {
   producerId?: string;
   rtpCapabilities?: mediasoup.types.RtpCapabilities;
   consumerId?: string;
-  ssrc?: number;
 }
 
 interface ServerMessage {
@@ -293,9 +292,10 @@ interface ServerMessage {
 
 // --- WebSocket signaling ---
 function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
-  // JWT 認証。★ 鍵が無い・壊れているのは、同じマシンから直接 (古い読み上げの送り) のときだけ通す (D、2026-10-26)
+  // JWT 認証。鍵が無い・壊れているものは、どこから来ても断る (D、2026-10-26)。
+  // ★ 12-15 見直し D-1: 同じマシンから直接なら鍵なしで通す例外 (古い読み上げの送り) は、使っていないので消した
   const user = authenticateWs(req);
-  if (!user && !isLocalUnproxied(req)) {
+  if (!user) {
     logger.warn(`[WS] 鍵の無い接続を断りました from=${req.socket.remoteAddress}`);
     ws.close(4401, 'unauthorized');
     return;
@@ -529,86 +529,6 @@ function handleWebSocket(ws: WebSocket, req: http.IncomingMessage): void {
           removePeer(roomId!, peerId!);
           peerId = null;
           roomId = null;
-          break;
-        }
-
-        case "createPlainTransport": {
-          // ★ フォーム 9 番 A (12-12): 参加の前は作らない・1 人 4 本まで (createTransport と同じ)
-          const plainPeer = roomId && peerId ? getRoomPeers(roomId).get(peerId) : undefined;
-          if (!plainPeer) {
-            send(ws, { type: "error", message: "not joined" });
-            break;
-          }
-          if (!canAddTransport(plainPeer.transports, plainPeer.pendingTransports ?? 0)) {
-            logger.warn(`[WS] 通り道が上限 (${MAX_TRANSPORTS_PER_PEER} 本) なので断りました: ${peerId}`);
-            send(ws, { type: "error", message: "too many transports" });
-            break;
-          }
-          plainPeer.pendingTransports = (plainPeer.pendingTransports ?? 0) + 1;   // ★ 改善ループ 163 (createTransport と同じ)
-          let transport: mediasoup.types.PlainTransport;
-          try {
-            transport = await router.createPlainTransport({
-              listenIp: { ip: "0.0.0.0", announcedIp: "127.0.0.1" },
-              rtcpMux: true,
-              comedia: true, // 送信元 IP:port を自動検知
-            });
-          } finally {
-            plainPeer.pendingTransports = Math.max(0, (plainPeer.pendingTransports ?? 1) - 1);
-          }
-          if (getRoomPeers(roomId).get(peerId!) !== plainPeer) { transport.close(); break; }   // ★ 改善ループ 164 (上と同じ)
-          plainPeer.transports[transport.id] = transport;
-          transport.observer.once("close", () => { delete plainPeer.transports[transport.id]; });   // ★ 閉じた通り道は数えない
-
-          logger.info(`PlainTransport created: ${transport.id} -> ${transport.tuple.localIp}:${transport.tuple.localPort}`);
-          send(ws, {
-            type: "plainTransportCreated",
-            id: transport.id,
-            ip: transport.tuple.localIp,
-            port: transport.tuple.localPort,
-          });
-          break;
-        }
-
-        case "plainProduce": {
-          // PlainTransport 用の produce — RTP パラメータを直接指定
-          const room = getRoomPeers(roomId);
-          const peer = room.get(peerId!)!;
-          const transport = peer.transports[msg.transportId!];
-          if (!transport) {
-            send(ws, { type: "error", message: "transport not found" });
-            break;
-          }
-
-          const producer = await transport.produce({
-            kind: "audio",
-            rtpParameters: {
-              codecs: [{
-                mimeType: "audio/opus",
-                payloadType: 100,
-                clockRate: 48000,
-                channels: 2,
-                parameters: { minptime: 10, useinbandfec: 1 },
-              }],
-              encodings: [{ ssrc: msg.ssrc || 1111 }],
-            },
-          });
-          peer.producers[producer.id] = producer;
-
-          logger.info(`PlainTransport producer created: ${producer.id} (ssrc=${msg.ssrc || 1111})`);
-          send(ws, { type: "produced", producerId: producer.id, kind: "audio" });
-
-          // Notify other peers
-          for (const [otherId, otherPeer] of room) {
-            if (otherId === peerId) continue;
-            if (otherPeer.ws) {
-              send(otherPeer.ws, {
-                type: "newProducer",
-                producerId: producer.id,
-                producerPeerId: peerId,
-                kind: "audio",
-              });
-            }
-          }
           break;
         }
 

@@ -1,12 +1,9 @@
 /**
  * TTS 読み上げモジュール (#154)
  *
- * Aivis Cloud API で音声合成し、PlainTransport でトランシーバーに送信する。
- * agent-server から直接呼べるライブラリ。
- * 合成・送信の実装は tts-core.js に集約（rtc-server の CLI と共有）。
+ * 音声を合成し (Aivis / OpenAI / Gemini)、Socket.IO で部屋の画面に配る。合成の Aivis の部分は tts-core.mts。
+ * ★ 12-15 構造の見直し D-1: 通話 (mediasoup) の PlainTransport へ流す古い道 (TTS_BROADCAST_MEDIASOUP) は消した
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import * as ttsCore from './tts-core.mts';
 import { synthesizeOpenai } from './tts-openai.mts';
 import { synthesizeGemini } from './tts-gemini.mts';
@@ -18,13 +15,11 @@ import { pushTtsSpeak, pushTtsAudio } from './botApi.mts';
 
 const AIVIS_API_KEY = process.env.AIVIS_API_KEY;
 const MODEL_UUID = process.env.AIVIS_MODEL_UUID || "f5017410-fbb5-49e1-97cb-e785f42e15f5";
-const RTC_PORT = process.env.RTC_PORT || 3100;
 const TTS_ENABLED = process.env.TTS_ENABLED !== "false"; // デフォルト ON
 const MAX_LENGTH = parseInt(process.env.TTS_MAX_LENGTH || "500", 10);
 // Aivis Cloud TTS API の文字数上限 (超過すると 422 string_too_long で合成失敗)。
 // truncate 設定に関わらず常に enforce する hard cap。
 const HARD_LIMIT = parseInt(process.env.TTS_HARD_LIMIT || "3000", 10);
-const SSRC = 1111;
 // ★ #444: OpenAI TTS の既定。★★ voice は会話モード (Realtime) の既定と同じ marin に揃える。
 const OPENAI_TTS_MODEL = process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts';
 const OPENAI_TTS_VOICE = process.env.OPENAI_TTS_VOICE || 'marin';
@@ -173,21 +168,6 @@ export async function synthesizeByEngine(
   return { buffer: await synthesize(text, modelUuid), contentType: 'audio/wav' };
 }
 
-/**
- * PlainTransport で RTP 送信（tts-core の薄いラッパー）
- */
-function sendViaPlainTransport(wavPath: string, roomId: string): Promise<number | null> {
-  return ttsCore.sendViaPlainTransport(wavPath, roomId, {
-    rtcPort: RTC_PORT,
-    ssrc: SSRC,
-  });
-}
-
-
-// TTS_BROADCAST_MEDIASOUP=true なら Aivis 合成 WAV を mediasoup PlainTransport
-// でも broadcast (transceiver gateway 受信機向けの legacy 互換)。default false。
-const BROADCAST_MEDIASOUP = process.env.TTS_BROADCAST_MEDIASOUP === 'true';
-
 // --- キュー管理（同時読み上げ防止）---
 interface QueueItem {
   roomId: string;
@@ -251,24 +231,7 @@ async function processQueue(): Promise<void> {
       } catch (e2) {
         logger.warn(`[TTS] browser fallback also failed: ${e2 instanceof Error ? e2.message : String(e2)}`);
       }
-      // mediasoup 並走も意味がないので skip
       continue;
-    }
-
-    // Optional: mediasoup broadcast (TTS_BROADCAST_MEDIASOUP=true、transceiver gateway 受信機向け)
-    // ★ #444: mediasoup 経路は .wav 前提 (tmp file の拡張子が固定)。wav 以外は流さない。
-    if (BROADCAST_MEDIASOUP && contentType.startsWith('audio/wav')) {
-      const tmpFile = path.join(import.meta.dirname, `../../.tts-tmp-${Date.now()}.wav`);
-      try {
-        fs.writeFileSync(tmpFile, wavBuf);
-        await sendViaPlainTransport(tmpFile, roomId);
-        logger.info(`[TTS] mediasoup 配信完了 → room ${roomId}`);
-      } catch (err) {
-        // mediasoup 失敗は warning のみ — 主経路 (Socket.IO) は成功している
-        logger.warn(`[TTS] mediasoup 配信失敗 (Socket.IO は成功): ${errorText(err)}`);
-      } finally {
-        try { fs.unlinkSync(tmpFile); } catch {}
-      }
     }
   }
 
@@ -283,7 +246,6 @@ async function processQueue(): Promise<void> {
  *   - 'browser'     : Socket.IO 'tts:speak' で text を配信、各 client が Web Speech API で発声
  *   - 'aivis-cloud' : agent-server で WAV 合成 → server に POST → Socket.IO 'tts:audio' で URL 配信
  *                     → 各 client が <audio> で再生 (rtc-server 不要、#189)
- *                     TTS_BROADCAST_MEDIASOUP=true なら並行で mediasoup 配信も (legacy)
  *   - 'none'        : 何もしない
  *
  * Aivis 合成 / Socket.IO 配信が失敗した場合は browser TTS (text 経由) に fallback。

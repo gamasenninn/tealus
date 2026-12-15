@@ -71,16 +71,8 @@ PUBLIC_IP=               # 外部 access するなら公開 IP
 # JWT (server / agent-server と同一値必須)
 JWT_SECRET=<server/.env と同じ値>
 
-# Tealus API (TTS reader bot で使う)
+# Tealus API (入口で部屋のメンバーかを本体に聞く)
 TEALUS_API_URL=http://localhost:3000
-
-# Aivis TTS reader bot (optional、トランシーバー機能で使う)
-# AIVIS_API_KEY=
-# AIVIS_MODEL_UUID=f5017410-fbb5-49e1-97cb-e785f42e15f5
-# TTS_READER_BOT_ID=
-# TTS_READER_BOT_PASS=
-# TTS_READER_ROOMS=              # comma-separated room IDs
-# TTS_READER_WATCH=false
 ```
 
 ### `JWT_SECRET` の重要性
@@ -171,22 +163,9 @@ sudo ufw allow 10000:10100/tcp
 
 ---
 
-## ステップ 6. (Optional) TTS reader bot — トランシーバー機能用
+## ステップ 6. (消した) TTS reader bot
 
-mediasoup のトランシーバー受信機 (専用 hardware) が居る環境で、AI の TTS 音声をその受信機に配信する場合のみ設定。
-
-`.env`:
-
-```ini
-AIVIS_API_KEY=<Aivis API key>
-TTS_READER_BOT_ID=tts_reader      # bot user の login_id (admin で作成)
-TTS_READER_BOT_PASS=<password>
-TTS_READER_ROOMS=room-uuid-1,room-uuid-2
-TTS_READER_WATCH=true             # メッセージ流入時に自動 TTS 配信
-TTS_READER_MAX_LENGTH=500
-```
-
-> 通常の TTS は server 経由 Socket.IO blob で配信 (rtc-server 不要)。**transceiver gateway 受信機を運用している環境のみ** mediasoup 配信が必要。
+AI の読み上げを mediasoup の受信機へ流す道 (`tts-reader`・`tts-speak`・`TTS_READER_*`) は 2026-12-15 に消しました (見直し D-1)。読み上げはブラウザに Socket.IO で配る形だけです (rtc-server 不要)。
 
 ---
 

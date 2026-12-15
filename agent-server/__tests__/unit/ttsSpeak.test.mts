@@ -9,7 +9,7 @@
  *   - aivis-cloud + AIVIS_API_KEY なし → pushTtsSpeak fallback
  *   - none → no-op
  *
- * TTS_BROADCAST_MEDIASOUP=true 時は sendViaPlainTransport も並走。
+ * 通話 (mediasoup) へ流す古い道は 12-15 に消した (TTS_BROADCAST_MEDIASOUP が残っていても流さない)。
  */
 
 jest.mock('../../src/lib/logger.mts', () => ({ logger: {
@@ -98,7 +98,7 @@ describe('ttsSpeak speakMessage', () => {
     // ★ #444: contentType を明示して渡すようになった。★★ aivis 側は wav のまま (回帰の見張り)
     expect(mockPushTtsAudio).toHaveBeenCalledWith('room-1', expect.any(Buffer), 'audio/wav');
     expect(mockPushTtsSpeak).not.toHaveBeenCalled();
-    expect(mockSendViaPlainTransport).not.toHaveBeenCalled(); // BROADCAST_MEDIASOUP デフォルト false
+    expect(mockSendViaPlainTransport).not.toHaveBeenCalled();
   });
 
   test('★ 書いた人を渡されたら、配る口にも渡す (本人の端末では読まない。2026-12-12 フォーム 7 番 A)', async () => {
@@ -155,7 +155,8 @@ describe('ttsSpeak speakMessage', () => {
     expect(mockPushTtsSpeak).toHaveBeenCalledWith('room-1', 'テスト');
   });
 
-  test('TTS_BROADCAST_MEDIASOUP=true → pushTtsAudio + sendViaPlainTransport の両方', async () => {
+  // ★ 12-15 構造の見直し D-1 (小野さん「使っていない」): 通話 (mediasoup) へ流す古い道は消した。昔の設定が残っていても流さない
+  test('★ TTS_BROADCAST_MEDIASOUP=true が残っていても、通話へは流さず Socket.IO だけ', async () => {
     process.env.AIVIS_API_KEY = 'test-key';
     process.env.TTS_BROADCAST_MEDIASOUP = 'true';
     jest.doMock('../../src/config.mts', () => ({ TTS_PROVIDER: 'aivis-cloud' }));
@@ -164,7 +165,9 @@ describe('ttsSpeak speakMessage', () => {
     await flushAsync(50);
 
     expect(mockPushTtsAudio).toHaveBeenCalled();
-    expect(mockSendViaPlainTransport).toHaveBeenCalled();
+    expect(mockSendViaPlainTransport).not.toHaveBeenCalled();
+    const core = jest.requireActual('../../src/lib/tts-core.mts') as Record<string, unknown>;
+    expect(core.sendViaPlainTransport).toBeUndefined();
   });
 
   test('TTS_PROVIDER=none → 何もしない', async () => {

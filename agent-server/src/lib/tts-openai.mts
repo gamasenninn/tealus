@@ -3,7 +3,7 @@
  *
  * ★★★★ **`tts-core.mts` には足さない。**
  *   `tts-core.mts` は **rtc-server から横断 import されている唯一の共有面**
- *   (`rtc-server/tts-speak.mts:26`)。★ docs/05:423 が「新たな横断依存は増やさない」と決めているので、
+ *   (`rtc-server/tts-speak.mts:26`。★ 12-15 に tts-speak ごと消したので、今は横断 import は無い。分けておくのは役割の分担のため)。★ docs/05:423 が「新たな横断依存は増やさない」と決めているので、
  *   ★★ 別ファイルにして共有面を広げない。
  *
  * ★ 既定の voice は **marin** —— ★★ 会話モード (Realtime) が既定で鳴らしている voice と同じ。

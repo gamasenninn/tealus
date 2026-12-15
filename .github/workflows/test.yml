@@ -267,12 +267,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: rtc-server/package-lock.json
 
-      # rtc-server/tts-speak.mts は agent-server/src/lib/tts-core.mts を横断 import するため
-      # tsc の型解決に agent-server の deps (ws 等) が必要。両方 install する。
-      - name: Install agent-server dependencies (rtc-server が横断 import)
-        working-directory: agent-server
-        run: npm ci
-
       # ★ 2026-12-11 (#647): mediasoup を 3.34.1 に上げたので、runner (kernel 7) 用の用意済みの worker を取ってくる。
       #   それまでは 3.19.19 に kernel 7 用が無く、MEDIASOUP_WORKER_BIN で取得とビルドを飛ばしていた (11-09)
       - name: Install rtc-server dependencies

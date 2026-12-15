@@ -20,7 +20,6 @@ const PKGS = ['server', 'client', 'dashboard', 'agent-server', 'rtc-server', 'co
 const CROSS_EXCEPTIONS = new Map<string, string>([
   ['agent-server/src/lib/doctorDeep.mts → server', 'doctor は手元でしか動かない確かめの道具。本体の migration・トリガーの読み方をそのまま使う'],
   ['agent-server/src/lib/doctorBackup.mts → server', '同上 (バックアップの記録の読み方)'],
-  ['rtc-server/tts-speak.mts → agent-server', '古い読み上げの道。使っているかを小野さんに聞く件 (構造の見直し D)。test.yml が agent-server の依存も入れている'],
 ]);
 
 const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'logs', 'public', 'tts_samples']);

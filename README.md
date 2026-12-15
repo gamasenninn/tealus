@@ -418,7 +418,6 @@ server は rtc-server の `/health` を 30 秒ごとに poll し、状態変化�
 | AI 生成スタンプ / TODO / 検索 / メンション / リアクション | ✅ | ✅ |
 | 通話 / ビデオ通話 | ✅ | ❌ ボタン非表示 |
 | トランシーバー (PTT) | ✅ | ❌ ボタン非表示 |
-| トランシーバーゲート受信機 (専用 hardware、mediasoup PlainTransport listen) | ✅ (TTS_BROADCAST_MEDIASOUP=true) | ❌ |
 
 **Plan B-1 (rtc 抜き) で起動した場合**: 通話 / トランシーバーボタンは非表示、それ以外は **品質劣化なしで全機能動作**。Aivis 高品質音声も agent-server で合成された WAV を Socket.IO 経由で配信するため聞こえます。テキスト + AI 中心の運用ではゼロ妥協で動きます。
 
@@ -507,7 +506,7 @@ tealus/
 │   │   ├── webhook/           # server からの message webhook 受信 → dispatcher
 │   │   ├── mcp/               # ルームごとの MCP 接続管理
 │   │   ├── memory/, context/  # ファイルメモリ・セッション管理
-│   │   ├── lib/               # tts-core, ttsSpeak, botApi
+│   │   ├── lib/               # ttsSpeak, tts-core (Aivis 合成), botApi
 │   │   └── routes/            # /public-config, /tts, /logs, /settings (ダッシュボード用)
 │   └── __tests__/
 │
@@ -517,9 +516,8 @@ tealus/
 ├── mcp-server/                # 移転先案内のみ (実装は独立 repo gamasenninn/tealus-mcp へ)
 │
 ├── rtc-server/                # mediasoup SFU（音声/ビデオ通話、トランシーバー、TTS 配信）
-│   ├── server.mts             # signaling + PlainTransport
+│   ├── server.mts             # signaling
 │   ├── src/                   # ルーム・transport・consumer 管理
-│   └── tts-speak.mts          # CLI: テキスト → Aivis Cloud → mediasoup 配信
 │
 ├── scripts/                   # CLI ツール群
 │   ├── tealus-cli.ts          # メッセージ送信・音声ファイルアップロード（--watch 対応）
