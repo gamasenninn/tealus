@@ -1,0 +1,120 @@
+/**
+ * LH 段階 0 (docs/18 §7 の 0) — CLI の run: 今の v2 を試験の部屋で 1 回流し、答えと記録を手元に残す。
+ * ★ 守り (どれか 1 つでも欠けたら走らない):
+ *   - 鍵の口から頼んだ人の「書かない鍵」(中継の URL) をもらえなければ走らない (自分で鍵を作ると絞らない口に落ちる、docs/18 §4.7)
+ *   - --as の人がその部屋のメンバーでなければ走らない (入口はアシスタントの口座で直近を読むので、確かめないと #564 を回り込める)
+ *   - v2 には noWrite (read-only・シェル止め)・出口 (部屋に出さない)・記録の移し先 (本番の部屋の置き場に混ぜない) を必ず渡す
+ * ★ 依頼文は本番と同じ部品 (assembleLightRequest) で作る (写しを作らない)
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+jest.mock('../../src/lib/logger.mts', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+
+import { parseRunArgs, runOnce, type RunDeps } from '../../src/lh/run.mts';
+import { currentRequester } from '../../src/lib/requesterContext.mts';
+
+const ROOM = 'aaaaaaaa-1111-4111-8111-111111111111';
+const AS = 'bbbbbbbb-2222-4222-8222-222222222222';
+
+describe('引数', () => {
+  it('部屋・頼んだ人・依頼文を読む', () => {
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--as-name', '試験A', '今日は何日?'])).toEqual({ room: ROOM, as: AS, asName: '試験A', prompt: '今日は何日?' });
+  });
+  it('★ --as が無ければ走らない (頼んだ人に絞れない)', () => {
+    expect(parseRunArgs(['--room', ROOM, '今日は何日?'])).toEqual({ error: expect.stringMatching(/--as/) });
+  });
+  it('--room・依頼文が無ければ走らない', () => {
+    expect(parseRunArgs(['--as', AS, 'q'])).toEqual({ error: expect.stringMatching(/--room/) });
+    expect(parseRunArgs(['--room', ROOM, '--as', AS])).toEqual({ error: expect.stringMatching(/依頼文/) });
+  });
+});
+
+describe('runOnce', () => {
+  let root: string;
+  let ws: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'lhrun-'));
+    ws = fs.mkdtempSync(path.join(os.tmpdir(), 'lhws-'));
+  });
+  afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(ws, { recursive: true, force: true }); });
+
+  const deps = (over: Partial<RunDeps> = {}) => {
+    const calls: { process?: any; requesterInside?: string | null; assemble?: any } = {};
+    const d: RunDeps = {
+      fetchKey: async () => ({ url: 'http://127.0.0.1:4000/tealus-scoped/KEY' }),
+      isRoomMember: async () => true,
+      workspacePathFor: () => path.join(ws, 'agent', ROOM),
+      assemble: async (a) => { calls.assemble = a; return { prompt: '<<依頼文>>', knowledge: false, dbKnowledge: false }; },
+      processLight: async (a) => {
+        calls.process = a;
+        calls.requesterInside = currentRequester();
+        await a.output!.pushStatus(a.roomId, 'thinking', '考え中...');
+        await a.output!.pushMessage(a.roomId, '答えです');
+        return '答えです';
+      },
+      warm: async () => {},
+      recordRoot: root,
+      now: () => new Date('2026-12-15T09:30:00.000Z'),
+      ...over,
+    };
+    return { d, calls };
+  };
+  const args = { room: ROOM, as: AS, asName: '試験A', prompt: '今日は何日?' };
+
+  it('★ 鍵がもらえなければ走らない (v2 を呼ばない)', async () => {
+    const { d, calls } = deps({ fetchKey: async () => { throw new Error('404'); } });
+    await expect(runOnce(args, d)).rejects.toThrow(/鍵/);
+    expect(calls.process).toBeUndefined();
+  });
+
+  it('★ --as の人が部屋のメンバーでなければ走らない', async () => {
+    const { d, calls } = deps({ isRoomMember: async () => false });
+    await expect(runOnce(args, d)).rejects.toThrow(/メンバー/);
+    expect(calls.process).toBeUndefined();
+    expect(calls.assemble).toBeUndefined();   // 直近を読む前に止まる
+  });
+
+  it('★ v2 には noWrite・出口・記録の移し先・鍵の口の URL を渡し、頼んだ人として走らせる', async () => {
+    const { d, calls } = deps();
+    const r = await runOnce(args, d);
+    expect(calls.process).toMatchObject({
+      roomId: ROOM, prompt: '<<依頼文>>', workspacePath: path.join(ws, 'agent', ROOM),
+      knowledge: false, dbKnowledge: false, noWrite: true, suppressAutoPost: false,
+      tealusApiUrl: 'http://127.0.0.1:4000/tealus-scoped/KEY',
+    });
+    expect(calls.process.output).toBeDefined();
+    expect(calls.process.rolloutDir).toBe(r.recordDir);
+    expect(r.recordDir.startsWith(path.join(root, 'runs'))).toBe(true);
+    expect(calls.requesterInside).toBe(AS);
+    expect(r.answer).toBe('答えです');
+  });
+
+  it('依頼文は本番と同じ部品で作る (依頼の投稿は CLI が作った形。送り主は --as の人)', async () => {
+    const { d, calls } = deps();
+    await runOnce(args, d);
+    expect(calls.assemble).toMatchObject({
+      roomId: ROOM, userPrompt: '今日は何日?', workspacePath: path.join(ws, 'agent', ROOM),
+      message: { type: 'text', content: '今日は何日?', created_at: '2026-12-15T09:30:00.000Z', sender: { id: AS, display_name: '試験A' } },
+    });
+  });
+
+  it('作業場所のフォルダが無ければ作る (文脈の取得を通さないので、新しい試験の部屋には無い)', async () => {
+    const { d } = deps();
+    await runOnce(args, d);
+    expect(fs.existsSync(path.join(ws, 'agent', ROOM))).toBe(true);
+  });
+
+  it('記録: 依頼文・答え・部屋に出るはずだったもの・設定を残す', async () => {
+    const { d } = deps();
+    const r = await runOnce(args, d);
+    expect(fs.readFileSync(path.join(r.recordDir, 'request.md'), 'utf8')).toBe('<<依頼文>>');
+    expect(fs.readFileSync(path.join(r.recordDir, 'answer.md'), 'utf8')).toBe('答えです');
+    const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+    expect(meta).toMatchObject({ room: ROOM, as: AS, knowledge: false, dbKnowledge: false, noWrite: true });
+    expect(meta.posts).toEqual([{ kind: 'status', status: 'thinking', message: '考え中...' }, { kind: 'message', content: '答えです' }]);
+    expect(typeof meta.seconds).toBe('number');
+  });
+});

@@ -223,7 +223,7 @@ function withStartupDefaults(def: CodexConfigObject, waitUntilReady: boolean): C
   return d as CodexConfigObject;
 }
 
-export function buildLightV2McpConfig(workspacePath: string | undefined): Record<string, CodexConfigObject> {
+export function buildLightV2McpConfig(workspacePath: string | undefined, { tealusApiUrl }: { tealusApiUrl?: string } = {}): Record<string, CodexConfigObject> {
   const mcp_servers: Record<string, CodexConfigObject> = {};
 
   // 1. Tealus MCP
@@ -240,7 +240,8 @@ export function buildLightV2McpConfig(workspacePath: string | undefined): Record
       startup_timeout_sec: MCP_STARTUP_TIMEOUT_SEC,
       env: {
         // ★ #564 依頼した人がいれば中継 (/tealus-scoped/<鍵>) に向ける = 本体がその人の部屋だけに絞る
-        TEALUS_API_URL: tealusApiUrlForCurrentRequester(),
+        // ★ LH 段階 0: CLI は鍵の口でもらった中継の URL を渡す (自分で作った鍵は agent-server の中継が知らない)
+        TEALUS_API_URL: tealusApiUrl ?? tealusApiUrlForCurrentRequester(),
         TEALUS_USER_ID: config.TEALUS_BOT_ID,
         TEALUS_PASSWORD: config.TEALUS_BOT_PASS,
         ...tealusMcpToolEnv(),   // ★ #580 画像生成・PDF の vision の鍵 (3 か所で同じ一覧)
@@ -358,6 +359,8 @@ export interface ProcessLightV2Args {
    * ★ 試験の CLI は ~/.tealus/local-harness/ の下を渡し、試験の分を本番の部屋の記録に混ぜない (docs/18 §8 の 11)
    */
   rolloutDir?: string;
+  /** tealus の道具の接続先 (LH の CLI が鍵の口でもらった中継の URL)。渡さなければ今までどおり (依頼した人がいれば中継) */
+  tealusApiUrl?: string;
 }
 
 /** v2 が部屋に出すときに使う 2 つ (botApi と同じ形) */
@@ -411,7 +414,7 @@ ${todayLine()}`;
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false, rolloutDir }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false, rolloutDir, tealusApiUrl }: ProcessLightV2Args): Promise<string | null> {
   // ★ LH 段階 0: 部屋に出すもの (途中表示・答え・失敗の知らせ) は全部この出口を通す。渡されなければ部屋 (botApi) へ
   const out: LightV2Output = output ?? { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
   let lastAgentMessage: string | null = null;
@@ -441,7 +444,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     //
     // Light v1 / Router は依然 OPENAI_API_KEY を使うため、env 自体は unset しない。
     // Light v2 だけ subscription に向けるには LIGHTV2_AUTH=subscription を設定。
-    const mcp_servers = buildLightV2McpConfig(workspacePath);
+    const mcp_servers = buildLightV2McpConfig(workspacePath, { tealusApiUrl });
     const codexOpts = noWrite
       ? buildLightV2NoWriteCodexOptions(buildLightV2CodexOptions(mcp_servers), readUserCodexMcpServerNames())
       : buildLightV2CodexOptions(mcp_servers);

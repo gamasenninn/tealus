@@ -231,6 +231,16 @@ describe('道具 (tealus-mcp) の接続先', () => {
       expect(rc.requesterForToken(url.split('/').pop()!)).toBe(U);
     });
   });
+
+  // ★ LH 段階 0: CLI は別のプロセスなので、自分で作った鍵は agent-server の中継が知らない。鍵の口でもらった中継の URL をそのまま使う
+  it('★ 接続先を渡すと (LH の CLI)、依頼した人がいてもいなくても、それを使う', async () => {
+    const { build, rc } = load();
+    const given = 'http://127.0.0.1:4000/tealus-scoped/abc';
+    expect((build(undefined, { tealusApiUrl: given }) as Record<string, { env?: Record<string, string> }>).tealus.env!.TEALUS_API_URL).toBe(given);
+    await rc.runAsRequester(U, async () => {
+      expect((build(undefined, { tealusApiUrl: given }) as Record<string, { env?: Record<string, string> }>).tealus.env!.TEALUS_API_URL).toBe(given);
+    });
+  });
 });
 
 describe('中継は外からの要求を受けない (#564)', () => {

@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "license-check": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary",
     "license-fail-on-gpl": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --failOn 'GPL;AGPL-1.0;AGPL-3.0'",
-    "doctor": "node scripts/doctor.mts"
+    "doctor": "node scripts/doctor.mts",
+    "lh": "node src/lh/run.mts"
   },
   "dependencies": {
     "@openai/agents": "^0.8.3",
