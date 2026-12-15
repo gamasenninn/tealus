@@ -11,7 +11,7 @@ import request from 'supertest';
 
 jest.mock('../../src/lib/logger.mts', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
-import { runAsRequester, currentRequester, withCurrentRequester, issueScopedToken, requesterForToken } from '../../src/lib/requesterContext.mts';
+import { runAsRequester, currentRequester, withCurrentRequester, issueScopedToken, requesterForToken, scopedTokenInfo } from '../../src/lib/requesterContext.mts';
 import { createScopedProxy } from '../../src/routes/scopedProxy.mts';
 import { buildLightV2McpConfig } from '../../src/agents/lightV2.mts';
 import * as config from '../../src/config.mts';
@@ -112,6 +112,72 @@ describe('中継 /tealus-scoped/<鍵>/', () => {
     const res = await request(appWith()).get('/tealus-scoped/0000/api/bot/rooms');
     expect(res.status).toBe(403);
     expect(seen).toHaveLength(0);
+  });
+
+  it('ふつうの鍵は書く要求 (投稿など) もそのまま流す (本番の便)', async () => {
+    const t = issueScopedToken(U);
+    await request(appWith()).post(`/tealus-scoped/${t}/api/bot/push`).send({ room_id: 'r', content: 'x' });
+    expect(seen[0]).toMatchObject({ url: '/api/bot/push', method: 'POST' });
+  });
+});
+
+// ★ LH 段階 0 (docs/18 §4.7「試験で本物の部屋に書かない」): 試験の CLI に出す鍵は「書かない鍵」。
+//   読む要求 (GET・HEAD) と道具のログイン (POST /api/auth/login) だけ本体へ流し、ほかの書く要求は流さずに記録して
+//   「書いたことにして」返す。v2 (Codex) が道具を動かすのでハーネスでは止められない分を、中継で止める
+describe('書かない鍵 (LH の試験)', () => {
+  let upstream: http.Server;
+  let seen: { url?: string; method?: string }[] = [];
+  let base: string;
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        seen.push({ url: req.url, method: req.method });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      });
+    });
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+    base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+  });
+  afterAll(() => { upstream.close(); });
+  beforeEach(() => { seen = []; });
+  const appWith = () => { const a = express(); a.use('/tealus-scoped', createScopedProxy({ upstream: () => base })); return a; };
+
+  it('鍵に「書かない」の印が残る (ふつうの鍵には付かない)', () => {
+    expect(scopedTokenInfo(issueScopedToken(U, { dryRun: true }))).toEqual({ requesterId: U, dryRun: true });
+    expect(scopedTokenInfo(issueScopedToken(U))).toEqual({ requesterId: U, dryRun: false });
+    expect(scopedTokenInfo('deadbeef')).toBeNull();
+  });
+
+  it('読む要求は本体へ流す', async () => {
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith()).get(`/tealus-scoped/${t}/api/bot/messages?room_id=x`);
+    expect(res.status).toBe(200);
+    expect(seen).toEqual([{ url: '/api/bot/messages?room_id=x', method: 'GET' }]);
+  });
+
+  it('★ 道具のログイン (POST /api/auth/login) は流す (流さないと道具が何も読めない)', async () => {
+    const t = issueScopedToken(U, { dryRun: true });
+    await request(appWith()).post(`/tealus-scoped/${t}/api/auth/login`).send({ login_id: 'a', password: 'b' });
+    expect(seen).toEqual([{ url: '/api/auth/login', method: 'POST' }]);
+  });
+
+  it.each([
+    ['post', '/api/bot/push'],
+    ['post', '/api/bot/mark-read'],
+    ['post', '/api/bot/tasks'],
+    ['patch', '/api/bot/tasks/12'],
+    ['put', '/api/rooms/r/messages/m'],
+    ['delete', '/api/rooms/r'],
+    ['post', '/api/auth/login%2f..%2f..%2fbot%2fpush'],   // ログインの道に見せかけた書く要求 (生の .. は送る側が畳むので符号化して送る)
+  ] as const)('★ 書く要求 (%s %s) は本体へ流さず、書いたことにして 200 を返す', async (m, p) => {
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith())[m](`/tealus-scoped/${t}${p}`).send({ x: 1 });
+    expect(seen).toEqual([]);
+    if (p.includes('%2f')) { expect(res.status).toBe(403); return; }   // 崩れた道はそもそも断る
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ dry_run: true });
   });
 });
 

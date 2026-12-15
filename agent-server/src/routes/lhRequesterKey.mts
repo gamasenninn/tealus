@@ -11,6 +11,7 @@
  *   5. 本体側も /agent-api/lh を断る (server/src/app.mts) — 2 重
  * ★ 鍵は 15 分で切れる (requesterContext の既定)。CLI は便ごとに取り直す (eval は 15 分を超える)
  * ★ 出したことは記録に残す (誰の鍵か。鍵そのものは書かない)
+ * ★ 出す鍵はいつも「書かない鍵」: 中継は読む要求と道具のログインだけ本体へ流す (lib/requesterContext.mts の dryRun)
  */
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -31,7 +32,7 @@ function sameSecret(given: string, expected: string): boolean {
 export function createLhRequesterKeyRoute({ secret, allowedUserIds, issue, scopedBase }: {
   secret: () => string;
   allowedUserIds: () => string[];
-  issue: (requesterId: string) => string;
+  issue: (requesterId: string, opts: { dryRun: boolean }) => string;
   scopedBase: () => string;
 }): express.Router {
   const router = express.Router();
@@ -63,8 +64,9 @@ export function createLhRequesterKeyRoute({ secret, allowedUserIds, issue, scope
       res.status(403).json({ error: '試験の口座にだけ鍵を出します' });
       return;
     }
-    const token = issue(userId);
-    logger.info(`[LH] 鍵の口: 頼んだ人の鍵を 1 本出しました (user=${userId}・${TTL_SEC / 60} 分)`);
+    // ★ 出すのはいつも「書かない鍵」(試験で本物の部屋に書かない、docs/18 §4.7)。本物に書く鍵を出す形 (chat) は決めてから
+    const token = issue(userId, { dryRun: true });
+    logger.info(`[LH] 鍵の口: 頼んだ人の書かない鍵を 1 本出しました (user=${userId}・${TTL_SEC / 60} 分)`);
     res.json({ url: `${scopedBase()}/${token}`, expires_in_sec: TTL_SEC });
   });
   return router;

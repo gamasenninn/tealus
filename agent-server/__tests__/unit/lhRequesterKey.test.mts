@@ -18,15 +18,16 @@ const OTHER_USER = '22222222-2222-4222-8222-222222222222';
 
 function makeApp(over: { secret?: string; allowed?: string[] } = {}) {
   const issued: string[] = [];
+  const dryRuns: boolean[] = [];
   const app = express();
   app.use(express.json());
   app.use('/lh', createLhRequesterKeyRoute({
     secret: () => over.secret ?? 'aikotoba-0123456789abcdef',
     allowedUserIds: () => over.allowed ?? [TEST_USER],
-    issue: (id: string) => { issued.push(id); return 'tok-' + id.slice(0, 4); },
+    issue: (id: string, opts: { dryRun: boolean }) => { issued.push(id); dryRuns.push(opts.dryRun); return 'tok-' + id.slice(0, 4); },
     scopedBase: () => 'http://127.0.0.1:4000/tealus-scoped',
   }));
-  return { app, issued };
+  return { app, issued, dryRuns };
 }
 const post = (app: express.Express, body: unknown, headers: Record<string, string> = { 'x-lh-secret': 'aikotoba-0123456789abcdef' }) => {
   let r = request(app).post('/lh/requester-key');
@@ -42,6 +43,12 @@ describe('LH: CLI に頼んだ人の鍵を出す口', () => {
     expect(res.body.url).toBe('http://127.0.0.1:4000/tealus-scoped/tok-1111');
     expect(res.body.expires_in_sec).toBe(15 * 60);
     expect(issued).toEqual([TEST_USER]);
+  });
+
+  it('★ 出す鍵はいつも「書かない鍵」(試験で本物の部屋に書かない、docs/18 §4.7)', async () => {
+    const { app, dryRuns } = makeApp();
+    await post(app, { user_id: TEST_USER });
+    expect(dryRuns).toEqual([true]);
   });
 
   it('★ 合言葉が設定されていなければ口ごと無い (404)。鍵は出さない', async () => {

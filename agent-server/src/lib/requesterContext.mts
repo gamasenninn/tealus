@@ -29,18 +29,26 @@ export function withCurrentRequester<A extends unknown[], R>(fn: (...args: A) =>
 }
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000;
-const tokens = new Map<string, { requesterId: string; expiresAt: number }>();
+const tokens = new Map<string, { requesterId: string; expiresAt: number; dryRun: boolean }>();
 
-export function issueScopedToken(requesterId: string, { now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}): string {
+/**
+ * ★ dryRun (LH 段階 0、docs/18 §4.7): 「書かない鍵」。中継は読む要求と道具のログインだけ本体へ流し、
+ *   書く要求は流さずに「書いたことにして」返す (試験の CLI が本物の部屋に書かないため。routes/scopedProxy.mts)
+ */
+export function issueScopedToken(requesterId: string, { now = Date.now(), ttlMs = DEFAULT_TTL_MS, dryRun = false } = {}): string {
   for (const [t, v] of tokens) if (v.expiresAt <= now) tokens.delete(t);   // 期限切れを掃除 (溜めない)
   const token = crypto.randomBytes(24).toString('hex');
-  tokens.set(token, { requesterId, expiresAt: now + ttlMs });
+  tokens.set(token, { requesterId, expiresAt: now + ttlMs, dryRun });
   return token;
 }
 
-export function requesterForToken(token: string, now = Date.now()): string | null {
+export function scopedTokenInfo(token: string, now = Date.now()): { requesterId: string; dryRun: boolean } | null {
   const v = tokens.get(token);
-  return v && v.expiresAt > now ? v.requesterId : null;
+  return v && v.expiresAt > now ? { requesterId: v.requesterId, dryRun: v.dryRun } : null;
+}
+
+export function requesterForToken(token: string, now = Date.now()): string | null {
+  return scopedTokenInfo(token, now)?.requesterId ?? null;
 }
 
 /**

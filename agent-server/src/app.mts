@@ -30,7 +30,7 @@ app.use(express.json({ limit: '1mb', verify: keepRawBody }));
 app.use('/lh', createLhRequesterKeyRoute({
   secret: () => config.LH_CLI_SECRET,
   allowedUserIds: () => config.LH_TEST_USER_IDS,
-  issue: (id) => issueScopedToken(id),
+  issue: (id, { dryRun }) => issueScopedToken(id, { dryRun }),
   scopedBase: () => `http://127.0.0.1:${config.PORT}/tealus-scoped`,
 }));
 app.use(cors());

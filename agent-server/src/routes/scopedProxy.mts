@@ -10,7 +10,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 import { Readable } from 'node:stream';
-import { requesterForToken } from '../lib/requesterContext.mts';
+import { scopedTokenInfo } from '../lib/requesterContext.mts';
 import { logger } from '../lib/logger.mts';
 import { errorText } from '../lib/logFormat.mts';
 
@@ -35,8 +35,9 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
       res.status(403).json({ error: '中継は agent-server と同じマシンからだけ受けます' });
       return;
     }
-    const requesterId = requesterForToken(String(req.params.token));
-    if (!requesterId) {
+    const info = scopedTokenInfo(String(req.params.token));
+    const requesterId = info?.requesterId;
+    if (!info || !requesterId) {
       res.status(403).json({ error: '中継の鍵が無効です (期限切れ)' });
       return;
     }
@@ -44,6 +45,13 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
     //   ほかの道 (/mcp・/agent-api・/media・/rtc) へ流すと印による絞りの外に出られた。崩れた道 (..・符号化した / や .・逆斜線・//) も断る
     if (!isPlainApiPath(req.url)) {
       res.status(403).json({ error: '中継は本体の /api/ の道だけ流します' });
+      return;
+    }
+    // ★ LH 段階 0 (docs/18 §4.7): 「書かない鍵」は読む要求と道具のログインだけ流す。書く要求は流さずに記録し、書いたことにして返す
+    if (info.dryRun && !['GET', 'HEAD'].includes(req.method) && !(req.method === 'POST' && req.url.split('?')[0] === '/api/auth/login')) {
+      req.resume();   // 本文は読み捨てる (流さない)
+      logger.info(`[LH] 書かない中継: ${req.method} ${req.url.split('?')[0]} を本体へ流さず記録だけ (user=${requesterId})`);
+      res.status(200).json({ ok: true, dry_run: true, note: '試験なので実際には書いていません (LH の書かない鍵)' });
       return;
     }
     const headers = new Headers();
