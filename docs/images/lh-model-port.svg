@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="960" viewBox="0 0 1140 960" font-family="'Yu Gothic UI','Yu Gothic','Meiryo','Hiragino Sans','Noto Sans JP',sans-serif">
+  <defs>
+    <marker id="a-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B6EA8"/></marker>
+    <marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3C8D5A"/></marker>
+    <marker id="a-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C98A1B"/></marker>
+    <marker id="a-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#777"/></marker>
+  </defs>
+  <rect width="1140" height="960" fill="#FFFFFF"/>
+
+  <!-- タイトル -->
+  <text x="40" y="44" font-size="24" font-weight="bold" fill="#222">LH のモデルの口 (案)</text>
+  <text x="40" y="68" font-size="13" fill="#666">2026-12-15 部屋「内部エージェント改善」・本体班 (#692)。段はどのモデルかを知らず、口だけを呼ぶ</text>
+
+  <!-- ===== ハーネスの段 ===== -->
+  <rect x="40" y="90" width="1060" height="130" rx="10" fill="#F4F7FB" stroke="#3B6EA8" stroke-width="1.5"/>
+  <text x="60" y="116" font-size="15" font-weight="bold" fill="#3B6EA8">ハーネス (agent-server の中の関数として常駐)</text>
+  <g font-size="16" text-anchor="middle" fill="#222">
+    <rect x="70"  y="135" width="220" height="60" rx="8" fill="#FFFFFF" stroke="#3B6EA8"/><text x="180" y="171">① 見立て</text>
+    <rect x="320" y="135" width="220" height="60" rx="8" fill="#FFFFFF" stroke="#3B6EA8"/><text x="430" y="171">② 段取り</text>
+    <rect x="570" y="135" width="220" height="60" rx="8" fill="#FFFFFF" stroke="#3B6EA8"/><text x="680" y="171">③ 実行 (道具・シェルの箱)</text>
+    <rect x="820" y="135" width="250" height="60" rx="8" fill="#FFFFFF" stroke="#3B6EA8"/><text x="945" y="171">④ 確かめ・答え書き</text>
+  </g>
+
+  <!-- 段 → 口 -->
+  <g stroke="#3B6EA8" stroke-width="1.6" marker-end="url(#a-blue)">
+    <line x1="180" y1="195" x2="300" y2="300"/>
+    <line x1="430" y1="195" x2="470" y2="300"/>
+    <line x1="680" y1="195" x2="650" y2="300"/>
+    <line x1="945" y1="195" x2="820" y2="300"/>
+  </g>
+  <g font-size="13" fill="#3B6EA8">
+    <text x="40" y="240">渡す: 会話・道具の一覧・</text>
+    <text x="40" y="258">段の名前・部屋の</text>
+    <text x="40" y="276">「外に出さない」の印・</text>
+    <text x="40" y="294">止める合図</text>
+  </g>
+  <g font-size="13" fill="#3C8D5A">
+    <text x="910" y="240">返す: 答えの文・</text>
+    <text x="910" y="258">呼びたい道具・</text>
+    <text x="910" y="276">読んだ / 書いた</text>
+    <text x="910" y="294">トークン数・秒数</text>
+  </g>
+
+  <!-- ===== モデルの口 ===== -->
+  <rect x="250" y="300" width="640" height="250" rx="12" fill="#FFF8EC" stroke="#C98A1B" stroke-width="2.5"/>
+  <text x="570" y="334" font-size="22" font-weight="bold" text-anchor="middle" fill="#8A5A00">モデルの口 (1 つだけ)</text>
+  <text x="570" y="356" font-size="13" text-anchor="middle" fill="#8A5A00">素の HTTP (fetch)。守りはここに集める</text>
+  <g font-size="15" fill="#222">
+    <rect x="275" y="372" width="590" height="40" rx="6" fill="#FDECEA" stroke="#C0473A"/>
+    <text x="290" y="398" font-weight="bold" fill="#A0322A">★ 「外に出さない」部屋の便は、外への差し込みを断る (作りで出られない・テストで固定)</text>
+    <text x="290" y="438">・呼び出しは全体で 1 列 (常駐は 1 モデルだけ)</text>
+    <text x="290" y="466">・1 回ごとの時間切れ・止めるボタンで打ち切る</text>
+    <text x="290" y="494">・何をどのモデルに何トークン送ったかを記録に残す</text>
+    <text x="290" y="522">・送った量と読んだ量が合うかを毎回確かめる (枠不足で黙って切られるのを拾う)</text>
+  </g>
+
+  <!-- 設定ファイル -->
+  <rect x="920" y="360" width="180" height="130" rx="8" fill="#F5F5F5" stroke="#777" stroke-dasharray="5,4"/>
+  <text x="1010" y="388" font-size="14" font-weight="bold" text-anchor="middle" fill="#444">設定ファイル 1 つ</text>
+  <text x="1010" y="412" font-size="12.5" text-anchor="middle" fill="#444">段ごとにどのモデルか</text>
+  <text x="1010" y="436" font-size="12.5" text-anchor="middle" fill="#444">例: ①②④ = gemma4</text>
+  <text x="1010" y="456" font-size="12.5" text-anchor="middle" fill="#444">③ = 外の強いモデル</text>
+  <text x="1010" y="478" font-size="12" text-anchor="middle" fill="#777">替えるのは設定だけ</text>
+  <line x1="920" y1="425" x2="892" y2="425" stroke="#777" stroke-width="1.5" marker-end="url(#a-gray)"/>
+
+  <!-- 口 → 差し込み -->
+  <line x1="420" y1="550" x2="300" y2="620" stroke="#3C8D5A" stroke-width="2" marker-end="url(#a-green)"/>
+  <line x1="720" y1="550" x2="840" y2="620" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+
+  <!-- ===== 差し込み: Ollama ===== -->
+  <rect x="40" y="620" width="500" height="150" rx="10" fill="#EEF7F1" stroke="#3C8D5A" stroke-width="2"/>
+  <text x="60" y="650" font-size="18" font-weight="bold" fill="#2E6E45">差し込み A: Ollama  /api/chat</text>
+  <g font-size="14" fill="#222">
+    <text x="60" y="678">・1 回ごとに文脈の枠 (num_ctx) と常駐 (keep_alive) を指定</text>
+    <text x="60" y="702">・読んだトークン数が返る → 口が照らし合わせる</text>
+    <text x="60" y="726">・「外に出さない」部屋は全部の段がこちら</text>
+    <text x="60" y="752" fill="#A0322A">・未確認: /api/chat で道具を呼べるか (段階 4 の最初に試す)</text>
+  </g>
+
+  <!-- ===== 差し込み: OpenAI ===== -->
+  <rect x="600" y="620" width="500" height="150" rx="10" fill="#FFF8EC" stroke="#C98A1B" stroke-width="2"/>
+  <text x="620" y="650" font-size="18" font-weight="bold" fill="#8A5A00">差し込み B: OpenAI  Chat Completions</text>
+  <g font-size="14" fill="#222">
+    <text x="620" y="678">・外の強いモデル用 (③ だけ)</text>
+    <text x="620" y="702">・「外に出さない」でない部屋だけが使える</text>
+    <text x="620" y="726">・ほかの会社の LLM も同じ形の口が多い</text>
+    <text x="620" y="750">　→ 増やすのはここ</text>
+  </g>
+
+  <!-- ===== 行き先 ===== -->
+  <line x1="290" y1="770" x2="290" y2="808" stroke="#3C8D5A" stroke-width="2" marker-end="url(#a-green)"/>
+  <rect x="90" y="810" width="400" height="56" rx="8" fill="#FFFFFF" stroke="#3C8D5A"/>
+  <text x="290" y="835" font-size="15" text-anchor="middle" fill="#2E6E45" font-weight="bold">このマシンの GPU (8GB)</text>
+  <text x="290" y="855" font-size="13" text-anchor="middle" fill="#2E6E45">gemma4 などを 1 つ常駐・中身は社外に出ない</text>
+
+  <!-- 社外の境 -->
+  <line x1="570" y1="790" x2="570" y2="900" stroke="#C0473A" stroke-width="2" stroke-dasharray="8,6"/>
+  <text x="580" y="895" font-size="13" fill="#C0473A">← 社内 | 社外 →</text>
+
+  <line x1="850" y1="770" x2="850" y2="808" stroke="#C98A1B" stroke-width="2" marker-end="url(#a-orange)"/>
+  <rect x="650" y="810" width="400" height="56" rx="8" fill="#FFFFFF" stroke="#C98A1B"/>
+  <text x="850" y="835" font-size="15" text-anchor="middle" fill="#8A5A00" font-weight="bold">社外の強いモデル (API)</text>
+  <text x="850" y="855" font-size="13" text-anchor="middle" fill="#8A5A00">送った分だけ料金・中身は社外へ出る</text>
+
+  <!-- 脚注 -->
+  <text x="40" y="930" font-size="13" fill="#666">使わないもの: ollama-js・LangChain など (枠の指定やトークン数の扱いが部品の都合に縛られる。ループは自前で持つ、12-14 で一致)</text>
+</svg>
