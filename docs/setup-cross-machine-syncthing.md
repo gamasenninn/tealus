@@ -295,25 +295,8 @@ cc-tealus bridge の **本質課題**は「agent-server と Claude Code が同 f
 
 ---
 
-## 9. HTTP transport (推奨経路、v0.12.0+) 🌟
+## 9. HTTP transport (消した)
 
-tealus-mcp v0.12.0 (#264 Phase 1 alpha、2026-05-10) で **HTTP transport** が利用可能。cross-machine では本経路が cleaner、Syncthing よりも先に **こちらを検討推奨**。
+本体の `/mcp` 中継 (tealus-mcp を本体の側で HTTP で待ち受けさせ、ほかのマシンからつなぐ形、#264) は **2026-12-15 に消しました** (見直し D-3。使っている人がいなかった)。
+別のマシンの Claude Code からも、**stdio のまま `TEALUS_API_URL` を外から届く URL にすれば使えます** —— MCP サーバはそのマシンの中で動き、Tealus へは HTTP で出ていくためです。手順は [`docs/setup-cc-remote.md`](setup-cc-remote.md)。
 
-```
-[Claude Code (マシン A)]               [Tealus サーバ (マシン B)]
-  ~/.claude.json                          port 3000 (Tealus 本体)
-  mcpServers:                             ┌──────────────────┐
-    tealus:                               │ /mcp proxy       │
-      url: https://tealus.example.com/mcp │   ↓              │
-      headers:                            │ port 3200        │
-        Authorization: Bearer <JWT> ────► │ tealus-mcp HTTP  │
-                                          └──────────────────┘
-```
-
-- **JWT 共有**: Tealus 本体 server / agent-server / tealus-mcp で同 `JWT_SECRET`
-- **Phase 1 scope**: HTTP request/response のみ (tools 呼び出し)、SSE event broker (server-push wake-up) は Phase 2 以降
-- **stdio との関係**: stdio transport も v0.12.0 で維持、既存採用者環境は無変更で動く
-
-詳細は [tealus-mcp/README.md の "HTTP transport (リモート利用)" section](https://github.com/gamasenninn/tealus-mcp#http-transport-リモート利用-v0120) 参照。
-
-cc-tealus bridge の wake-up (server → Claude Code への mention 通知) はまだ stdio + file beacon に依存しているため、**当面は HTTP transport (tools 呼び出し) + Syncthing (file beacon 共有)** の併用構成が現実解。Phase 2 で SSE broker が乗ると Syncthing も不要になる予定。

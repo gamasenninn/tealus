@@ -1,5 +1,5 @@
 /**
- * #556 本体が呼ぶ相手 (agent-server / rtc-server / MCP HTTP) の宛先を 1 か所で決める。
+ * #556 本体が呼ぶ相手 (agent-server / rtc-server) の宛先を 1 か所で決める (MCP HTTP の中継は 12-15 に消した)。
  *
  * ★ 以前はどれも `http://localhost:<port>` の固定で、docker-compose.full.yml のように別コンテナで動かすと届かなかった
  *   (/agent-api の中継・設定の取得・通話の稼働確認・停止の予告)。
@@ -14,8 +14,4 @@ export function agentUrl(): string {
 
 export function rtcUrl(): string {
   return process.env.RTC_URL ? trim(process.env.RTC_URL) : `http://localhost:${process.env.RTC_PORT || 3100}`;
-}
-
-export function mcpHttpUrl(): string {
-  return process.env.MCP_HTTP_URL ? trim(process.env.MCP_HTTP_URL) : `http://localhost:${process.env.MCP_HTTP_PORT || 3200}`;
 }

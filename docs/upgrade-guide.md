@@ -219,6 +219,11 @@ cd server && npm run migrate      # 053〜055 の 3 本が流れる
 - ブラウザの読み上げ・読み上げボタン・自動読み上げ (Socket.IO で配る形) は変わりません
 - ★ rtc-server の入口 (`/ws`) は、**同じマシンから直接でも鍵なしでは入れなくなりました** (この道のためだけの例外だったため)
 
+#### 6. 本体の `/mcp` 中継を消した (見直し D-3、2026-12-15)
+
+- tealus-mcp を HTTP で待ち受けさせ、本体の `/mcp` を通して外からつなぐ形 (#264) をやめました。`MCP_HTTP_URL`・`MCP_HTTP_PORT` は書いても読みません
+- ★ この形を使っていた環境は、Claude Code の設定を **stdio + `TEALUS_API_URL` (外から届く URL)** に替えてください (`docs/setup-cc-remote.md`)。stdio で使っている環境 (ほぼ全員) は何もしなくてよい
+
 ### → v0.14.0（タスクの保留と共有 / 音声の通知は文字起こしのあと / AI の道具の口の絞り / リファクタリング）
 
 > **★ 影響範囲**: **全員に作業があります。** DB migration が 2 本 (`051`・`052`)、server の `npm install` のし直し、client の再ビルド、agent-server の再起動 (tealus-mcp v0.22.0 の取り置き)。

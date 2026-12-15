@@ -62,7 +62,7 @@ import { router as versionRoutes } from './routes/version.mts';
 import { router as configRoutes } from './routes/config.mts';
 import { router as clientErrorRoutes } from './routes/clientErrors.mts';
 import { router as ssoRoutes } from './routes/sso.mts';
-import { agentUrl, rtcUrl, mcpHttpUrl } from './lib/upstream.mts';
+import { agentUrl, rtcUrl } from './lib/upstream.mts';
 import { errorText } from './utils/logFormat.mts';
 import { installAsyncErrorCatch } from './middleware/asyncErrors.mts';
 import { requesterAllowlist } from './services/requesterScope.mts';
@@ -176,17 +176,8 @@ app.use('/agent-api', createProxyMiddleware({
   },
 }));
 
-// tealus-mcp HTTP transport proxy (#264 Phase 1 alpha)
-// Express の app.use('/mcp', ...) は req.url から /mcp prefix を strip するので、
-// tealus-mcp 側 (/mcp で listen) に正しく届けるため pathRewrite で re-add する。
-// /agent-api / /rtc は target が root path で listen しているので strip 動作で OK だが、
-// tealus-mcp は /mcp namespace に揃えているため逆方向の rewrite が必要。
-// 認証は pass-through、tealus-mcp 側で JWT_SECRET 共有検証 (fail-fast 401)。
-app.use('/mcp', createProxyMiddleware({
-  target: mcpHttpUrl(),   // ★ #556
-  changeOrigin: true,
-  pathRewrite: (path) => '/mcp' + path,
-}));
+// ★ 12-15 構造の見直し D-3 (小野さん「消す」): /mcp の中継 (#264 の試作、tealus-mcp の HTTP 待ち受けへ流す) は消した。
+//   AI の道具 (tealus-mcp) は各 PC の中で stdio で動かす (10-04 決定)。下の画面の除外には /mcp を残し、画面ではなく 404 を返す
 
 // ★ リファクタリングループ 45 (12-01 小野さん判断 B): 頼んだ人の印つきの呼び出し (AI の道具) は、許した口だけ。/api のどの口より前
 app.use('/api', requesterAllowlist);

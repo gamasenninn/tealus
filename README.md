@@ -744,22 +744,10 @@ Bot 用ユーザーアカウント（管理者で作成）の認証情報を渡�
 
 > 本パッケージは npm registry ではなく **独立 repo [gamasenninn/tealus-mcp](https://github.com/gamasenninn/tealus-mcp)** から GitHub 直接 install で配布される。`npx` が初回に GitHub からアーカイブを取得し、以後は npm のローカルキャッシュから起動。
 
-#### HTTP (cross-machine 用、v0.12.0+、opt-in)
+#### 別のマシンから
 
-agent-server と Claude Code が **別マシン** に居る構成では stdio (child process spawn 前提) は使えない。代わりに tealus-mcp を HTTP server として起動、tealus 本体 (port 3000) の `/mcp/*` proxy 経由でリモートからも MCP tools を呼べる:
-
-```
-[Claude Code (マシン A)]              [Tealus サーバ (マシン B)]
-  ~/.claude.json                          port 3000 (Tealus 本体)
-  mcpServers:                             ┌──────────────────┐
-    tealus:                               │ /mcp proxy       │
-      url: https://<host>/mcp             │   ↓              │
-      headers:                            │ port 3200        │
-        Authorization: Bearer <JWT> ────► │ tealus-mcp HTTP  │
-                                          └──────────────────┘
-```
-
-詳細セットアップは [`docs/setup-cc-tealus-bridge.md` ステップ 5A](docs/setup-cc-tealus-bridge.md#%E3%82%B9%E3%83%86%E3%83%83%E3%83%97-5a-%E4%BB%BB%E6%84%8F-http-transport-%E3%81%A7%E6%8E%A5%E7%B6%9A%E3%81%99%E3%82%8B--cross-machine-%E6%A7%8B%E6%88%90-v0120-) 参照。Phase 2 (SSE event broker、server → client wake-up) は [#270](https://github.com/gamasenninn/tealus/issues/270) で議論先行中。
+本体の `/mcp` 中継 (tealus-mcp を本体の側で HTTP で待ち受けさせ、ほかのマシンからつなぐ形、#264) は **2026-12-15 に消しました** (見直し D-3。使っている人がいなかった)。
+別のマシンの Claude Code からも、**stdio のまま `TEALUS_API_URL` を外から届く URL にすれば使えます** —— MCP サーバはそのマシンの中で動き、Tealus へは HTTP で出ていくためです。手順は [`docs/setup-cc-remote.md`](docs/setup-cc-remote.md)。
 
 ### ツール一覧
 
