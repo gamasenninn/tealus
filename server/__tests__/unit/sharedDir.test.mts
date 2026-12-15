@@ -22,7 +22,7 @@ const CROSS_EXCEPTIONS = new Map<string, string>([
   ['agent-server/src/lib/doctorBackup.mts → server', '同上 (バックアップの記録の読み方)'],
 ]);
 
-const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'logs', 'public', 'tts_samples']);
+const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'logs', 'public']);
 function walk(dir: string, out: string[] = []): string[] {
   if (!fs.existsSync(dir)) return out;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

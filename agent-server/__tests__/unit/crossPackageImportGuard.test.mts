@@ -28,7 +28,7 @@ const PKGS = ['server', 'client', 'dashboard', 'agent-server', 'rtc-server', 'co
 // ★ 12-15 構造の見直し D-1: 唯一の例外 (rtc-server/tts-speak.mts → agent-server の tts-core、古い読み上げの道) を消したので、今は空
 const ALLOWED = new Map<string, string>([]);
 
-const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'logs', 'public', 'tts_samples']);
+const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'logs', 'public']);
 function walk(dir: string, out: string[] = []): string[] {
   if (!fs.existsSync(dir)) return out;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
