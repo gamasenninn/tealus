@@ -23,6 +23,7 @@ jest.mock('../../src/lib/codexRollout.mts', () => ({ moveCodexRollout: jest.fn()
 jest.mock('../../src/lib/roomMcpConfig.mts', () => ({ loadRoomMcpServers: () => ({}) }));
 jest.mock('../../src/lib/globalMcpConfig.mts', () => ({ loadGlobalMcpServers: () => ({}) }));
 
+import { moveCodexRollout } from '../../src/lib/codexRollout.mts';
 import { processLightV2, _setCodexForTest, parseCodexMcpServerNames, buildLightV2NoWriteCodexOptions } from '../../src/agents/lightV2.mts';
 
 const seen: { ctor?: any; thread?: any } = {};
@@ -31,7 +32,7 @@ class FakeCodex {
   startThread(opts: unknown) {
     seen.thread = opts;
     return {
-      id: null,
+      id: 'thread-1',
       runStreamed: async () => {
         async function* events() {
           yield { type: 'item.completed', item: { type: 'agent_message', text: '答え' } };
@@ -95,5 +96,19 @@ describe('processLightV2 の noWrite', () => {
     await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
     expect(seen.thread.sandboxMode).toBe('danger-full-access');
     expect(seen.ctor.config.features).toBeUndefined();
+  });
+});
+
+// ★ LH 段階 0 (docs/18 §7 の 0「読む所 / 書く所」): 便のあとで agent-server 自身が Codex の会話の記録を部屋の置き場 (_codex-homes) へ移す。
+//   試験の分が本番の部屋の記録に混ざらないよう、移す先を渡せるようにする (置き場は ~/.tealus/local-harness/、未決 11)
+describe('会話の記録を移す先', () => {
+  beforeEach(() => (moveCodexRollout as jest.Mock).mockClear());
+  it('★ rolloutDir を渡すと、部屋の置き場ではなくそこへ移す', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: 'C:/ws/agent/room-1', suppressAutoPost: true, noWrite: true, rolloutDir: 'C:/lh/runs/1' });
+    expect(moveCodexRollout).toHaveBeenCalledWith('thread-1', 'C:/lh/runs/1');
+  });
+  it('渡さなければ今までどおり部屋の置き場 (codexHomePath) へ', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: 'C:/ws/agent/room-1', suppressAutoPost: true });
+    expect(moveCodexRollout).toHaveBeenCalledWith('thread-1', '/nonexistent');
   });
 });

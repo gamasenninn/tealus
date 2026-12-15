@@ -353,6 +353,11 @@ export interface ProcessLightV2Args {
    * ★ 本番は渡さない (今までどおり danger-full-access)
    */
   noWrite?: boolean;
+  /**
+   * 便のあとで Codex の会話の記録を移す先 (LH 段階 0)。渡さなければ部屋の置き場 (codexHomePath)。
+   * ★ 試験の CLI は ~/.tealus/local-harness/ の下を渡し、試験の分を本番の部屋の記録に混ぜない (docs/18 §8 の 11)
+   */
+  rolloutDir?: string;
 }
 
 /** v2 が部屋に出すときに使う 2 つ (botApi と同じ形) */
@@ -406,7 +411,7 @@ ${todayLine()}`;
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false, rolloutDir }: ProcessLightV2Args): Promise<string | null> {
   // ★ LH 段階 0: 部屋に出すもの (途中表示・答え・失敗の知らせ) は全部この出口を通す。渡されなければ部屋 (botApi) へ
   const out: LightV2Output = output ?? { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
   let lastAgentMessage: string | null = null;
@@ -663,7 +668,8 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
   } finally {
     lightRegistry.unregister(roomId);
     // ★ 会話の記録 (本文・画像入り) を、利用者のホームの .codex から部屋の置き場 (`_codex-homes`) へ移す (2026-10-27 小野さん判断)
-    if (lightThread?.id && workspacePath) moveCodexRollout(lightThread.id, codexHomePath(workspacePath));
+    if (lightThread?.id && rolloutDir) moveCodexRollout(lightThread.id, rolloutDir);   // ★ LH 段階 0: 試験の分は別の置き場へ
+    else if (lightThread?.id && workspacePath) moveCodexRollout(lightThread.id, codexHomePath(workspacePath));
   }
 }
 
