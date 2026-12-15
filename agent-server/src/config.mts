@@ -111,6 +111,11 @@ export const TEALUS_API_URL = process.env.TEALUS_API_URL || 'http://localhost:30
 export const TEALUS_BOT_ID = process.env.TEALUS_BOT_ID;
 export const TEALUS_BOT_PASS = process.env.TEALUS_BOT_PASS;
 
+// LH (ローカルハーネス) の CLI に頼んだ人の鍵を出す口 (docs/18 §8 の 10、routes/lhRequesterKey.mts)。
+// ★ 合言葉が 16 字未満 (未設定を含む) なら口ごと無い。出すのは試験の口座 (利用者の ID をカンマで) だけ
+export const LH_CLI_SECRET = process.env.LH_CLI_SECRET || '';
+export const LH_TEST_USER_IDS = (process.env.LH_TEST_USER_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+
 // OpenAI
 export const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 /** ★ TTS_PROVIDER=gemini の鍵 (2026-09-26)。★★ 有料プランであること (無料枠は送った文が製品改善に使われる) */

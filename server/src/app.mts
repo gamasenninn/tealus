@@ -157,6 +157,9 @@ app.use('/agent-api', (req, res, next) => {
   try { p = decodeURIComponent(req.path); } catch { return res.status(400).json({ error: 'Bad request' }); }
   p = p.replace(/\/+/g, '/').toLowerCase();
   if (p === '/webhook' || p.startsWith('/webhook/')) return res.status(404).json({ error: 'Not found' });
+  // ★ LH の CLI に頼んだ人の鍵を出す口 (agent-server の /lh、docs/18 §8 の 10) は同じマシンの CLI のための口。外から本体経由で届かせない
+  //   (agent-server 側もこのマシンの中からだけ・合言葉つきで受ける。2 重)
+  if (p === '/lh' || p.startsWith('/lh/')) return res.status(404).json({ error: 'この道は中継しません' });
   next();
 });
 

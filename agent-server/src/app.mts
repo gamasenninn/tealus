@@ -15,6 +15,8 @@ import { authenticate } from './middleware/auth.mts';
 import { requestLog } from './middleware/requestLog.mts';
 import { createConfigAuthz, classifyLogsRequest, classifyAgentRequest, classifyVoiceChatRequest, classifyTtsRequest } from './lib/configAuthz.mts';
 import { createScopedProxy } from './routes/scopedProxy.mts';
+import { createLhRequesterKeyRoute } from './routes/lhRequesterKey.mts';
+import { issueScopedToken } from './lib/requesterContext.mts';
 import { errorHandler } from './middleware/errorHandler.mts';
 
 export const app = express();
@@ -24,6 +26,13 @@ app.use('/tealus-scoped', createScopedProxy({ upstream: () => config.TEALUS_API_
 //   本体は 4xx をやり直さないので AI が起動しなかった。本文の決まり (5 万字) が入る大きさにする
 // ★ 構造の見直し 15 (12-14): webhook の署名を生の本文で確かめるため、本文を残す (keepRawBody)
 app.use(express.json({ limit: '1mb', verify: keepRawBody }));
+// LH の CLI に頼んだ人の鍵を出す口 (docs/18 §8 の 10)。合言葉が無ければ 404。本体の /agent-api/lh は本体が断る
+app.use('/lh', createLhRequesterKeyRoute({
+  secret: () => config.LH_CLI_SECRET,
+  allowedUserIds: () => config.LH_TEST_USER_IDS,
+  issue: (id) => issueScopedToken(id),
+  scopedBase: () => `http://127.0.0.1:${config.PORT}/tealus-scoped`,
+}));
 app.use(cors());
 // 断られた要求と変更には「誰が」を残す (改善ループ 9 回目の B・C)。★ /tealus-scoped は上で先に返るので通らない
 app.use(requestLog);
