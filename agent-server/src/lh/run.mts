@@ -67,7 +67,8 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   fs.mkdirSync(workspacePath, { recursive: true });   // 文脈の取得を通さないので、新しい試験の部屋にはフォルダが無い
 
   const started = d.now();
-  const stamp = started.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
+  // ★ 12-16: 名前は日本時間 (UTC だと夜の試しが前の日の名前に見えた)。中の meta.json の at は今までどおり UTC の ISO
+  const stamp = new Date(started.getTime() + 9 * 3600_000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
   const recordDir = path.join(d.recordRoot, 'runs', `${stamp}-${args.room.slice(0, 8)}`);
   fs.mkdirSync(recordDir, { recursive: true });
 

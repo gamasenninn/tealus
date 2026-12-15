@@ -48,12 +48,21 @@ const fileFormat = format.combine(
  * Console は残す (テスト出力では今までどおり見えてよい。消えるのはファイルだけ)。
  * JEST_WORKER_ID も見るのは、NODE_ENV を明示せずに jest を叩かれても効かせるため。
  */
+/**
+ * 記録のファイルの名前。★ 12-16: LH の CLI (npm run lh) は AGENT_LOG_NAME=lh を立てて lh-%DATE%.log へ書く
+ * (本番の agent-server の記録に試しの行を混ぜない)。英小文字・数字・- だけ。それ以外は既定 (道を作らせない)
+ */
+export function logFileName(env: NodeJS.ProcessEnv): string {
+  const n = env.AGENT_LOG_NAME;
+  return `${n && /^[a-z0-9-]+$/.test(n) ? n : 'agent'}-%DATE%.log`;
+}
+
 const IS_TEST = process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID !== undefined;
 
 const fileTransports = IS_TEST ? [] : [
   new transports.DailyRotateFile({
     dirname: LOG_DIR,
-    filename: 'agent-%DATE%.log',
+    filename: logFileName(process.env),
     datePattern: 'YYYY-MM-DD',
     maxFiles: '30d',
     format: fileFormat,

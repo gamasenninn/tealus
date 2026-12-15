@@ -88,6 +88,8 @@ describe('runOnce', () => {
     expect(calls.process.output).toBeDefined();
     expect(calls.process.rolloutDir).toBe(r.recordDir);
     expect(r.recordDir.startsWith(path.join(root, 'runs'))).toBe(true);
+    // ★ 12-16: 記録の名前は日本時間 (09:30Z = 18:30 JST)。前は UTC で、夜の試しが前の日の名前に見えた
+    expect(path.basename(r.recordDir)).toBe(`20261215-183000-${ROOM.slice(0, 8)}`);
     expect(calls.requesterInside).toBe(AS);
     expect(r.answer).toBe('答えです');
   });
