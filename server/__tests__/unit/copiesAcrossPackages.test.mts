@@ -2,7 +2,10 @@
  * 包みをまたいで写しで持っている部品を突き合わせる (リファクタリングループ 32、12-01)
  *
  * ★ 包みをまたぐ import は CI の越境ガードで落ちるので、本体・agent-server・配達役は同じ中身を写しで持つ。
- *   BOM の外し方 (jsonText)・便の id の形・班の名前の形は「両方直す」がコメント頼みだった。
+ *   便の id の形・班の名前の形は「両方直す」がコメント頼みだった。
+ * ★ 2026-12-15 (構造の見直し 17・案 B): 部品 (BOM の外し方 jsonText・Android の案内 localNetworkHint) は shared/ に移したので、
+ *   その写しの突き合わせは消した (sharedDir.test.mts が「写しが残っていない」を見る)。ここに残るのは**別のプロセス同士の約束**だけ。
+ *   約束はプロセスが別々に起こし直されるので、定数を共有せず、2 か所を意識して直す形にしている (docs/03「パッケージの間」)
  *   ★ 2026-12-02 に agent-server の古い cc の受け付けを消したので、cc の部品 (ccAddress・ccWriter・ccSubscribers・受け箱の口) の写しは無くなった
  *   ★ 11-30 に本体の cc-aliases だけ BOM を読めるようにし、agent-server の写しは読めないまま残った (リファクタリングループ 16)
  */
@@ -15,22 +18,6 @@ const read = (p: string) => fs.readFileSync(path.join(repo, p), 'utf8').replace(
 const code = (src: string) => src.split('\n').filter((l) => l.trim() !== '' && !/^\s*(\/\/|\/\*\*?|\*)/.test(l)).join('\n');
 
 describe('写しの突き合わせ', () => {
-  it('★ Android の「付近のデバイス」の案内 (#686): 画面 (client) と通話の画面 (rtc-server) で同じ中身 (改善ループ 158)', () => {
-    // rtc-server は Docker で rtc-server/ だけを写して束ねるので、client のソースを import すると束ねられない
-    const client = code(read('client/src/services/localNetworkHint.ts'));
-    const rtc = code(read('rtc-server/src/localNetworkHint.ts'));
-    expect(client.length).toBeGreaterThan(200);   // 空振りで「両方空 = 一致」にしない
-    expect(rtc).toBe(client);
-  });
-
-  it('★ jsonText (BOM の外し方): agent-server と配達役は同じ中身・本体の jsonConfig と同じ式', () => {
-    const agent = code(read('agent-server/src/lib/jsonText.mts'));
-    const courier = code(read('courier/src/jsonText.mts'));
-    expect(courier).toBe(agent);
-    const server = read('server/src/utils/jsonConfig.mts');
-    for (const line of agent.split('\n')) expect(server).toContain(line);
-  });
-
   it('便の id の形 (docs/12 §4.1): 配達役と本体の約束のテストで同じ', () => {
     const pick = (p: string) => read(p).match(/const QUEUE_ID_RE = (\/[^\n]+\/);/)?.[1];
     const courier = pick('courier/src/queue.mts');

@@ -209,7 +209,7 @@ describe('logVocabInjectState', () => {
  * 同じ辞書で挙動が割れていた理由がこれ (文字起こし側は 434 便で過補正 0 件)。
  *
  * 除外は 2 種類。既知 4 件をすべて覆い、本番 721 alias のうち 14 本 (2%) だけに当たる:
- *   - 汎用役職語 (server/glossaryRanker.mts の DEFAULT_ROLE_ALIASES、2026-07-03 #326)
+ *   - 汎用役職語 (shared/roleAliases.mts の DEFAULT_ROLE_ALIASES、2026-07-03 #326)
  *   - 1 文字 alias (姓の 1 字・愛称。identity 引きには要るが、置換指示にすると危険)
  */
 describe('過補正ガード (#403)', () => {

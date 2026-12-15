@@ -24,9 +24,10 @@ RUN cd agent-server && npm ci --omit=dev
 
 # agent-server source
 COPY agent-server/ ./agent-server/
-# ★ #555 起動時に相対 import で読む本体のファイル (どちらも他を読み込まない単独のファイル)。
-#   無いと ERR_MODULE_NOT_FOUND で起動しない。増えたら __tests__/unit/dockerImageFiles.test.mts が落ちる
-COPY server/src/services/glossaryRanker.mts server/src/services/honorific.mts ./server/src/services/
+# ★ #555 起動時に相対 import で読む agent-server の外のファイル。無いと ERR_MODULE_NOT_FOUND で起動しない。
+#   2026-12-15 (構造の見直し 17) からは shared/ だけ (それまでは本体の 2 ファイルを名指しで写していた)。
+#   増えたら __tests__/unit/dockerImageFiles.test.mts と server/__tests__/unit/sharedDir.test.mts が落ちる
+COPY shared/ ./shared/
 
 WORKDIR /app/agent-server
 EXPOSE 4000

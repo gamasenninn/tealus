@@ -32,6 +32,9 @@ COPY rtc-server/package*.json ./rtc-server/
 RUN cd rtc-server && npm ci --omit=dev
 
 COPY rtc-server/ ./rtc-server/
+# ★ 構造の見直し 17 (2026-12-15): 包みをまたぐ部品は repo 直下の shared/ にある (docs/03「パッケージの間」)。
+#   通話の画面 (src/client.ts) が読む。束ねた後は要らないので、動かす段には写さない。漏れは CI では捕まらない (docker build をしない) ので server/__tests__/unit/sharedDir.test.mts が段ごとに見る
+COPY shared/ ./shared/
 
 # Client bundle を build (esbuild)
 RUN cd rtc-server && npx esbuild src/client.ts \

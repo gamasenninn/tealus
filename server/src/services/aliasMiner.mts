@@ -8,7 +8,7 @@
  */
 
 import type OpenAI from 'openai';
-import { stripHonorific, HONORIFICS } from './honorific.mts';
+import { stripHonorific, HONORIFICS } from '../../../shared/honorific.mts';
 
 export const SYSTEM_PROMPT = `あなたは音声文字起こしの編集ペアから、組織固有語の transcription alias を抽出するアシスタントです。
 入力として AI が生成した formatted_text と、ユーザーが訂正した formatted_text を受け取り、
@@ -374,7 +374,7 @@ export function extractAliasPairs(aiText: string | null | undefined, userText: s
 // 壊さない候補だけを 自動追加 / 人間確認 に振り分ける。読み・出現数は呼び出し側から
 // 注入する (pykakasi/DB 非依存 = 純関数・テスト可能)。抽出→集約は既存関数を再利用。
 
-// 敬称の表は services/honorific の 1 か所 (リファクタリングループ 13。以前はここに同じ 6 つの正規表現の写しがあった)
+// 敬称の表は shared/honorific の 1 か所 (リファクタリングループ 13。以前はここに同じ 6 つの正規表現の写しがあった)
 // ★ 敬称だけの語 (「ちゃん」など) は空 (長さ 0) とみなす (以前の正規表現と同じ。stripHonorific は空になるとき null を返す)
 const withoutHonorific = (s: string): string => {
   const t = String(s || '');

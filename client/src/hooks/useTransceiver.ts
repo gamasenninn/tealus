@@ -14,7 +14,7 @@ import { getSharedAudioContext, unlockAudio } from '../services/audioContext';
 import { waitForSignal } from '../utils/transceiverSignal';
 import { readVoiceVolume } from '../utils/voiceVolume';
 import { notify } from '../stores/confirmStore';
-import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from '../services/localNetworkHint';
+import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from '../../../shared/localNetworkHint.mts';
 
 /** ★ #686 / 改善ループ 158: Android だけに、つなぎ直しまでに 1 回だけ「付近のデバイス」の案内を出す (送りと受けの両方が止まっても 2 回出さない) */
 function showLocalNetworkHintOnce(shown: { current: boolean }): void {

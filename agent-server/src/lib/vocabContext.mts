@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Parser } from 'n3';
 import { logger } from './logger.mts';
-import { DEFAULT_ROLE_ALIASES } from '../../../server/src/services/glossaryRanker.mts';
+import { DEFAULT_ROLE_ALIASES } from '../../../shared/roleAliases.mts';
 
 /**
  * #403 過補正ガード: 「置換せよ」の対象から外す alias。

@@ -2,8 +2,9 @@
  * #555 agent-server の Docker イメージには、起動時に読む agent-server の外のファイルも入っていること。
  *
  * ★ なぜ要るか (2026-10-10 に実際にイメージを作って確かめた):
- *   agent-server は server/src/services/ の 2 ファイルを相対 import している。Dockerfile は agent-server/ しか
+ *   agent-server は server/src/services/ の 2 ファイルを相対 import していた。Dockerfile は agent-server/ しか
  *   コピーしておらず、イメージの中で ERR_MODULE_NOT_FOUND = docker-compose.full.yml の agent-server が起動しなかった。
+ *   ★ 2026-12-15 から外のファイルは repo 直下の shared/ だけ (構造の見直し 17)。Dockerfile は `COPY shared/` の 1 行
  *   ★★ CI は docker build をしないので、ここで「入口から辿れる外のファイル」と「Dockerfile の COPY」を突き合わせる
  * ★ 辿るのは src/index.mts から届く相対 import (静的 + 文字列の動的 import)
  */

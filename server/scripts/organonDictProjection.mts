@@ -16,7 +16,7 @@
  * 射影は Role/Organization + status で絞るため、混じっていても無視される。
  */
 import { Parser } from 'n3';
-import { stripHonorific } from '../src/services/honorific.mts';
+import { stripHonorific } from '../../shared/honorific.mts';
 
 const ORG = 'https://tealus.local/organon/';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -40,7 +40,7 @@ interface SubjectAcc {
 }
 
 /**
- * 敬称の規則 (#381) は `src/services/honorific.mts` に置いてある。
+ * 敬称の規則 (#381) は `shared/honorific.mts` に置いてある (12-15 に server/src/services から移した)。
  *
  * ★ 2026-09-24 にここから出した。**畳んだ側 (ここ) と引く側 (agent-server の
  *   `confirmMarks.mts`) で同じ規則を使うため。** ★★ 同じ表を 2 か所に置くと、

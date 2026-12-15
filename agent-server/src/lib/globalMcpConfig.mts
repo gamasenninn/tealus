@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseJsonText } from './jsonText.mts';
+import { parseJsonText } from '../../../shared/jsonText.mts';
 import { expandEnvRefs } from './envRefs.mts';
 
 /** 置き場。AGENT_MCP_CONFIG_PATH があればそれ (テストの隔離用。本番では置かない)。呼ぶたびに読む */

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadBridges, loadAuth } from '../src/config.mts';
-import { parseJsonText } from '../src/jsonText.mts';
+import { parseJsonText } from '../../shared/jsonText.mts';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'courier-j-')); });

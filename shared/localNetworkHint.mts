@@ -5,9 +5,9 @@
  * (rtc-server) への直接の通信を OS が止める。携帯の回線では止めないので「Wi-Fi だけ届かない」になる。
  * 許可したあとも Chrome を強制停止して開き直すまで効かなかった (12-11 の実機)。
  *
- * ★ 写し: 本物は client/src/services/localNetworkHint.ts。rtc-server は別の包みで、Docker のビルドは rtc-server/ しか写さないので
- *   相手のソースを import できない (改善ループ 158)。中身は server の copiesAcrossPackages.test.mts が突き合わせる。
- * ★ トランシーバー (useTransceiver) と通話の画面 (rtc-server/src/client.ts) の両方から使う。
+ * ★ トランシーバー (client の useTransceiver) と通話の画面 (rtc-server/src/client.ts) の両方から使う。
+ *   2026-12-15 に shared/ へ (構造の見直し 17)。それまでは rtc-server に写しを置き、テストで文字を比べていた。
+ *   shared/ の決まり: 外を何も読まない (docs/03「パッケージの間」)。
  *   ブラウザの API には触らない (UA と状態は呼ぶ側が渡す) ので、どちらの束ね方でも動く。
  */
 

@@ -20,6 +20,9 @@ COPY client/package*.json ./client/
 # ★ #558 client も "postinstall": "vite build" を持つ (dashboard と同じ理由で、ここでは走らせない)
 RUN cd client && npm ci --ignore-scripts
 COPY client/ ./client/
+# ★ 構造の見直し 17 (2026-12-15): 包みをまたぐ部品は repo 直下の shared/ にある (docs/03「パッケージの間」)。
+#   漏れは CI では捕まらない (docker build をしない) ので server/__tests__/unit/sharedDir.test.mts が段ごとに見る
+COPY shared/ ./shared/
 # ★ #558 client/tsconfig.json が ../tsconfig.base.json を extends している (無いとビルドが落ちる)
 COPY tsconfig.base.json ./
 RUN cd client && npm run build
@@ -47,6 +50,9 @@ RUN cd server && npm ci --omit=dev
 
 # server source
 COPY server/ ./server/
+# ★ 構造の見直し 17 (2026-12-15): 包みをまたぐ部品は repo 直下の shared/ にある (docs/03「パッケージの間」)。
+#   漏れは CI では捕まらない (docker build をしない) ので server/__tests__/unit/sharedDir.test.mts が段ごとに見る
+COPY shared/ ./shared/
 
 # 同梱: client/dist と dashboard/dist
 # server/src/app.js が __dirname/../../client/dist を参照するので

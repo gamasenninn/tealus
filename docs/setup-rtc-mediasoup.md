@@ -223,7 +223,7 @@ TTS_READER_MAX_LENGTH=500
 2. **Chrome を強制停止して開き直す** (★ 許可しただけでは効かなかった。これが要る)
 3. もう一度トランシーバー・通話を試す
 
-- 画面にも出る: 送りの通り道が 10 秒つながらないと、Android ではこの手順の案内が出ます (`client/src/services/localNetworkHint.ts`)
+- 画面にも出る: 送りの通り道が 10 秒つながらないと、Android ではこの手順の案内が出ます (`shared/localNetworkHint.mts`)
 - 確かめ方: rtc-server の記録に `[transport xxxxxxxx 利用者ID先頭8文字/send] ★ ICE がつながらない` が出ていれば、その端末からの合図が 1 度も届いていない
 - ★ Chrome の UA は版を「Android 10」に固定しているので、記録の UA で版は分かりません。端末の設定で見ます
 

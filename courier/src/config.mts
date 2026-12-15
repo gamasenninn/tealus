@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isValidProject } from './cursor.mts';
-import { parseJsonText } from './jsonText.mts';
+import { parseJsonText } from '../../shared/jsonText.mts';
 import type { CourierAuth } from './authClient.mts';
 
 /**

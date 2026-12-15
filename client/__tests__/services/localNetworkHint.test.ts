@@ -4,7 +4,7 @@
  *   許可したあとも Chrome を強制停止して開き直すまで効かなかった。何も出ないと「トランシーバーが使えない」で終わる
  */
 import { describe, it, expect } from 'vitest';
-import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from '../../src/services/localNetworkHint';
+import { isAndroid, watchSendConnect, LOCAL_NETWORK_HINT } from '../../../shared/localNetworkHint.mts';
 
 const fakeTimers = () => {
   const pending = new Map<number, () => void>();

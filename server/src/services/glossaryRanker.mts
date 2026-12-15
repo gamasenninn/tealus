@@ -16,11 +16,9 @@
  * 純粋関数・DB 非依存 (直近メッセージの取得は呼び出し側の薄いアダプタが担う)。
  */
 
-// 汎用役職・敬称 (これ単独では固有名詞でなく、person の alias でも頻度シグナルにしない)
-export const DEFAULT_ROLE_ALIASES: string[] = [
-  '社長', '副社長', '会長', '専務', '常務', '部長', '次長', '課長', '係長', '主任',
-  '店長', '所長', '専務取締役', 'ステージ社長',
-];
+// 汎用役職・敬称の表は shared/ にある (agent-server も使う。2026-12-15 構造の見直し 17)
+import { DEFAULT_ROLE_ALIASES } from '../../../shared/roleAliases.mts';
+export { DEFAULT_ROLE_ALIASES };
 
 /** vocabulary の 1 entry (term + 別名 + explicit reading) */
 export interface RankerVocabEntry {

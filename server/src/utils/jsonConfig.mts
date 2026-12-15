@@ -6,12 +6,9 @@
  *   読み方を 1 か所にして、どの設定でも同じに扱う。
  */
 import fs from 'node:fs';
-
-/** 先頭の BOM (U+FEFF) を外す */
-export const stripBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-
-/** BOM を外してから JSON として読む (読めなければ投げる) */
-export const parseJsonText = (text: string): unknown => JSON.parse(stripBom(text));
+// ★ BOM の外し方は shared/ にある (agent-server・配達役も同じものを使う。2026-12-15 構造の見直し 17)
+import { stripBom, parseJsonText } from '../../../shared/jsonText.mts';
+export { stripBom, parseJsonText };
 
 export type JsonFileResult =
   | { kind: 'missing' }
