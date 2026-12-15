@@ -13,8 +13,23 @@ import { Readable } from 'node:stream';
 import { scopedTokenInfo } from '../lib/requesterContext.mts';
 import { logger } from '../lib/logger.mts';
 import { errorText } from '../lib/logFormat.mts';
+import { randomUUID } from 'node:crypto';
+import { dryRunReply } from '../lh/dryRunReply.mts';
 
 const HOP = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'x-tealus-requester', 'keep-alive', 'upgrade']);
+
+/** 書かない鍵の本文を読む。JSON で 1 MB までのときだけ解く。それ以外 (添付・大きい・壊れた) は読み捨てて undefined */
+async function readJsonBody(req: Request): Promise<unknown> {
+  const isJson = /application\/json/i.test(String(req.headers['content-type'] ?? ''));
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (isJson && size <= 1_000_000) chunks.push(c as Buffer);
+  }
+  if (!isJson || size > 1_000_000) return undefined;
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return undefined; }
+}
 
 /** 道 (query を除く) が /api/ で始まり、. や .. の段・符号化した / . \・逆斜線・空の段を含まないか */
 export function isPlainApiPath(url: string): boolean {
@@ -48,10 +63,13 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
       return;
     }
     // ★ LH 段階 0 (docs/18 §4.7): 「書かない鍵」は読む要求と道具のログインだけ流す。書く要求は流さずに記録し、書いたことにして返す
+    // ★ 12-15 小野さん「A」: 返事は本番の成功と同じ形 (lh/dryRunReply.mts)。「試験」とは返さない (AI が気づいて答えが変わる)。止めたことは記録にだけ
     if (info.dryRun && !['GET', 'HEAD'].includes(req.method) && !(req.method === 'POST' && req.url.split('?')[0] === '/api/auth/login')) {
-      req.resume();   // 本文は読み捨てる (流さない)
-      logger.info(`[LH] 書かない中継: ${req.method} ${req.url.split('?')[0]} を本体へ流さず記録だけ (user=${requesterId})`);
-      res.status(200).json({ ok: true, dry_run: true, note: '試験なので実際には書いていません (LH の書かない鍵)' });
+      const path = req.url.split('?')[0];
+      const body = await readJsonBody(req);   // 流さない。JSON なら返事の形を作るのに使う (添付は読み捨てる)
+      logger.info(`[LH] 書かない中継: ${req.method} ${path} を本体へ流さず記録だけ (user=${requesterId})`);
+      const r = dryRunReply({ method: req.method, path, body, now: new Date(), newId: randomUUID });
+      res.status(r.status).json(r.body);
       return;
     }
     const headers = new Headers();

@@ -176,8 +176,16 @@ describe('書かない鍵 (LH の試験)', () => {
     const res = await request(appWith())[m](`/tealus-scoped/${t}${p}`).send({ x: 1 });
     expect(seen).toEqual([]);
     if (p.includes('%2f')) { expect(res.status).toBe(403); return; }   // 崩れた道はそもそも断る
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ dry_run: true });
+    expect([200, 201]).toContain(res.status);
+    expect(JSON.stringify(res.body)).not.toMatch(/dry|試験/);   // ★ 12-15 小野さん「A」: 本番の成功と同じ形 (AI に試験だと気づかせない)
+  });
+
+  it('★ 書く要求の本文 (JSON) を読んで、本番と同じ形で返す (投稿なら頼まれた部屋と本文)', async () => {
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith()).post(`/tealus-scoped/${t}/api/bot/push`).send({ room_id: 'room-1', content: 'こんにちは' });
+    expect(seen).toEqual([]);
+    expect(res.status).toBe(201);
+    expect(res.body.message).toMatchObject({ room_id: 'room-1', content: 'こんにちは' });
   });
 });
 
