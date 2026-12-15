@@ -309,6 +309,17 @@ export interface ProcessLightV2Args {
   knowledge?: boolean;
   /** そのうち社内 DB 用の表 (organon) も載せるか。書かなければ載せる (12-05。DB の話のときだけ載せる) */
   dbKnowledge?: boolean;
+  /**
+   * 部屋に出すものの出口 (LH 段階 0、docs/18 §7 の 0)。渡さなければ今までどおり部屋 (botApi) へ出す。
+   * ★ 試験の CLI はここを渡して、途中表示・答え・失敗の知らせを部屋に出さずに受け取る (§4.7「試験で本物の部屋に書かない」)
+   */
+  output?: LightV2Output;
+}
+
+/** v2 が部屋に出すときに使う 2 つ (botApi と同じ形) */
+export interface LightV2Output {
+  pushStatus: (roomId: string, status: string, message?: string) => Promise<unknown>;
+  pushMessage: (roomId: string, content: string) => Promise<unknown>;
 }
 
 /**
@@ -356,7 +367,9 @@ ${todayLine()}`;
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output }: ProcessLightV2Args): Promise<string | null> {
+  // ★ LH 段階 0: 部屋に出すもの (途中表示・答え・失敗の知らせ) は全部この出口を通す。渡されなければ部屋 (botApi) へ
+  const out: LightV2Output = output ?? { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
   let lastAgentMessage: string | null = null;
   // ★★★ #431 stream の途中で原因が分かったら覚えておく。**最後の例外より確かなことがある** ——
   //   2026-09-11 の採用者環境では、断定的な 400 本文が先に来て、両義な codex の落ち跡が後に来た。
@@ -416,7 +429,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     });
     lightThread = thread;
 
-    await botApi.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
+    await out.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
 
 
     const { events } = await thread.runStreamed(fullPrompt);
@@ -437,7 +450,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
           if (event.type === 'item.started') {
             const mapped = mapToolToStatus(event.item);
             if (mapped) {
-              await botApi.pushStatus(roomId, mapped.status, mapped.message).catch(() => {});
+              await out.pushStatus(roomId, mapped.status, mapped.message).catch(() => {});
               const startedItem = event.item as ThreadItem & { tool?: string; command?: string };
               logger.info(`[LightV2] tool start: ${event.item.type} (${(startedItem.tool || startedItem.command || '').slice(0, 120)})`);   // シェルの文は切っていなかった (最大 723 字。改善ループ 155)
             }
@@ -457,7 +470,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
               if (event.item.text && event.item.text.trim()) {
                 lastAgentMessage = event.item.text;
               }
-              await botApi.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
+              await out.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
             } else if (event.item.type === 'mcp_tool_call') {
               // MCP tool call の result/error 詳細を log (debug 用)
               const mcpItem: McpToolCallItem = event.item;
@@ -476,11 +489,11 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
                   logger.info(`[LightV2] LLM sent_message to own room ${roomId} (= 2 件返信防止 flag)`);
                 }
               }
-              await botApi.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
+              await out.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
             } else {
               const mapped = mapToolToStatus(event.item);
               if (mapped) {
-                await botApi.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
+                await out.pushStatus(roomId, 'thinking', '考え中...').catch(() => {});
                 logger.info(`[LightV2] tool end: ${event.item.type}`);
               }
             }
@@ -497,8 +510,8 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
             const authResult = detectCodexAuthError(event.message);
             if (authResult.isAuth) {
               logger.error(`[LightV2] auth failed (${authResult.kind}): ${event.message}`);
-              await botApi.pushMessage(roomId, buildAuthFailUserMessage()).catch(() => {});
-              await botApi.pushStatus(roomId, 'idle').catch(() => {});
+              await out.pushMessage(roomId, buildAuthFailUserMessage()).catch(() => {});
+              await out.pushStatus(roomId, 'idle').catch(() => {});
               return null;
             }
             // ★ #431 分類できた原因は覚えておき、最後に部屋へ出す 1 行に使う。
@@ -548,19 +561,19 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
         const content = lastAgentMessage;
         if (content.length > 4000) {
           const chunks = splitMessage(content, 4000);
-          for (const chunk of chunks) await botApi.pushMessage(roomId, chunk);
+          for (const chunk of chunks) await out.pushMessage(roomId, chunk);
         } else {
-          await botApi.pushMessage(roomId, content);
+          await out.pushMessage(roomId, content);
         }
         logger.info(`Light v2 response sent to room ${roomId} (${content.length} chars)`);
       }
     } else {
       logger.warn(`[LightV2] no final agent message captured for room ${roomId}`);
       if (!suppressAutoPost) {
-        await botApi.pushMessage(roomId, '応答が取得できませんでした。再度お試しください。');
+        await out.pushMessage(roomId, '応答が取得できませんでした。再度お試しください。');
       }
     }
-    await botApi.pushStatus(roomId, 'idle').catch(() => {});
+    await out.pushStatus(roomId, 'idle').catch(() => {});
     return lastAgentMessage || null;
   } catch (err) {
     const message = errorText(err);
@@ -577,9 +590,9 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     const authResult = detectCodexAuthError(message);
     if (authResult.isAuth) {
       logger.error(`[LightV2] auth failed (${authResult.kind}): ${message}`);
-      await botApi.pushStatus(roomId, 'idle').catch(() => {});
+      await out.pushStatus(roomId, 'idle').catch(() => {});
       try {
-        await botApi.pushMessage(roomId, buildAuthFailUserMessage());
+        await out.pushMessage(roomId, buildAuthFailUserMessage());
       } catch (pushErr) {
         const pushMessage = pushErr instanceof Error ? pushErr.message : String(pushErr);
         logger.error(`Failed to send auth error message: ${pushMessage}`);
@@ -587,7 +600,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
       return null;
     }
     logger.error(lightV2ErrorLogLine(message, streamCause));
-    await botApi.pushStatus(roomId, 'idle').catch(() => {});
+    await out.pushStatus(roomId, 'idle').catch(() => {});
     // #295: 委譲経由 (suppressAutoPost) の時はエラー文を委譲先に残さない。デリゲーターが
     //       runAgent の throw として捕捉し委譲元へ通知する。throw して呼出元に伝える。
     if (suppressAutoPost) {
@@ -596,7 +609,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     try {
       // ★ 部屋には全文を投げない。codex が落ちると 16 万字が user に届く (2026-08-30 実測)
       // ★★ #431 原因が分かっているときは案内に差し替える。分からないときは生の抜粋のまま
-      await botApi.pushMessage(roomId, buildLightV2FailureMessage({
+      await out.pushMessage(roomId, buildLightV2FailureMessage({
         streamCause,
         finalCause: authResult,
         rawExcerpt: briefError(message, 500),
