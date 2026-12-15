@@ -28,13 +28,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -s /usr/bin/python3 /usr/local/bin/python \
     && rm -rf /var/lib/apt/lists/*
 
-COPY rtc-server/package*.json ./rtc-server/
-RUN cd rtc-server && npm ci --omit=dev
-
+# ★ 2026-12-15: ソースと shared/ を npm ci より先に写す。rtc-server の postinstall (#234、05-04) が
+#   `npm run build` = src/client.ts を束ねるので、ソースが無いと npm ci が「Could not resolve src/client.ts」で落ち、
+#   05-04 からはイメージが作れない形だった (12-15 に構造の見直し 17 の確かめで docker build して分かった。手元の前のイメージは 04-27 のもの)。
+#   引き換えに、ソースを直すたびに npm ci が走り直す (依存の層を使い回せない)。--ignore-scripts は mediasoup の
+#   worker の用意まで止めるので使わない
 COPY rtc-server/ ./rtc-server/
-# ★ 構造の見直し 17 (2026-12-15): 包みをまたぐ部品は repo 直下の shared/ にある (docs/03「パッケージの間」)。
-#   通話の画面 (src/client.ts) が読む。束ねた後は要らないので、動かす段には写さない。漏れは CI では捕まらない (docker build をしない) ので server/__tests__/unit/sharedDir.test.mts が段ごとに見る
+# ★ 構造の見直し 17 (2026-12-15): 通話の画面 (src/client.ts) が repo 直下の shared/ を読む (docs/03「パッケージの間」)。
+#   束ねた後は要らないので、動かす段には写さない。漏れは CI では捕まらない (docker build をしない) ので
+#   server/__tests__/unit/sharedDir.test.mts が段ごとに見る
 COPY shared/ ./shared/
+RUN cd rtc-server && npm ci --omit=dev
 
 # Client bundle を build (esbuild)
 RUN cd rtc-server && npx esbuild src/client.ts \
