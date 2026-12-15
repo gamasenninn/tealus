@@ -23,6 +23,9 @@ import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import { ownRoomSentText, finalAlreadyDelivered, isDeliveryToolCall } from '../lib/ownRoomSend.mts';
 import * as botApi from '../lib/botApi.mts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { loadMemoryForPrompt } from '../memory/fileMemory.mts';
 import { loadOrganonPolysemeForPrompt } from '../lib/organonContext.mts';
 import { loadVocabForPrompt } from '../lib/vocabContext.mts';
@@ -159,6 +162,37 @@ export function lightV2UsageLine(usage: { input_tokens?: number; cached_input_to
   return (u.input_tokens ?? 0) > LIGHTV2_USAGE_WARN_TOKENS
     ? { level: 'warn', line: `${base} ★ 1 便で ${LIGHTV2_USAGE_WARN_TOKENS.toLocaleString()} を超えた` }
     : { level: 'info', line: base };
+}
+
+/**
+ * 利用者の Codex の設定 (config.toml) にある MCP の名前 (上の段の [mcp_servers.<名前>] だけ。下の段 .env などは拾わない)。
+ * ★ v2 は CODEX_HOME を変えないので、利用者の設定の MCP (Codex のアプリが足した node_repl など) も v2 に付く (12-15 に見つけた)
+ */
+export function parseCodexMcpServerNames(toml: string): string[] {
+  const names: string[] = [];
+  for (const m of toml.matchAll(/^\[mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\]\s*$/gm)) names.push(m[1] ?? m[2]);
+  return names;
+}
+function readUserCodexMcpServerNames(): string[] {
+  try {
+    const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    return parseCodexMcpServerNames(fs.readFileSync(path.join(home, 'config.toml'), 'utf8'));
+  } catch { return []; }
+}
+
+/**
+ * LH 段階 0 の「シェル止め」(docs/18 §7 の 0): 試験で v2 を回すときの Codex の設定。元は変えずに写しを返す。
+ * - シェル 2 つ (shell_tool・unified_exec) を切る
+ * - tealus の道具だけ承認済みにする (read-only では印の無い道具が全部断られる。書く要求は書かない鍵で止まる)
+ * - 利用者の設定にしかない MCP (node_repl など) は切る (これで書けた、12-15 実地)
+ * ★ サンドボックスの read-only は startThread の側 (processLightV2)。apply_patch と MCP の書く道具はそちらで止まる
+ */
+export function buildLightV2NoWriteCodexOptions(base: CodexOptions, userMcpNames: string[]): CodexOptions {
+  const baseServers = ((base.config as { mcp_servers?: Record<string, CodexConfigObject> } | undefined)?.mcp_servers) ?? {};
+  const mcp_servers: Record<string, CodexConfigObject> = { ...baseServers };
+  if (mcp_servers.tealus) mcp_servers.tealus = { ...(mcp_servers.tealus as object), default_tools_approval_mode: 'approve' } as CodexConfigObject;
+  for (const name of userMcpNames) if (!mcp_servers[name]) mcp_servers[name] = { enabled: false } as CodexConfigObject;
+  return { ...base, config: { ...(base.config ?? {}), features: { shell_tool: false, unified_exec: false }, mcp_servers } };
 }
 
 export function buildLightV2CodexOptions(mcp_servers: Record<string, CodexConfigObject>): CodexOptions {
@@ -314,6 +348,11 @@ export interface ProcessLightV2Args {
    * ★ 試験の CLI はここを渡して、途中表示・答え・失敗の知らせを部屋に出さずに受け取る (§4.7「試験で本物の部屋に書かない」)
    */
   output?: LightV2Output;
+  /**
+   * 試験で回すとき (LH 段階 0)。Codex を read-only で始め、シェルと利用者の設定の MCP を切る (buildLightV2NoWriteCodexOptions)。
+   * ★ 本番は渡さない (今までどおり danger-full-access)
+   */
+  noWrite?: boolean;
 }
 
 /** v2 が部屋に出すときに使う 2 つ (botApi と同じ形) */
@@ -367,7 +406,7 @@ ${todayLine()}`;
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false }: ProcessLightV2Args): Promise<string | null> {
   // ★ LH 段階 0: 部屋に出すもの (途中表示・答え・失敗の知らせ) は全部この出口を通す。渡されなければ部屋 (botApi) へ
   const out: LightV2Output = output ?? { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
   let lastAgentMessage: string | null = null;
@@ -398,7 +437,9 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     // Light v1 / Router は依然 OPENAI_API_KEY を使うため、env 自体は unset しない。
     // Light v2 だけ subscription に向けるには LIGHTV2_AUTH=subscription を設定。
     const mcp_servers = buildLightV2McpConfig(workspacePath);
-    const codexOpts = buildLightV2CodexOptions(mcp_servers);
+    const codexOpts = noWrite
+      ? buildLightV2NoWriteCodexOptions(buildLightV2CodexOptions(mcp_servers), readUserCodexMcpServerNames())
+      : buildLightV2CodexOptions(mcp_servers);
     const codex = new Codex(codexOpts);
     // ★ model は 1 か所で決めて、ログと thread の両方に同じ変数を使う (2026-09-10)。
     //   2 回読むと片方だけ変わって計器が嘘をつく。
@@ -423,7 +464,7 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     const thread = codex.startThread({
       model: lightModel,   // ★ 上のログと同じ変数 (2026-09-10)
       workingDirectory: workspacePath,
-      sandboxMode: 'danger-full-access',
+      sandboxMode: noWrite ? 'read-only' : 'danger-full-access',   // ★ LH 段階 0: 試験は read-only (apply_patch と MCP の書く道具が断られる)
       approvalPolicy: 'never',
       skipGitRepoCheck: true,
     });

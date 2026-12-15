@@ -1,0 +1,99 @@
+/**
+ * LH 段階 0 (docs/18 §7 の 0「シェル止め」) — 試験で v2 を回すときに、Codex 自身が書けないようにする。
+ * ★ 12-15 に codex 0.177.4 で実地に確かめたこと (scratchpad の codex exec、本番には触れていない):
+ *   - シェルは features.shell_tool と features.unified_exec の 2 つ。両方切ってもファイルは作れた
+ *     (利用者の ~/.codex/config.toml にある node_repl の MCP で書いた / それも切ると apply_patch で書いた)
+ *   - サンドボックスを read-only にすると apply_patch も MCP の書く道具も断られ、ファイルはできなかった
+ *   - ★ read-only では「読むだけ」の印 (readOnlyHint) が無い MCP の道具は全部「承認が要る」で断られる (5/7 の「user cancelled」の正体)。
+ *     tealus-mcp には印が無い → tealus だけ default_tools_approval_mode="approve" にする (書く要求は書かない鍵で止まる)
+ *   - workspace-fs (server-filesystem) は読む道具に印があるので、read-only でも読めて書けない
+ * ★ noWrite を渡さなければ今までどおり (danger-full-access・機能も道具もそのまま) = 本番の動きは変えない
+ */
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+jest.mock('../../src/lib/botApi.mts', () => ({
+  pushStatus: jest.fn(async () => {}), pushMessage: jest.fn(async () => {}), sendMessage: jest.fn(async () => {}), clearStatus: jest.fn(async () => {}),
+}));
+jest.mock('../../src/lib/systemPrompt.mts', () => ({ loadSystemPrompt: () => '' }));
+jest.mock('../../src/lib/roomConfigPaths.mts', () => ({ readRoomConfig: () => null }));
+jest.mock('../../src/memory/fileMemory.mts', () => ({ loadMemoryForPrompt: () => '' }));
+jest.mock('../../src/lib/organonContext.mts', () => ({ loadOrganonPolysemeForPrompt: () => '' }));
+jest.mock('../../src/lib/vocabContext.mts', () => ({ loadVocabForPrompt: () => '' }));
+jest.mock('../../src/lib/todayLine.mts', () => ({ todayLine: () => '' }));
+jest.mock('../../src/lib/codexRollout.mts', () => ({ moveCodexRollout: jest.fn(), codexHomePath: () => '/nonexistent' }));
+jest.mock('../../src/lib/roomMcpConfig.mts', () => ({ loadRoomMcpServers: () => ({}) }));
+jest.mock('../../src/lib/globalMcpConfig.mts', () => ({ loadGlobalMcpServers: () => ({}) }));
+
+import { processLightV2, _setCodexForTest, parseCodexMcpServerNames, buildLightV2NoWriteCodexOptions } from '../../src/agents/lightV2.mts';
+
+const seen: { ctor?: any; thread?: any } = {};
+class FakeCodex {
+  constructor(opts: unknown) { seen.ctor = opts; }
+  startThread(opts: unknown) {
+    seen.thread = opts;
+    return {
+      id: null,
+      runStreamed: async () => {
+        async function* events() {
+          yield { type: 'item.completed', item: { type: 'agent_message', text: '答え' } };
+          yield { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } };
+        }
+        return { events: events() };
+      },
+    };
+  }
+}
+beforeAll(() => _setCodexForTest(FakeCodex as never));
+afterAll(() => _setCodexForTest(null));
+
+describe('利用者の Codex 設定にある MCP の名前を読む', () => {
+  it('上の段の [mcp_servers.<名前>] だけを拾い、下の段 (.env など) は拾わない。引用符つきの名前も', () => {
+    const toml = [
+      'model = "x"',
+      '[mcp_servers.node_repl]', "command = 'a'",
+      '[mcp_servers.node_repl.env]', 'X = "1"',
+      '[mcp_servers."my-tool"]', 'command = "b"',
+      '[projects.\'c:\app\']', 'trust_level = "trusted"',
+    ].join('\n');
+    expect(parseCodexMcpServerNames(toml)).toEqual(['node_repl', 'my-tool']);
+  });
+  it('空・設定が無いなら空', () => {
+    expect(parseCodexMcpServerNames('')).toEqual([]);
+  });
+});
+
+describe('書かない形の Codex の設定', () => {
+  const base = () => ({ config: { mcp_servers: { tealus: { command: 'node' }, 'workspace-fs': { command: 'npx' } } }, env: { A: '1' }, apiKey: 'k' });
+
+  it('★ シェル 2 つを切り、tealus だけ承認済みにし、利用者の設定にしかない MCP は切る', () => {
+    const o = buildLightV2NoWriteCodexOptions(base() as never, ['node_repl', 'tealus']);
+    expect(o.config).toEqual({
+      features: { shell_tool: false, unified_exec: false },
+      mcp_servers: {
+        tealus: { command: 'node', default_tools_approval_mode: 'approve' },
+        'workspace-fs': { command: 'npx' },   // ★ 読む道具に印があるので承認しない (書く道具は断られる)
+        node_repl: { enabled: false },
+      },
+    });
+    expect(o.env).toEqual({ A: '1' });
+    expect(o.apiKey).toBe('k');
+  });
+
+  it('元の設定は変えない (写しを返す)', () => {
+    const b = base();
+    buildLightV2NoWriteCodexOptions(b as never, ['node_repl']);
+    expect(b.config.mcp_servers).toEqual({ tealus: { command: 'node' }, 'workspace-fs': { command: 'npx' } });
+  });
+});
+
+describe('processLightV2 の noWrite', () => {
+  it('★ noWrite なら read-only で始め、シェルを切った設定を渡す', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true });
+    expect(seen.thread.sandboxMode).toBe('read-only');
+    expect(seen.ctor.config.features).toEqual({ shell_tool: false, unified_exec: false });
+  });
+  it('渡さなければ今までどおり (danger-full-access・機能はそのまま)', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
+    expect(seen.thread.sandboxMode).toBe('danger-full-access');
+    expect(seen.ctor.config.features).toBeUndefined();
+  });
+});
