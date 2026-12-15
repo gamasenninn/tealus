@@ -91,6 +91,30 @@ d('RLS: 部屋のメンバーでない人には、DB が行を見せない (#673
     expect(left.rows[0].u).toBe(a.user.id);
   });
 
+  // ★ 12-03 見直し A-6 (12-15 に実物で確かめた): 取引を開いたまま返すと、返すときの「利用者を消す」set_config が
+  //   その取引の中で走り、あとで取引が戻ると消した値も戻る (session の set_config も取引に従う)。今は呼び手が全部 COMMIT / ROLLBACK
+  //   しているので起きないが、1 か所でも忘れると次に借りた人に前の人の取引が残る → 返す前に必ず ROLLBACK する
+  it('★ 取引を開いたまま返しても、次に同じ接続を借りた人には前の取引が残らない (見直し A-6)', async () => {
+    const pidB = await runAsUser(b.user.id, async () => {
+      const c = await pool.connect();
+      await c.query('BEGIN');
+      const { rows: [r] } = await c.query('SELECT pg_backend_pid() AS pid');
+      c.release();   // ★ わざと COMMIT も ROLLBACK もしない (呼び手の書き忘れ)
+      return r.pid as number;
+    });
+    await new Promise((r) => setTimeout(r, 50));   // 返す処理 (消す → 束に戻す) が終わるのを待つ
+    const seen = await runAsUser(a.user.id, async () => {
+      const c = await pool.connect();
+      try {
+        const { rows: [r] } = await c.query(
+          "SELECT pg_backend_pid() AS pid, (SELECT state FROM pg_stat_activity WHERE pid = pg_backend_pid()) AS st, now() = statement_timestamp() AS fresh");
+        return r as { pid: number; fresh: boolean };
+      } finally { c.release(); }
+    });
+    expect(seen.pid).toBe(pidB);       // 同じ接続を借りた (束は最後に返したものから貸す)
+    expect(seen.fresh).toBe(true);     // 前の取引の中ではない (取引の中なら now() は取引の始まりの時刻)
+  });
+
   it('★ 書き込み: B は A の部屋に投稿できない・A の投稿を直せない・消せない・自分を足せない (DB が止める)', async () => {
     await expect(runAsUser(b.user.id, () => pool.query(
       `INSERT INTO messages (room_id, sender_id, content) VALUES ($1, $2, 'のっとり')`, [roomId, b.user.id]))).rejects.toThrow(/row-level security/);

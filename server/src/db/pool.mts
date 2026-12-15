@@ -107,7 +107,16 @@ if (process.env.RLS_CONTEXT === '1') {
     (client as any).release = (err?: Error | boolean) => {
       if (err) return release(err);
       // ★ 束に戻す前に消す (次に借りる人・人のいない仕事に前の人が残らない)
-      client.query("SELECT set_config('app.current_user_id', '', false)").then(() => release(), (e: Error) => release(e));
+      // ★ 12-03 見直し A-6 (12-15 実物で確かめた): 取引を開いたまま返されると、消す set_config がその取引の中で走り、
+      //   取引ごと次の人へ渡る (戻れば消した値も戻る)。消すのと同じ 1 往復で「取引の中か」を見て (取引の中なら now() は取引の始まりの時刻)、
+      //   中なら ROLLBACK してから消し直す。★ いつも ROLLBACK を送らない: 取引が無いと DB の記録に毎回 WARNING が 1 行出る
+      const CLEAR = "SELECT set_config('app.current_user_id', '', false)";
+      client.query<{ in_tx: boolean }>(`${CLEAR}, now() <> statement_timestamp() AS in_tx`).then(
+        (r) => (r.rows[0]?.in_tx
+          ? client.query(`ROLLBACK; ${CLEAR}`).then(() => release(), (e: Error) => release(e))
+          : release()),
+        (e: Error) => release(e),   // 壊れた取引の中など → 接続ごと捨てる
+      );
     };
     return client;
   };
