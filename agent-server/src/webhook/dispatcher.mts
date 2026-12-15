@@ -276,6 +276,24 @@ export function buildLightPrompt(roomId: string, userPrompt: string, replyHint =
 }
 
 /**
+ * ライトの依頼の組み立て (LH 段階 0 で dispatcher の `light` の中から取り出した。docs/18 §7 の 0)。
+ * 部屋の直近を読み (B)・言葉の表が要るかを決め (C)・返信先と頼んだ人の行を付けて buildLightPrompt で 1 本にする。
+ * ★ 中身・順は取り出す前と 1 字も同じ (__tests__/unit/dispatcher.test.mts の「取り出す前に固定」)。
+ *   CLI (tealus-lh) も同じものを呼んで、本番と同じ依頼文を作る (写しを作らない、docs/18 §2 の 2)
+ * ★ 振り分け (route) より前 (自動投稿の印・mention の除去・委譲・runAsRequester) はここに含めない
+ */
+export async function assembleLightRequest({ roomId, message, userPrompt, workspacePath }: {
+  roomId: string; message: WebhookMessage; userPrompt: string; workspacePath: string | undefined;
+}): Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }> {
+  // ★ 部屋の直近を先に載せる (B)・言葉の表は要る依頼にだけ (C)。2026-12-04 性能 2 周目
+  const recent = await loadRecent(roomId, message.id);
+  const knowledge = knowledgeFor(workspacePath, recent.types, message, userPrompt);
+  logAssembly('light', recent.count, recent.types !== null, knowledge);
+  const prompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block);   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)
+  return { prompt, knowledge: knowledge.knowledge, dbKnowledge: knowledge.db };
+}
+
+/**
  * Deep 用 prompt 構築 (#295: 通常 dispatch と委譲 runAgent で共有)
  *
  * ★ #439 Step 0: 特性化テストから呼ぶため export した。**組み立ては 1 byte も変えていない。**
@@ -592,20 +610,17 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           : undefined;
         // Deep pattern を Light でも踏襲: room_id を user prompt に embed
         const userPrompt = result.prompt || prompt;
-        // ★ 部屋の直近を先に載せる (B)・言葉の表は要る依頼にだけ (C)。2026-12-04 性能 2 周目
-        const recent = await loadRecent(roomId, message.id);
-        const knowledge = knowledgeFor(context.workspace_path, recent.types, message, userPrompt);
-        logAssembly('light', recent.count, recent.types !== null, knowledge);
-        const lightPrompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block);   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)
+        // ★ LH 段階 0: 組み立ては assembleLightRequest へ取り出した (CLI も同じものを呼ぶ)。中身・順は取り出す前と同じ
+        const lightReq = await assembleLightRequest({ roomId, message, userPrompt, workspacePath: context.workspace_path });
 
         await backend.processLight({
           roomId,
-          prompt: lightPrompt,
+          prompt: lightReq.prompt,
           workspacePath: context.workspace_path,
           agentId,
           mcpServers,
-          knowledge: knowledge.knowledge,
-          dbKnowledge: knowledge.db,
+          knowledge: lightReq.knowledge,
+          dbKnowledge: lightReq.dbKnowledge,
         });
       } finally {
         await updateStatus(agentId, roomId, 'idle');
