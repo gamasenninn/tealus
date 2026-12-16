@@ -32,6 +32,13 @@ describe('組み立て', () => {
     expect(c).toMatch(/確かめる場所や代わりの手を言っていない/);
     expect(c).toContain('- 要点を 3 行で');
   });
+  it('★ 12-16 1 回目の束の問い 1: 見立てが「今の設定を明言する」を求めて、根拠の無い言い切りを招いた → 求めない・確かめで数える', () => {
+    expect(buildAssessPrompt('x')).toMatch(/「明言する」「断定する」と書かない/);
+    expect(buildCheckPrompt('x', A, '答え')).toMatch(/根拠の無い言い切り/);
+  });
+  it('★ 12-16 問い 2: 添付の中身は確かめから見えない → 中身の条件は満たしたとみなす (作り直しの空回りを防ぐ)', () => {
+    expect(buildCheckPrompt('x', A, '7 枚のスライドを添付しました')).toMatch(/添付の中身はここには見えません/);
+  });
 });
 
 describe('runStaged', () => {
