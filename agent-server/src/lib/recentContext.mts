@@ -17,7 +17,7 @@ export const RECENT_LIMIT = 10;
 /** 1 件の本文の上限 (字)。超えた分は道具で読む */
 const BODY_CHARS = 500;
 
-interface RecentMessage {
+export interface RecentMessage {
   id?: string;
   type?: string;
   content?: string | null;
@@ -95,7 +95,25 @@ export function cutRecentAt<T extends { id?: string }>(list: T[], untilId: strin
 const UNTIL_SCAN_LIMIT = 100;
 
 /** 部屋の直近を読んで節にする。読めなければ空 (依頼は止めない)。★ untilId が見つからないときだけは止める (LH の試験が別の材料を読む) */
-export async function loadRecent(roomId: string, requestMessageId: string | undefined, untilId?: string): Promise<RecentContext> {
+/**
+ * 12-16 LH: 依頼の投稿 (CLI が作った形、部屋には無い) を、get_messages の 1 件と同じ形にする。
+ * created_at_local は本体と同じ「YYYY-MM-DD HH:MM (Asia/Tokyo)」(本体は日本の会社の時間帯で返す)
+ */
+export function requestLineOf(message: { id?: string; type?: string; content?: string | null; created_at?: string; sender?: { display_name?: string } }): RecentMessage {
+  const t = message.created_at ? new Date(new Date(message.created_at).getTime() + 9 * 3600_000).toISOString() : '';
+  return {
+    id: message.id, type: message.type, content: message.content ?? null,
+    sender_display_name: message.sender?.display_name,
+    created_at_local: t ? `${t.slice(0, 10)} ${t.slice(11, 16)} (Asia/Tokyo)` : undefined,
+  };
+}
+
+/**
+ * ★ requestMessage (12-16、LH の CLI だけ): 依頼の投稿は部屋に無い (試験は部屋に書かない) ので、本番なら直近のいちばん上に
+ *   「★今回の依頼」として載る行が欠ける。区切り (untilId) と組で渡すと、その行を先頭に足して全部で RECENT_LIMIT 件にする。
+ *   (12-16 の 1 回目で、この行が無い問い 1 は「メンション無しで反応できている = 全メッセージ」と読み違えた)
+ */
+export async function loadRecent(roomId: string, requestMessageId: string | undefined, untilId?: string, requestMessage?: RecentMessage): Promise<RecentContext> {
   let list: Array<{ id?: string; type?: string; sender_id?: string }>;
   try {
     const data = await botApi.getMessages(roomId, untilId ? UNTIL_SCAN_LIMIT : RECENT_LIMIT) as { messages?: Array<{ id?: string; type?: string; sender_id?: string }> };
@@ -108,7 +126,7 @@ export async function loadRecent(roomId: string, requestMessageId: string | unde
   if (untilId) {
     const cut = cutRecentAt(list, untilId);
     if (!cut) throw new Error(`直近の区切り ${untilId} が部屋の新しい ${UNTIL_SCAN_LIMIT} 件にありません`);
-    list = cut;
+    list = requestMessage ? [requestMessage, ...cut].slice(0, RECENT_LIMIT) : cut;
   } else {
     list = list.slice(0, RECENT_LIMIT);
   }

@@ -30,6 +30,10 @@ describe('引数', () => {
     expect(parseRunArgs(['--room', ROOM, '--as', AS, '--until', 'mmmm', '↑これをスライドにして'])).toEqual({ room: ROOM, as: AS, asName: '試験', until: 'mmmm', prompt: '↑これをスライドにして' });
     expect(parseRunArgs(['--room', ROOM, '--as', AS, '--until'])).toEqual({ error: expect.stringMatching(/--until/) });
   });
+  it('★ 12-16 --tools-from <部屋>: その部屋の道具を借りる', () => {
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--tools-from', 'rrrr', 'q'])).toEqual({ room: ROOM, as: AS, asName: '試験', toolsFrom: 'rrrr', prompt: 'q' });
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--tools-from'])).toEqual({ error: expect.stringMatching(/--tools-from/) });
+  });
   it('--room・依頼文が無ければ走らない', () => {
     expect(parseRunArgs(['--as', AS, 'q'])).toEqual({ error: expect.stringMatching(/--room/) });
     expect(parseRunArgs(['--room', ROOM, '--as', AS])).toEqual({ error: expect.stringMatching(/依頼文/) });
@@ -60,6 +64,8 @@ describe('runOnce', () => {
         return '答えです';
       },
       warm: async () => {},
+      stripMention: async (t) => t,
+      loadRoomTools: () => ({}),
       recordRoot: root,
       now: () => new Date('2026-12-15T09:30:00.000Z'),
       ...over,
@@ -105,6 +111,39 @@ describe('runOnce', () => {
       roomId: ROOM, userPrompt: '今日は何日?', workspacePath: path.join(ws, 'agent', ROOM),
       message: { type: 'text', content: '今日は何日?', created_at: '2026-12-15T09:30:00.000Z', sender: { id: AS, display_name: '試験A' } },
     });
+  });
+
+  it('★ 12-16 依頼文は投稿のまま受け、本番と同じく mention を外して依頼にする (投稿の形は直近の行に使う)', async () => {
+    const { d, calls } = deps({ stripMention: async (t) => t.replace(/^@アシスタント\s*/, '') });
+    await runOnce({ ...args, prompt: '@アシスタント 今は自動応答だっけ' }, d);
+    expect(calls.assemble.userPrompt).toBe('今は自動応答だっけ');
+    expect(calls.assemble.message.content).toBe('@アシスタント 今は自動応答だっけ');
+  });
+
+  it('★ --tools-from: その部屋の dbhub を読むだけの形で借りて v2 に渡し、記録に残す。秘密は記録に残さない', async () => {
+    const DSN = 'mysql://u:secret@h/db';
+    const { d, calls } = deps({ loadRoomTools: (room) => room === 'tools-room'
+      ? { 'dbhub-mysql': { command: 'npx', args: ['-y', '@bytebase/dbhub@1.5.0', '--dsn', DSN] }, other: { command: 'x', args: [] } } as Record<string, Record<string, unknown>> : {} });
+    const r = await runOnce({ ...args, toolsFrom: 'tools-room' }, d);
+    const db = calls.process.extraMcpServers['dbhub-mysql'];
+    expect(db.args).toContain('--config');
+    expect(db.args).not.toContain(DSN);
+    expect(Object.keys(calls.process.extraMcpServers)).toEqual(['dbhub-mysql']);
+    const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+    expect(meta.toolsFrom).toEqual({ room: 'tools-room', borrowed: ['dbhub-mysql'], skipped: ['other'] });
+    for (const f of fs.readdirSync(r.recordDir)) if (fs.statSync(path.join(r.recordDir, f)).isFile()) expect(fs.readFileSync(path.join(r.recordDir, f), 'utf8')).not.toContain('secret');
+  });
+
+  it('★ --tools-from で 1 つも借りられなければ走らない (道具なしで走ると「つながっていない」の答えを測ってしまう)', async () => {
+    const { d, calls } = deps({ loadRoomTools: () => ({ other: { command: 'x', args: [] } }) });
+    await expect(runOnce({ ...args, toolsFrom: 'tools-room' }, d)).rejects.toThrow(/借り/);
+    expect(calls.process).toBeUndefined();
+  });
+
+  it('--tools-from が無ければ道具を足さない (今までどおり)', async () => {
+    const { d, calls } = deps();
+    await runOnce(args, d);
+    expect(calls.process).not.toHaveProperty('extraMcpServers');
   });
 
   it('★ --until は直近の区切りとして組み立てに渡し、記録にも残す。無ければ渡さない (本番と同じ)', async () => {

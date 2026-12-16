@@ -2,7 +2,7 @@
  * Dispatcher
  * DM/グループ判定 → メンション検知 → Router → Light/Deep 振り分け
  */
-import { loadRecent } from '../lib/recentContext.mts';
+import { loadRecent, requestLineOf } from '../lib/recentContext.mts';
 import { needsKnowledge, needsDbKnowledge } from '../lib/knowledgeNeed.mts';
 import { logger } from '../lib/logger.mts';
 import * as config from '../config.mts';
@@ -288,7 +288,8 @@ export async function assembleLightRequest({ roomId, message, userPrompt, worksp
   recentUntil?: string;
 }): Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }> {
   // ★ 部屋の直近を先に載せる (B)・言葉の表は要る依頼にだけ (C)。2026-12-04 性能 2 周目
-  const recent = await loadRecent(roomId, message.id, recentUntil);
+  // ★ 12-16 LH: 依頼の投稿は部屋に無い (試験は書かない) ので、本番なら直近の先頭に載る「★今回の依頼」の行を CLI の形から足す
+  const recent = await loadRecent(roomId, message.id, recentUntil, recentUntil ? requestLineOf(message) : undefined);
   const knowledge = knowledgeFor(workspacePath, recent.types, message, userPrompt);
   logAssembly('light', recent.count, recent.types !== null, knowledge);
   const prompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block);   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)

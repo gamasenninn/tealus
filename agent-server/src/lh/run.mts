@@ -1,8 +1,11 @@
 /**
  * LH 段階 0 (docs/18 §7 の 0) — CLI の run: 今の v2 を試験の部屋で 1 回流し、答えと記録を手元に残す。
  *
- *   cd agent-server && npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] "依頼文"
+ *   cd agent-server && npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] "依頼文"
  *   --until: 直近をその投稿までにする (問題の束の材料が 1 つの試験の部屋に並ぶため、12-16)。★ AI が自分で get_messages を呼べば後の投稿も見える
+ *     区切りがあるときは、依頼の投稿を「★今回の依頼」として直近の先頭に足す (本番なら部屋にある行。12-16 1 回目の問い 1 で欠けていた)
+ *   --tools-from: その部屋に足してある道具 (社内 DB など) を、その回だけ読むだけの形で借りる (lh/borrowTools)
+ *   依頼文は投稿のまま書く (`@アシスタント …`)。本番と同じく AI の名前の mention を外したものが依頼になり、投稿の形は直近の行に使う
  *
  * ★ 守り (どれか 1 つでも欠けたら走らない):
  *   1. 鍵の口 (agent-server POST /lh/requester-key、routes/lhRequesterKey.mts) から頼んだ人の「書かない鍵」をもらう。
@@ -20,11 +23,12 @@ import { pathToFileURL } from 'node:url';
 import { runAsRequester } from '../lib/requesterContext.mts';
 import type { WebhookMessage } from '../types.mts';
 import type { ProcessLightV2Args } from '../agents/lightV2.mts';
+import { borrowTools } from './borrowTools.mts';
 
-export interface RunArgs { room: string; as: string; asName: string; until?: string; prompt: string }
+export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; prompt: string }
 
 export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
-  let room = '', as = '', asName = '', until: string | undefined;
+  let room = '', as = '', asName = '', until: string | undefined, toolsFrom: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -32,14 +36,16 @@ export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
     else if (a === '--as') as = argv[++i] ?? '';
     else if (a === '--as-name') asName = argv[++i] ?? '';
     else if (a === '--until') until = argv[++i] ?? '';
+    else if (a === '--tools-from') toolsFrom = argv[++i] ?? '';
     else rest.push(a);
   }
   if (!room) return { error: '--room <部屋の ID> が要ります' };
   if (!as) return { error: '--as <利用者の ID> が要ります (頼んだ人に絞らないと走らせません)' };
   if (until === '') return { error: '--until <投稿 ID> の ID がありません' };
+  if (toolsFrom === '') return { error: '--tools-from <部屋の ID> の ID がありません' };
   const prompt = rest.join(' ').trim();
   if (!prompt) return { error: '依頼文が要ります' };
-  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), prompt };
+  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), ...(toolsFrom ? { toolsFrom } : {}), prompt };
 }
 
 type Post = { kind: 'status'; status: string; message?: string } | { kind: 'message'; content: string };
@@ -51,6 +57,10 @@ export interface RunDeps {
   assemble: (a: { roomId: string; message: WebhookMessage; userPrompt: string; workspacePath: string; recentUntil?: string }) => Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }>;
   processLight: (a: ProcessLightV2Args) => Promise<string | null>;
   warm: () => Promise<void>;
+  /** 本番と同じく、AI の名前の mention を外す (dispatcher の extractPrompt) */
+  stripMention: (text: string) => Promise<string>;
+  /** その部屋に足してある道具 (_room-configs の mcp_config.json、${VAR} は実体にしたもの) */
+  loadRoomTools: (roomId: string) => Record<string, Record<string, unknown>>;
   recordRoot: string;
   now: () => Date;
 }
@@ -75,14 +85,24 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   const recordDir = path.join(d.recordRoot, 'runs', `${stamp}-${args.room.slice(0, 8)}`);
   fs.mkdirSync(recordDir, { recursive: true });
 
+  // ★ 12-16 --tools-from: ほかの部屋の道具を読むだけの形で借りる (lh/borrowTools)。1 つも借りられなければ走らない
+  let borrowed: ReturnType<typeof borrowTools> | undefined;
+  if (args.toolsFrom) {
+    borrowed = borrowTools(d.loadRoomTools(args.toolsFrom), recordDir);
+    if (Object.keys(borrowed.servers).length === 0) {
+      throw new Error(`--tools-from の部屋 ${args.toolsFrom} から借りられる道具がありません (借りられるのは読むだけにできる dbhub だけ。借りなかった: ${borrowed.skipped.join(', ') || 'なし'})`);
+    }
+  }
+
   const message: WebhookMessage = {
     id: `lh-run-${stamp}`,
     type: 'text',
-    content: args.prompt,
+    content: args.prompt,   // 投稿のまま (直近の「★今回の依頼」の行に使う)
     created_at: started.toISOString(),
     sender: { id: args.as, display_name: args.asName } as WebhookMessage['sender'],
   };
-  const req = await d.assemble({ roomId: args.room, message, userPrompt: args.prompt, workspacePath, ...(args.until ? { recentUntil: args.until } : {}) });
+  const userPrompt = await d.stripMention(args.prompt);
+  const req = await d.assemble({ roomId: args.room, message, userPrompt, workspacePath, ...(args.until ? { recentUntil: args.until } : {}) });
 
   await d.warm();
   const posts: Post[] = [];
@@ -102,13 +122,16 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     noWrite: true,
     rolloutDir: recordDir,
     tealusApiUrl: key.url,
+    ...(borrowed ? { extraMcpServers: borrowed.servers as ProcessLightV2Args['extraMcpServers'] } : {}),
   }));
   const seconds = Math.round((Date.now() - t0) / 100) / 10;
 
   fs.writeFileSync(path.join(recordDir, 'request.md'), req.prompt);
   fs.writeFileSync(path.join(recordDir, 'answer.md'), answer ?? '');
   fs.writeFileSync(path.join(recordDir, 'meta.json'), JSON.stringify({
-    room: args.room, as: args.as, asName: args.asName, ...(args.until ? { until: args.until } : {}), prompt: args.prompt, at: started.toISOString(), seconds,
+    room: args.room, as: args.as, asName: args.asName, ...(args.until ? { until: args.until } : {}),
+    ...(borrowed ? { toolsFrom: { room: args.toolsFrom, borrowed: Object.keys(borrowed.servers), skipped: borrowed.skipped } } : {}),
+    prompt: args.prompt, at: started.toISOString(), seconds,
     knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, posts,
   }, null, 2));
   return { answer, recordDir, posts };
@@ -118,9 +141,10 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
 export async function defaultDeps(): Promise<RunDeps> {
   const config = await import('../config.mts');
   const botApi = await import('../lib/botApi.mts');
-  const { assembleLightRequest } = await import('../webhook/dispatcher.mts');
+  const { assembleLightRequest, extractPrompt } = await import('../webhook/dispatcher.mts');
   const { processLightV2 } = await import('../agents/lightV2.mts');
   const { warmTealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
+  const { loadRoomMcpServers } = await import('../lib/roomMcpConfig.mts');
   const agents = fs.readdirSync(config.WORKSPACE_ROOT, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('_')).map((e) => e.name);
   const agentId = process.env.LH_AGENT_ID || (agents.length === 1 ? agents[0] : '');
   if (!agentId) throw new Error(`作業場所の agentId が 1 つに決まりません (${agents.length} 個)。LH_AGENT_ID で指定してください`);
@@ -143,6 +167,11 @@ export async function defaultDeps(): Promise<RunDeps> {
     assemble: (a) => assembleLightRequest(a),
     processLight: (a) => processLightV2(a),
     warm: () => warmTealusMcpLaunch(),
+    loadRoomTools: (roomId) => loadRoomMcpServers<Record<string, unknown>>(path.join(config.WORKSPACE_ROOT, agentId, roomId), { tag: 'LH' }),
+    stripMention: async (text) => {
+      const name = (await botApi.login()).user?.display_name;   // 本番の handler が使う名前と同じ (登録の display_name)
+      return typeof name === 'string' && name ? extractPrompt(text, name) : text;
+    },
     recordRoot: path.join(os.homedir(), '.tealus', 'local-harness'),
     now: () => new Date(),
   };
@@ -151,7 +180,7 @@ export async function defaultDeps(): Promise<RunDeps> {
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd !== 'run') {
-    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] "依頼文"');
+    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] "依頼文"');
     return 2;
   }
   const a = parseRunArgs(rest);

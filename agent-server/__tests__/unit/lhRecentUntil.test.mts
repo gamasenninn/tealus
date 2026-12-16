@@ -33,6 +33,18 @@ it('★ 区切りがあるときは読めなくても止める (空で続ける�
   await expect(loadRecent('room', 'req', 'm20')).rejects.toThrow(/502/);
 });
 
+it('★ 依頼の投稿を渡すと、本番と同じく先頭に「★今回の依頼」として載せ、全部で 10 件にする', async () => {
+  getMessages.mockResolvedValue({ messages: list });
+  const req = { id: 'lh-run-1', type: 'text', content: '@アシスタント 今は自動応答だっけ', sender_display_name: 'UI試験G', created_at_local: '2026-12-16 15:00 (Asia/Tokyo)' };
+  const r = await loadRecent('room', 'lh-run-1', 'm20', req);
+  expect(r.count).toBe(RECENT_LIMIT);
+  const lines = r.block.split('\n').filter((l) => l.startsWith('- ['));
+  expect(lines[0]).toContain('★今回の依頼');
+  expect(lines[0]).toContain('@アシスタント 今は自動応答だっけ');
+  expect(lines[1]).toContain('本文20');
+  expect(r.block).not.toContain('本文11');   // 10 件に収めるため、いちばん古い 1 件が落ちる
+});
+
 it('区切りなし (本番) は今までどおり: 10 件読み、読めなければ空で続ける', async () => {
   getMessages.mockResolvedValue({ messages: list });
   const r = await loadRecent('room', 'req');

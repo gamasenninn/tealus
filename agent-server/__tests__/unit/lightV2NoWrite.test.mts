@@ -101,6 +101,18 @@ describe('processLightV2 の noWrite', () => {
 
 // ★ LH 段階 0 (docs/18 §7 の 0「読む所 / 書く所」): 便のあとで agent-server 自身が Codex の会話の記録を部屋の置き場 (_codex-homes) へ移す。
 //   試験の分が本番の部屋の記録に混ざらないよう、移す先を渡せるようにする (置き場は ~/.tealus/local-harness/、未決 11)
+describe('借りた道具 (12-16 LH --tools-from)', () => {
+  it('★ extraMcpServers を足し、部屋の道具と同じく付くまで待つ (付かないまま始めて「道具が無い」と答えない)', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true,
+      extraMcpServers: { 'dbhub-mysql': { command: 'npx', args: ['--config', 'x.toml'], env: { LH_DBHUB_DSN: 'd' } } } });
+    expect(seen.ctor.config.mcp_servers['dbhub-mysql']).toEqual({ command: 'npx', args: ['--config', 'x.toml'], env: { LH_DBHUB_DSN: 'd' }, startup_timeout_sec: 60, required: true });
+  });
+  it('渡さなければ今までどおり (足さない)', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true });
+    expect(seen.ctor.config.mcp_servers['dbhub-mysql']).toBeUndefined();
+  });
+});
+
 describe('会話の記録を移す先', () => {
   beforeEach(() => (moveCodexRollout as jest.Mock).mockClear());
   it('★ rolloutDir を渡すと、部屋の置き場ではなくそこへ移す', async () => {

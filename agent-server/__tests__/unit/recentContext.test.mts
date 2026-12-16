@@ -5,7 +5,7 @@
  *   本体が先に読んで依頼文に載せておけば、軽い依頼は道具を 1 回も呼ばずに答えられる。
  *   文脈が Tealus の中にあることは変えない (載せるのは Tealus の今の中身。足りなければ今までどおり道具で読む)
  */
-import { formatRecentMessages, recentTypesOf, cutRecentAt, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
+import { formatRecentMessages, recentTypesOf, cutRecentAt, requestLineOf, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
 
 const msg = (over: Record<string, unknown> = {}) => ({
   id: 'm-1', type: 'text', content: 'こんにちは', sender_display_name: '小野哲', created_at_local: '2026-12-04 14:03 (Asia/Tokyo)',
@@ -130,5 +130,16 @@ describe('cutRecentAt (12-16 LH の --until)', () => {
   });
   it('★ 見つからなければ null (黙って全部を載せると別の材料を「直近」と読む)', () => {
     expect(cutRecentAt(list, 'nope')).toBeNull();
+  });
+});
+
+describe('requestLineOf (12-16 LH: 部屋に無い依頼の投稿を、直近の 1 行の形にする)', () => {
+  it('ID・種類・本文・送り主・日本時間の時刻を写す (本番の get_messages の形に合わせる)', () => {
+    expect(requestLineOf({ id: 'lh-run-1', type: 'text', content: '@アシスタント 今は自動応答だっけ', created_at: '2026-12-16T06:30:00.000Z', sender: { id: 'u', display_name: 'UI試験G' } } as never))
+      .toEqual({ id: 'lh-run-1', type: 'text', content: '@アシスタント 今は自動応答だっけ', sender_display_name: 'UI試験G', created_at_local: '2026-12-16 15:30 (Asia/Tokyo)' });
+  });
+  it('並べると「★今回の依頼」の行になる', () => {
+    const line = requestLineOf({ id: 'lh-run-1', type: 'text', content: '依頼', created_at: '2026-12-16T06:30:00.000Z', sender: { id: 'u', display_name: 'G' } } as never);
+    expect(formatRecentMessages([line], 'lh-run-1')).toContain('[12-16 15:30 G id=lh-run-1 ★今回の依頼] 依頼');
   });
 });
