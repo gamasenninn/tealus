@@ -56,14 +56,16 @@ export function buildAssessPrompt(request: string): string {
   ].join('\n');
 }
 
-export function buildCheckPrompt(request: string, a: Assessment, answer: string): string {
+export function buildCheckPrompt(request: string, a: Assessment, answer: string, tools?: string[]): string {
   return [
     'あなたは社内チャットのアシスタントの「確かめ」係です。答えを書き直しません。道具は使えません。',
     '下の「答え」が「終わりの条件」を全部満たしているかを見て、JSON で返してください。',
     '- done: 全部満たしていれば true',
     '- missing: 満たしていない条件 (そのまま写すか、足りない所を短く)',
     '次は満たしていないに数えます: 聞き返しだけで終わっている (依頼から読める解釈があるのに) / 「分からない・確認できない」で終わり、確かめる場所や代わりの手を言っていない',
-    '依頼と直近に根拠が無い事実 (設定の値など) を言い切っているときも、満たしていないに数え、missing に「根拠の無い言い切り」と書きます',
+    '依頼と直近に根拠が無い事実 (設定の値など) を言い切っているときも、満たしていないに数え、missing に「根拠の無い言い切り」と書きます。',
+    '  ★ ただし下の「使った道具」があるとき、道具で読んだ値・内容は中身がここに見えなくても根拠ありとみなします。根拠の無い言い切りに数えるのは、道具を使っていない (なし) のに依頼と直近に無い事実を言い切ったときだけです',
+    '終わりの条件の言い回しに細かく合わせず、依頼の目的に照らして大事な抜けだけを missing にします (細部の足し忘れで作り直させない)',
     'ただし答えが「添付した・ファイルにした」と言っているとき、添付の中身はここには見えません。中身に関わる条件 (構成・数値の反映など) は満たしたとみなし、見える所 (添付したこと・形) だけで判断します',
     '',
     '## 終わりの条件',
@@ -71,6 +73,7 @@ export function buildCheckPrompt(request: string, a: Assessment, answer: string)
     '',
     '## 答え',
     answer,
+    ...(tools ? ['', '## 答えを書いた係が使った道具 (ハーネスから)', ...(tools.length ? tools.map((t) => `- ${t}`) : ['- なし (道具を使っていない)'])] : []),
     '',
     '## 依頼 (参考)',
     request,
@@ -134,6 +137,8 @@ export interface StagedDeps {
   ask: Ask;
   /** ③: v2 を 1 回流す。答えの文 (無ければ null) */
   run: (prompt: string) => Promise<string | null>;
+  /** 直前の ③ が使った道具 (途中表示から。無ければ ④ に道具の欄を出さない) */
+  toolsOfLastRun?: () => string[];
   now: () => number;
   limits?: StagedLimits;
 }
@@ -173,7 +178,7 @@ export async function runStaged(request: string, d: StagedDeps): Promise<{ answe
   for (let attempt = 1; attempt <= 2; attempt++) {
     t = d.now();
     try {
-      const r = await d.ask(buildCheckPrompt(request, assessment, answer as string), CHECK_SCHEMA, lim.stageMs);
+      const r = await d.ask(buildCheckPrompt(request, assessment, answer as string, d.toolsOfLastRun?.()), CHECK_SCHEMA, lim.stageMs);
       check = parseJson<Check>(r.text);
       lines.push({ stage: 'check', attempt, seconds: secs(t), ok: !!check, usage: r.usage, ...(check ? { result: check } : { note: '形が読めない・確かめていない' }) });
     } catch (err) {

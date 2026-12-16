@@ -189,15 +189,17 @@ describe('runOnce', () => {
           ? { text: JSON.stringify({ reading: 'URL を読んで要点', needs_clarification: false, clarification_reason: '', done_when: ['要点を書く'], steps: '1' }), usage: { input: 10, cached: 0, output: 5 } }
           : { text: JSON.stringify({ done: true, missing: [] }), usage: null };
       },
-      processLight: async (a) => { calls.process = a; return '要点です'; },
+      processLight: async (a) => { calls.process = a; await a.output!.pushStatus(a.roomId, 'thinking', '考え中...'); await a.output!.pushStatus(a.roomId, 'searching', '検索中...'); return '要点です'; },
     });
     const r = await runOnce({ ...args, stages: true }, d);
     expect(asks).toHaveLength(2);
+    expect(asks[1]).toContain('- 検索中...');   // ③ が使った道具が ④ に渡る (考え中は数えない)
+    expect(asks[1]).not.toContain('- 考え中...');
     expect(calls.process.suppressAutoPost).toBe(true);
     expect(calls.process.prompt.startsWith('<<依頼文>>')).toBe(true);   // 前は変えない
     expect(calls.process.prompt).toContain('URL を読んで要点');
     expect(r.answer).toBe('要点です');
-    expect(r.posts).toEqual([{ kind: 'message', content: '要点です' }]);
+    expect(r.posts.filter((p) => p.kind === 'message')).toEqual([{ kind: 'message', content: '要点です' }]);
     const lines = fs.readFileSync(path.join(r.recordDir, 'stages.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(lines.map((l) => l.stage)).toEqual(['assess', 'run', 'check']);
     const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));

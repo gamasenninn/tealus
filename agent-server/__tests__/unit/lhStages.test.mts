@@ -36,6 +36,21 @@ describe('組み立て', () => {
     expect(buildAssessPrompt('x')).toMatch(/「明言する」「断定する」と書かない/);
     expect(buildCheckPrompt('x', A, '答え')).toMatch(/根拠の無い言い切り/);
   });
+  it('★ 12-16 2 回目: ③ が使った道具を ④ に渡す。道具で読んだ値は根拠あり・道具なしの言い切りだけ数える', () => {
+    const used = buildCheckPrompt('x', A, '答え', ['メッセージ確認中...', 'execute_sql を実行中...']);
+    expect(used).toContain('- execute_sql を実行中...');
+    expect(used).toMatch(/道具で読んだ値・内容は中身がここに見えなくても根拠あり/);
+    expect(buildCheckPrompt('x', A, '答え', [])).toContain('- なし (道具を使っていない)');
+    expect(buildCheckPrompt('x', A, '答え')).not.toContain('使った道具 (ハーネスから)');
+  });
+
+  it('runStaged は直前の ③ の道具を ④ に渡す', async () => {
+    const prompts: string[] = [];
+    const ask: Ask = async (p) => { prompts.push(p); return p.includes('見立て') ? json(A) : json({ done: true, missing: [] }); };
+    await runStaged('<<依頼>>', { ask, run: async () => '答え', toolsOfLastRun: () => ['検索中...'], now: clock().now });
+    expect(prompts[1]).toContain('- 検索中...');
+  });
+
   it('★ 12-16 問い 2: 添付の中身は確かめから見えない → 中身の条件は満たしたとみなす (作り直しの空回りを防ぐ)', () => {
     expect(buildCheckPrompt('x', A, '7 枚のスライドを添付しました')).toMatch(/添付の中身はここには見えません/);
   });

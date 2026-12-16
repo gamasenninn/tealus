@@ -132,7 +132,14 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   let answer: string | null;
   let stageLines: StageLine[] | undefined;
   if (args.stages) {
-    const r = await runStaged(req.prompt, { ask: d.ask(recordDir), run: (p) => runV2(p, true), now: () => Date.now() });
+    // ★ ④ は道具の結果を見られないので、③ が道具を使ったか (途中表示の「考え中」「空に戻す」以外) を渡す (12-16 2 回目: 道具で読んだ答えを「根拠の無い言い切り」にしていた)
+    let from = 0;
+    const r = await runStaged(req.prompt, {
+      ask: d.ask(recordDir),
+      run: (p) => { from = posts.length; return runV2(p, true); },
+      toolsOfLastRun: () => posts.slice(from).flatMap((p) => (p.kind === 'status' && p.status !== 'thinking' && p.status !== 'idle' ? [p.message ?? p.status] : [])),
+      now: () => Date.now(),
+    });
     answer = r.answer;
     stageLines = r.lines;
     if (answer) await output.pushMessage(args.room, answer);
