@@ -282,11 +282,13 @@ export function buildLightPrompt(roomId: string, userPrompt: string, replyHint =
  *   CLI (tealus-lh) も同じものを呼んで、本番と同じ依頼文を作る (写しを作らない、docs/18 §2 の 2)
  * ★ 振り分け (route) より前 (自動投稿の印・mention の除去・委譲・runAsRequester) はここに含めない
  */
-export async function assembleLightRequest({ roomId, message, userPrompt, workspacePath }: {
+export async function assembleLightRequest({ roomId, message, userPrompt, workspacePath, recentUntil }: {
   roomId: string; message: WebhookMessage; userPrompt: string; workspacePath: string | undefined;
+  /** LH の CLI (--until) だけが渡す。直近をこの投稿までにする。本番の便は渡さない */
+  recentUntil?: string;
 }): Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }> {
   // ★ 部屋の直近を先に載せる (B)・言葉の表は要る依頼にだけ (C)。2026-12-04 性能 2 周目
-  const recent = await loadRecent(roomId, message.id);
+  const recent = await loadRecent(roomId, message.id, recentUntil);
   const knowledge = knowledgeFor(workspacePath, recent.types, message, userPrompt);
   logAssembly('light', recent.count, recent.types !== null, knowledge);
   const prompt = buildLightPrompt(roomId, userPrompt, buildReplyToHint(message), requesterLine(message), recent.block);   // ★ 誰が頼んだか・どの投稿が依頼か (2026-12-04 監査 3)

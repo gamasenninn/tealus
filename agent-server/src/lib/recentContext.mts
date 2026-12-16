@@ -81,14 +81,36 @@ export function recentTypesOf(list: Array<{ type?: string; sender_id?: string }>
   return list.filter((m) => !botUserId || m?.sender_id !== botUserId).map((m) => String(m?.type ?? 'text'));
 }
 
-/** 部屋の直近を読んで節にする。読めなければ空 (依頼は止めない) */
-export async function loadRecent(roomId: string, requestMessageId: string | undefined): Promise<RecentContext> {
+/**
+ * 新しい順の一覧を「その投稿から古い方へ RECENT_LIMIT 件」に切る。見つからなければ null。
+ * ★ LH の CLI の --until 専用 (12-16)。問題の束の材料が 1 つの試験の部屋に並ぶので、問いごとに直近の終わりを決める。
+ *   本番の便は渡さない (今までどおり新しい方から RECENT_LIMIT 件)
+ */
+export function cutRecentAt<T extends { id?: string }>(list: T[], untilId: string): T[] | null {
+  const i = list.findIndex((m) => m?.id === untilId);
+  return i < 0 ? null : list.slice(i, i + RECENT_LIMIT);
+}
+
+/** --until のときに読む幅 (区切りの投稿がこれより前だと見つからない = 止める) */
+const UNTIL_SCAN_LIMIT = 100;
+
+/** 部屋の直近を読んで節にする。読めなければ空 (依頼は止めない)。★ untilId が見つからないときだけは止める (LH の試験が別の材料を読む) */
+export async function loadRecent(roomId: string, requestMessageId: string | undefined, untilId?: string): Promise<RecentContext> {
+  let list: Array<{ id?: string; type?: string; sender_id?: string }>;
   try {
-    const data = await botApi.getMessages(roomId, RECENT_LIMIT) as { messages?: Array<{ type?: string; sender_id?: string }> };
-    const list = Array.isArray(data?.messages) ? data.messages.slice(0, RECENT_LIMIT) : [];
-    return { block: formatRecentMessages(list, requestMessageId), types: recentTypesOf(list, botApi.getBotUserId()), count: list.length };
+    const data = await botApi.getMessages(roomId, untilId ? UNTIL_SCAN_LIMIT : RECENT_LIMIT) as { messages?: Array<{ id?: string; type?: string; sender_id?: string }> };
+    list = Array.isArray(data?.messages) ? data.messages : [];
   } catch (err) {
+    if (untilId) throw err;
     logger.warn(`[recentContext] 直近を読めませんでした (AI が道具で読みます): ${err instanceof Error ? err.message : String(err)}`);
     return { block: '', types: null, count: 0 };
   }
+  if (untilId) {
+    const cut = cutRecentAt(list, untilId);
+    if (!cut) throw new Error(`直近の区切り ${untilId} が部屋の新しい ${UNTIL_SCAN_LIMIT} 件にありません`);
+    list = cut;
+  } else {
+    list = list.slice(0, RECENT_LIMIT);
+  }
+  return { block: formatRecentMessages(list, requestMessageId), types: recentTypesOf(list, botApi.getBotUserId()), count: list.length };
 }

@@ -26,6 +26,10 @@ describe('引数', () => {
   it('★ --as が無ければ走らない (頼んだ人に絞れない)', () => {
     expect(parseRunArgs(['--room', ROOM, '今日は何日?'])).toEqual({ error: expect.stringMatching(/--as/) });
   });
+  it('★ 12-16 --until <投稿 ID>: 直近をその投稿までにする (問題の束の材料が 1 つの試験の部屋に並ぶため)', () => {
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--until', 'mmmm', '↑これをスライドにして'])).toEqual({ room: ROOM, as: AS, asName: '試験', until: 'mmmm', prompt: '↑これをスライドにして' });
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--until'])).toEqual({ error: expect.stringMatching(/--until/) });
+  });
   it('--room・依頼文が無ければ走らない', () => {
     expect(parseRunArgs(['--as', AS, 'q'])).toEqual({ error: expect.stringMatching(/--room/) });
     expect(parseRunArgs(['--room', ROOM, '--as', AS])).toEqual({ error: expect.stringMatching(/依頼文/) });
@@ -101,6 +105,17 @@ describe('runOnce', () => {
       roomId: ROOM, userPrompt: '今日は何日?', workspacePath: path.join(ws, 'agent', ROOM),
       message: { type: 'text', content: '今日は何日?', created_at: '2026-12-15T09:30:00.000Z', sender: { id: AS, display_name: '試験A' } },
     });
+  });
+
+  it('★ --until は直近の区切りとして組み立てに渡し、記録にも残す。無ければ渡さない (本番と同じ)', async () => {
+    const a = deps();
+    const ra = await runOnce({ ...args, until: 'mmmm' }, a.d);
+    expect(a.calls.assemble.recentUntil).toBe('mmmm');
+    expect(JSON.parse(fs.readFileSync(path.join(ra.recordDir, 'meta.json'), 'utf8')).until).toBe('mmmm');
+    const b = deps();
+    const r = await runOnce(args, b.d);
+    expect(b.calls.assemble).not.toHaveProperty('recentUntil');
+    expect(JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'))).not.toHaveProperty('until');
   });
 
   it('作業場所のフォルダが無ければ作る (文脈の取得を通さないので、新しい試験の部屋には無い)', async () => {

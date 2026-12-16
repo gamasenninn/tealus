@@ -5,7 +5,7 @@
  *   本体が先に読んで依頼文に載せておけば、軽い依頼は道具を 1 回も呼ばずに答えられる。
  *   文脈が Tealus の中にあることは変えない (載せるのは Tealus の今の中身。足りなければ今までどおり道具で読む)
  */
-import { formatRecentMessages, recentTypesOf, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
+import { formatRecentMessages, recentTypesOf, cutRecentAt, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
 
 const msg = (over: Record<string, unknown> = {}) => ({
   id: 'm-1', type: 'text', content: 'こんにちは', sender_display_name: '小野哲', created_at_local: '2026-12-04 14:03 (Asia/Tokyo)',
@@ -116,5 +116,19 @@ describe('recentTypesOf (改善ループ 148: 言葉の表を載せるかの判�
 
   it('自分の ID が分からないときは、全部を数える (分からないときは載せる側)', () => {
     expect(recentTypesOf([{ type: 'file', sender_id: 'bot' }], undefined)).toEqual(['file']);
+  });
+});
+
+describe('cutRecentAt (12-16 LH の --until)', () => {
+  // 本体の get_messages は新しい順
+  const list = Array.from({ length: 15 }, (_, i) => ({ id: `m${15 - i}` }));   // m15 (新) … m1 (古)
+  it('その投稿から古い方へ RECENT_LIMIT 件 (その投稿より新しいものは載せない)', () => {
+    const out = cutRecentAt(list, 'm12')!;
+    expect(out[0].id).toBe('m12');
+    expect(out).toHaveLength(Math.min(RECENT_LIMIT, 12));
+    expect(out.map((m) => m.id)).not.toContain('m13');
+  });
+  it('★ 見つからなければ null (黙って全部を載せると別の材料を「直近」と読む)', () => {
+    expect(cutRecentAt(list, 'nope')).toBeNull();
   });
 });

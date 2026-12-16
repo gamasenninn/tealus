@@ -1,7 +1,8 @@
 /**
  * LH 段階 0 (docs/18 §7 の 0) — CLI の run: 今の v2 を試験の部屋で 1 回流し、答えと記録を手元に残す。
  *
- *   cd agent-server && npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] "依頼文"
+ *   cd agent-server && npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] "依頼文"
+ *   --until: 直近をその投稿までにする (問題の束の材料が 1 つの試験の部屋に並ぶため、12-16)。★ AI が自分で get_messages を呼べば後の投稿も見える
  *
  * ★ 守り (どれか 1 つでも欠けたら走らない):
  *   1. 鍵の口 (agent-server POST /lh/requester-key、routes/lhRequesterKey.mts) から頼んだ人の「書かない鍵」をもらう。
@@ -20,23 +21,25 @@ import { runAsRequester } from '../lib/requesterContext.mts';
 import type { WebhookMessage } from '../types.mts';
 import type { ProcessLightV2Args } from '../agents/lightV2.mts';
 
-export interface RunArgs { room: string; as: string; asName: string; prompt: string }
+export interface RunArgs { room: string; as: string; asName: string; until?: string; prompt: string }
 
 export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
-  let room = '', as = '', asName = '';
+  let room = '', as = '', asName = '', until: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--room') room = argv[++i] ?? '';
     else if (a === '--as') as = argv[++i] ?? '';
     else if (a === '--as-name') asName = argv[++i] ?? '';
+    else if (a === '--until') until = argv[++i] ?? '';
     else rest.push(a);
   }
   if (!room) return { error: '--room <部屋の ID> が要ります' };
   if (!as) return { error: '--as <利用者の ID> が要ります (頼んだ人に絞らないと走らせません)' };
+  if (until === '') return { error: '--until <投稿 ID> の ID がありません' };
   const prompt = rest.join(' ').trim();
   if (!prompt) return { error: '依頼文が要ります' };
-  return { room, as, asName: asName || '試験', prompt };
+  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), prompt };
 }
 
 type Post = { kind: 'status'; status: string; message?: string } | { kind: 'message'; content: string };
@@ -45,7 +48,7 @@ export interface RunDeps {
   fetchKey: (userId: string) => Promise<{ url: string }>;
   isRoomMember: (roomId: string, userId: string) => Promise<boolean>;
   workspacePathFor: (roomId: string) => string;
-  assemble: (a: { roomId: string; message: WebhookMessage; userPrompt: string; workspacePath: string }) => Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }>;
+  assemble: (a: { roomId: string; message: WebhookMessage; userPrompt: string; workspacePath: string; recentUntil?: string }) => Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }>;
   processLight: (a: ProcessLightV2Args) => Promise<string | null>;
   warm: () => Promise<void>;
   recordRoot: string;
@@ -79,7 +82,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     created_at: started.toISOString(),
     sender: { id: args.as, display_name: args.asName } as WebhookMessage['sender'],
   };
-  const req = await d.assemble({ roomId: args.room, message, userPrompt: args.prompt, workspacePath });
+  const req = await d.assemble({ roomId: args.room, message, userPrompt: args.prompt, workspacePath, ...(args.until ? { recentUntil: args.until } : {}) });
 
   await d.warm();
   const posts: Post[] = [];
@@ -105,7 +108,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   fs.writeFileSync(path.join(recordDir, 'request.md'), req.prompt);
   fs.writeFileSync(path.join(recordDir, 'answer.md'), answer ?? '');
   fs.writeFileSync(path.join(recordDir, 'meta.json'), JSON.stringify({
-    room: args.room, as: args.as, asName: args.asName, prompt: args.prompt, at: started.toISOString(), seconds,
+    room: args.room, as: args.as, asName: args.asName, ...(args.until ? { until: args.until } : {}), prompt: args.prompt, at: started.toISOString(), seconds,
     knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, posts,
   }, null, 2));
   return { answer, recordDir, posts };
@@ -148,7 +151,7 @@ export async function defaultDeps(): Promise<RunDeps> {
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd !== 'run') {
-    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] "依頼文"');
+    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] "依頼文"');
     return 2;
   }
   const a = parseRunArgs(rest);
