@@ -189,6 +189,65 @@ describe('書かない鍵 (LH の試験)', () => {
   });
 });
 
+// ★ 12-16 (#692): 文字起こしの道具 (POST .../transcribe) は「あれば返す・無ければ文字起こしして書く」。
+//   書かない鍵では POST を流さず、読むだけの口 (GET .../transcription) で今ある文字起こしを読んで、本番と同じ形で返す。
+//   無ければ今までどおり「まだ処理中」(試験で新しく文字起こしを始めない)
+describe('書かない鍵と文字起こし', () => {
+  let upstream: http.Server;
+  let seen: { url?: string; method?: string; auth?: string; requester?: string }[] = [];
+  let reply: { status: number; body: unknown } = { status: 200, body: {} };
+  let base: string;
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        seen.push({ url: req.url, method: req.method, auth: String(req.headers.authorization ?? ''), requester: String(req.headers['x-tealus-requester'] ?? '') });
+        res.writeHead(reply.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(reply.body));
+      });
+    });
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+    base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+  });
+  afterAll(() => { upstream.close(); });
+  beforeEach(() => { seen = []; });
+  const appWith = () => { const a = express(); a.use('/tealus-scoped', createScopedProxy({ upstream: () => base })); return a; };
+  const MID = '11111111-1111-4111-8111-111111111111';
+  const done = { status: 'done', message_type: 'video', formatted_text: '朝礼の文', raw_text: '朝礼', language: 'ja', cached: true, model: 'm', version: 1 };
+
+  it('今ある文字起こしを読むだけの口で読み、そのまま返す (POST は流さない・道具の鍵と頼んだ人の印は付ける)', async () => {
+    reply = { status: 200, body: done };
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith()).post(`/tealus-scoped/${t}/api/bot/messages/${MID}/transcribe`).set('Authorization', 'Bearer TOOL').send({});
+    expect(seen).toEqual([{ url: `/api/bot/messages/${MID}/transcription`, method: 'GET', auth: 'Bearer TOOL', requester: U }]);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(done);
+  });
+
+  it('★ 無ければ「まだ処理中」(文字起こしを始めない)。種類は本体の答えから', async () => {
+    reply = { status: 200, body: { status: 'none', message_type: 'video' } };
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith()).post(`/tealus-scoped/${t}/api/bot/messages/${MID}/transcribe`).send({});
+    expect(seen.map((x) => x.method)).toEqual(['GET']);
+    expect(res.body).toMatchObject({ status: 'pending', message_type: 'video', formatted_text: null, cached: false });
+  });
+
+  it('★ 撮り直し (force_retranscribe) は読みにも行かず「まだ処理中」', async () => {
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith()).post(`/tealus-scoped/${t}/api/bot/messages/${MID}/transcribe`).send({ force_retranscribe: true });
+    expect(seen).toEqual([]);
+    expect(res.body).toMatchObject({ status: 'pending' });
+  });
+
+  it('本体が断れば (部屋にいない 403 など) その答えをそのまま返す (本番の POST も同じく断る)', async () => {
+    reply = { status: 403, body: { error: 'このルームのメンバーではありません' } };
+    const t = issueScopedToken(U, { dryRun: true });
+    const res = await request(appWith()).post(`/tealus-scoped/${t}/api/bot/messages/${MID}/transcribe`).send({});
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual(reply.body);
+  });
+});
+
 describe('道具 (tealus-mcp) の接続先', () => {
   // ★ テストの環境には bot の資格が無いので、ここだけ設定して読み込み直す (無いと tealus の道具が組まれず空振りする)
   type Mods = { build: typeof buildLightV2McpConfig; rc: typeof import('../../src/lib/requesterContext.mts'); cfg: typeof config };

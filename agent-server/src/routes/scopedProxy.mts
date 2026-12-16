@@ -39,6 +39,17 @@ export function isPlainApiPath(url: string): boolean {
   return p.slice(1).split('/').every((seg, i, all) => seg !== '.' && seg !== '..' && (seg !== '' || i === all.length - 1));
 }
 
+/** 本体へ流す頭 (hop-by-hop を外し、頼んだ人の印を付ける) */
+function forwardHeaders(req: Request, requesterId: string): Headers {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (v === undefined || HOP.has(k.toLowerCase())) continue;
+    headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+  }
+  headers.set('x-tealus-requester', requesterId);
+  return headers;
+}
+
 export function createScopedProxy({ upstream }: { upstream: () => string }): express.Router {
   const router = express.Router();
   router.use('/:token', async (req: Request, res: Response) => {
@@ -67,17 +78,28 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
     if (info.dryRun && !['GET', 'HEAD'].includes(req.method) && !(req.method === 'POST' && req.url.split('?')[0] === '/api/auth/login')) {
       const path = req.url.split('?')[0];
       const body = await readJsonBody(req);   // 流さない。JSON なら返事の形を作るのに使う (添付は読み捨てる)
+      // ★ 12-16 (#692): 文字起こしの道具は、今ある文字起こしを読むだけの口で読む (無ければ下の「まだ処理中」。新しく文字起こしは始めない)
+      const tm = req.method === 'POST' ? path.match(/^\/api\/bot\/messages\/([^/]+)\/transcribe$/) : null;
+      const force = (body as { force_retranscribe?: unknown } | null)?.force_retranscribe === true;
+      if (tm && !force) {
+        try {
+          const r = await fetch(`${upstream()}/api/bot/messages/${tm[1]}/transcription`, { method: 'GET', headers: forwardHeaders(req, requesterId) });
+          const j = await r.json().catch(() => ({})) as { status?: string; message_type?: string };
+          logger.info(`[LH] 書かない中継: ${path} は読むだけの口で読んだ (${r.status} ${j.status ?? ''}、user=${requesterId})`);
+          if (!r.ok || j.status === 'done') { res.status(r.status).json(j); return; }
+          const p = dryRunReply({ method: req.method, path, body, now: new Date(), newId: randomUUID });
+          res.status(p.status).json({ ...(p.body as object), ...(j.message_type ? { message_type: j.message_type } : {}) });
+          return;
+        } catch (err) {
+          logger.warn(`[LH] 文字起こしを読めませんでした (まだ処理中として返す): ${errorText(err)}`);
+        }
+      }
       logger.info(`[LH] 書かない中継: ${req.method} ${path} を本体へ流さず記録だけ (user=${requesterId})`);
       const r = dryRunReply({ method: req.method, path, body, now: new Date(), newId: randomUUID });
       res.status(r.status).json(r.body);
       return;
     }
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v === undefined || HOP.has(k.toLowerCase())) continue;
-      headers.set(k, Array.isArray(v) ? v.join(', ') : v);
-    }
-    headers.set('x-tealus-requester', requesterId);
+    const headers = forwardHeaders(req, requesterId);
     const hasBody = !['GET', 'HEAD'].includes(req.method);
     try {
       const r = await fetch(`${upstream()}${req.url}`, {

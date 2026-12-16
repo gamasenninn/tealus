@@ -778,6 +778,53 @@ router.get('/messages/:id/media', scopeByMessage, requireUuidId, async (req, res
  * #271 (per-room MCP + light_prompt.md tuning pattern reference) follow-up、
  * 案 B (tealus-mcp `transcribe_media` MCP tool) の server-side 実装。
  */
+/** 最新の済んだ文字起こしを、POST transcribe の cached の返事の形で。無ければ null (GET .../transcription と共用) */
+async function cachedTranscription(messageId: string, messageType: string) {
+  const cached = await pool.query<TranscriptionTextRow & { version: number }>(
+    `SELECT raw_text, formatted_text, status, version
+     FROM voice_transcriptions
+     WHERE message_id = $1 AND status = 'done'
+     ORDER BY version DESC LIMIT 1`,
+    [messageId]
+  );
+  if (cached.rows.length === 0) return null;
+  return {
+    status: 'done',
+    message_type: messageType,
+    formatted_text: cached.rows[0].formatted_text,
+    raw_text: cached.rows[0].raw_text,
+    language: 'ja',
+    cached: true,
+    model: process.env.WHISPER_MODEL || 'gpt-4o-mini-transcribe',
+    version: cached.rows[0].version,
+  };
+}
+
+/**
+ * GET /api/bot/messages/:id/transcription — 文字起こしを読むだけ (12-16、#692 LH)。
+ * ★ POST .../transcribe は無ければ文字起こしして書くので、LH の書かない鍵では流せない。この口は読むだけ:
+ *   あれば POST の cached と同じ形、無ければ { status: 'none' } (文字起こしは始めない)
+ */
+router.get('/messages/:id/transcription', scopeByMessage, requireUuidId, async (req, res) => {
+  const messageId = String(req.params.id);
+  try {
+    const { rows } = await pool.query<{ type: string; room_id: string; is_deleted: boolean }>(
+      'SELECT type, room_id, is_deleted FROM messages WHERE id = $1', [messageId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'メッセージが見つかりません' });
+    const msg = rows[0];
+    if (msg.is_deleted) return res.status(410).json({ error: 'メッセージは削除されています' });
+    if (!(await isRoomMember(msg.room_id, req.user!.id))) return res.status(403).json({ error: NOT_MEMBER });
+    if (!['voice', 'video'].includes(msg.type)) {
+      return res.status(400).json({ error: `${msg.type} 型には文字起こしがありません。音声メッセージ (voice) と動画 (video) のみ。`, message_type: msg.type });
+    }
+    const cached = await cachedTranscription(messageId, msg.type);
+    res.json(cached ?? { status: 'none', message_type: msg.type });
+  } catch (err) {
+    logger.error('Bot transcription read error:', err);
+    res.status(500).json({ error: E.SERVER_ERROR });
+  }
+});
+
 router.post('/messages/:id/transcribe', scopeByMessage, requireUuidId, async (req, res) => {
   const messageId = String(req.params.id);
   const userId = req.user!.id;
@@ -828,25 +875,8 @@ router.post('/messages/:id/transcribe', scopeByMessage, requireUuidId, async (re
 
     // 4. cache check
     if (!forceRetranscribe) {
-      const cached = await pool.query<TranscriptionTextRow & { version: number }>(
-        `SELECT raw_text, formatted_text, status, version
-         FROM voice_transcriptions
-         WHERE message_id = $1 AND status = 'done'
-         ORDER BY version DESC LIMIT 1`,
-        [messageId]
-      );
-      if (cached.rows.length > 0) {
-        return res.json({
-          status: 'done',
-          message_type: msg.type,
-          formatted_text: cached.rows[0].formatted_text,
-          raw_text: cached.rows[0].raw_text,
-          language: 'ja',
-          cached: true,
-          model: process.env.WHISPER_MODEL || 'gpt-4o-mini-transcribe',
-          version: cached.rows[0].version,
-        });
-      }
+      const cached = await cachedTranscription(messageId, msg.type);
+      if (cached) return res.json(cached);
     }
 
     // 5-6. 新しい版を pending で積む (video の場合は upload 時に自動作成されないので必須、voice は通常既存だが force_retranscribe 時に新 version 作成)
