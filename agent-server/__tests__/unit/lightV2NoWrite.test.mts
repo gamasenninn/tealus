@@ -24,7 +24,7 @@ jest.mock('../../src/lib/roomMcpConfig.mts', () => ({ loadRoomMcpServers: () => 
 jest.mock('../../src/lib/globalMcpConfig.mts', () => ({ loadGlobalMcpServers: () => ({}) }));
 
 import { moveCodexRollout } from '../../src/lib/codexRollout.mts';
-import { processLightV2, _setCodexForTest, parseCodexMcpServerNames, buildLightV2NoWriteCodexOptions } from '../../src/agents/lightV2.mts';
+import { processLightV2, _setCodexForTest, parseCodexMcpServerNames, buildLightV2NoWriteCodexOptions, buildNoToolsCodexOptions, askCodexNoTools } from '../../src/agents/lightV2.mts';
 
 const seen: { ctor?: any; thread?: any } = {};
 class FakeCodex {
@@ -122,5 +122,39 @@ describe('会話の記録を移す先', () => {
   it('渡さなければ今までどおり部屋の置き場 (codexHomePath) へ', async () => {
     await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: 'C:/ws/agent/room-1', suppressAutoPost: true });
     expect(moveCodexRollout).toHaveBeenCalledWith('thread-1', '/nonexistent');
+  });
+});
+
+describe('★ 12-16 LH 段階 2: ① ④ の道具なしの Codex (docs/18 §7.0)', () => {
+  afterEach(() => _setCodexForTest(null));
+  it('MCP を 1 つも載せない (利用者の設定の MCP は enabled=false)・シェル 2 つを切る', () => {
+    const o = buildNoToolsCodexOptions(['node_repl']) as { config: { mcp_servers: Record<string, unknown>; features: Record<string, boolean> } };
+    expect(o.config.mcp_servers).toEqual({ node_repl: { enabled: false } });
+    expect(o.config.features).toEqual({ shell_tool: false, unified_exec: false });
+  });
+  it('read-only・Web 検索なし・決まった形 (outputSchema) で聞き、usage を返す', async () => {
+    const seen: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } = {};
+    class FakeCodex {
+      constructor(_o: unknown) {}
+      startThread(t: Record<string, unknown>) {
+        seen.thread = t;
+        return { run: async (_p: string, turn: Record<string, unknown>) => { seen.turn = turn; return { items: [], finalResponse: '{"done":true,"missing":[]}', usage: { input_tokens: 9, cached_input_tokens: 4, output_tokens: 2, cache_write_input_tokens: 0, reasoning_output_tokens: 0 } }; } };
+      }
+    }
+    _setCodexForTest(FakeCodex as never);
+    const r = await askCodexNoTools('p', { type: 'object' }, 1000, { workingDirectory: '/tmp/x' });
+    expect(r).toEqual({ text: '{"done":true,"missing":[]}', usage: { input: 9, cached: 4, output: 2 } });
+    expect(seen.thread).toMatchObject({ sandboxMode: 'read-only', webSearchEnabled: false, workingDirectory: '/tmp/x' });
+    expect(seen.turn).toMatchObject({ outputSchema: { type: 'object' } });
+  });
+  it('時間切れは「N 秒で返らなかった」', async () => {
+    class SlowCodex {
+      constructor(_o: unknown) {}
+      startThread() {
+        return { run: (_p: string, turn: { signal: AbortSignal }) => new Promise((_res, rej) => turn.signal.addEventListener('abort', () => rej(new Error('aborted')))) };
+      }
+    }
+    _setCodexForTest(SlowCodex as never);
+    await expect(askCodexNoTools('p', {}, 30, { workingDirectory: '/tmp/x' })).rejects.toThrow(/秒で返らなかった/);
   });
 });

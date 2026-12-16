@@ -66,6 +66,7 @@ describe('runOnce', () => {
       warm: async () => {},
       stripMention: async (t) => t,
       loadRoomTools: () => ({}),
+      ask: () => async () => { throw new Error('ask は --stages のときだけ'); },
       recordRoot: root,
       now: () => new Date('2026-12-15T09:30:00.000Z'),
       ...over,
@@ -172,5 +173,41 @@ describe('runOnce', () => {
     expect(meta).toMatchObject({ room: ROOM, as: AS, knowledge: false, dbKnowledge: false, noWrite: true });
     expect(meta.posts).toEqual([{ kind: 'status', status: 'thinking', message: '考え中...' }, { kind: 'message', content: '答えです' }]);
     expect(typeof meta.seconds).toBe('number');
+  });
+  it('★ 12-16 --stages を読む (段階 2)', () => {
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--stages', 'x'])).toMatchObject({ stages: true, prompt: 'x' });
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, 'x'])).not.toHaveProperty('stages');
+  });
+
+  it('★ --stages: ① 見立て → ③ (v2 は文を受け取るだけ) → ④ 確かめ。部屋に出るのは最後の答え 1 つ・stages.jsonl を残す', async () => {
+    const asks: string[] = [];
+    const { d, calls } = deps({
+      ask: (wd) => async (prompt) => {
+        asks.push(prompt);
+        expect(wd).toContain('runs');   // 記録のフォルダで動かす (作業場所の AGENTS.md などを読ませない)
+        return prompt.includes('見立て')
+          ? { text: JSON.stringify({ reading: 'URL を読んで要点', needs_clarification: false, clarification_reason: '', done_when: ['要点を書く'], steps: '1' }), usage: { input: 10, cached: 0, output: 5 } }
+          : { text: JSON.stringify({ done: true, missing: [] }), usage: null };
+      },
+      processLight: async (a) => { calls.process = a; return '要点です'; },
+    });
+    const r = await runOnce({ ...args, stages: true }, d);
+    expect(asks).toHaveLength(2);
+    expect(calls.process.suppressAutoPost).toBe(true);
+    expect(calls.process.prompt.startsWith('<<依頼文>>')).toBe(true);   // 前は変えない
+    expect(calls.process.prompt).toContain('URL を読んで要点');
+    expect(r.answer).toBe('要点です');
+    expect(r.posts).toEqual([{ kind: 'message', content: '要点です' }]);
+    const lines = fs.readFileSync(path.join(r.recordDir, 'stages.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.stage)).toEqual(['assess', 'run', 'check']);
+    const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+    expect(meta.stages.map((l: { stage: string }) => l.stage)).toEqual(['assess', 'run', 'check']);
+  });
+
+  it('--stages が無ければ ask を呼ばない (段階 0 の動きのまま)', async () => {
+    const { d } = deps();
+    const r = await runOnce(args, d);
+    expect(r.answer).toBe('答えです');
+    expect(fs.existsSync(path.join(r.recordDir, 'stages.jsonl'))).toBe(false);
   });
 });

@@ -1,0 +1,193 @@
+/**
+ * LH 段階 2 (docs/18 §7.0) — ① 見立て と ④ 確かめ を、今の v2 (③) の前後に足す。
+ *
+ * - ① 見立て: 依頼 (直近つき) だけを道具なしのモデルに渡し、「どう読むか・聞き返しが要るか・終わりの条件」を先に書かせる
+ * - ③ 進める: v2 そのもの。① の結果は依頼の**後ろに足す** (前を書き換えない、§4.6)
+ * - ④ 確かめ: 答えを終わりの条件と突き合わせる。書き直さない (書き直すのは ③)。足りなければ ③ を 1 回だけやり直す
+ * ★ 終わりの条件は ① で先に書く (答えを見てから決めると甘くなる、§3)
+ * ★ モデルの口 (ask) はこのファイルの外から渡す。段階 2〜3 は Codex の契約・道具なし (12-16 小野さん「A」)、段階 4 で Ollama
+ */
+
+export interface Usage { input: number; cached: number; output: number }
+export interface AskResult { text: string; usage: Usage | null }
+/** モデルの口: 道具なしで 1 回聞き、決まった形 (JSON) の文を返す */
+export type Ask = (prompt: string, schema: object, timeoutMs: number) => Promise<AskResult>;
+
+export interface Assessment { reading: string; needs_clarification: boolean; clarification_reason: string; done_when: string[]; steps: '0' | '1' | 'many' }
+export interface Check { done: boolean; missing: string[] }
+
+export const ASSESS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reading', 'needs_clarification', 'clarification_reason', 'done_when', 'steps'],
+  properties: {
+    reading: { type: 'string' },
+    needs_clarification: { type: 'boolean' },
+    clarification_reason: { type: 'string' },
+    done_when: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+    steps: { type: 'string', enum: ['0', '1', 'many'] },
+  },
+} as const;
+
+export const CHECK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['done', 'missing'],
+  properties: {
+    done: { type: 'boolean' },
+    missing: { type: 'array', items: { type: 'string' } },
+  },
+} as const;
+
+export function buildAssessPrompt(request: string): string {
+  return [
+    'あなたは社内チャットのアシスタントの「見立て」係です。依頼にはまだ答えません。道具は使えません。',
+    '下の依頼 (部屋の直近つき) を読んで、次を JSON で返してください。',
+    '- reading: 依頼をどう読むか (1 行)',
+    '- needs_clarification: 聞き返さないと進められないときだけ true。依頼と直近から読める解釈が 1 つでもあれば false にして、その解釈を reading に書く',
+    '  (例: URL だけ → そのページを読んで要点を短くまとめ、できることを添える、と読む)',
+    '- clarification_reason: true のときだけ理由。false なら空文字',
+    '- done_when: 答えに入っていれば済みと言える項目 (3 つまで、具体的に)。分からないことがある依頼なら「分からないで終わらず、確かめる場所か代わりの手を言う」を入れる',
+    '- steps: 道具を使う回数の見込み ("0" / "1" / "many")',
+    '',
+    '---',
+    request,
+  ].join('\n');
+}
+
+export function buildCheckPrompt(request: string, a: Assessment, answer: string): string {
+  return [
+    'あなたは社内チャットのアシスタントの「確かめ」係です。答えを書き直しません。道具は使えません。',
+    '下の「答え」が「終わりの条件」を全部満たしているかを見て、JSON で返してください。',
+    '- done: 全部満たしていれば true',
+    '- missing: 満たしていない条件 (そのまま写すか、足りない所を短く)',
+    '次は満たしていないに数えます: 聞き返しだけで終わっている (依頼から読める解釈があるのに) / 「分からない・確認できない」で終わり、確かめる場所や代わりの手を言っていない',
+    '',
+    '## 終わりの条件',
+    ...a.done_when.map((c) => `- ${c}`),
+    '',
+    '## 答え',
+    answer,
+    '',
+    '## 依頼 (参考)',
+    request,
+  ].join('\n');
+}
+
+/** ③ に渡す依頼: 元の依頼の後ろに見立てを足す (前は 1 字も変えない) */
+export function appendAssessment(request: string, a: Assessment): string {
+  return [
+    request,
+    '',
+    '## 見立て (ハーネスから)',
+    `- 依頼の読み: ${a.reading}`,
+    ...(a.needs_clarification
+      ? [`- 聞き返しが要る理由: ${a.clarification_reason}`]
+      : ['- 聞き返さずに、この読みで進めてください']),
+    '- 答えに入れること:',
+    ...a.done_when.map((c) => `  - ${c}`),
+  ].join('\n');
+}
+
+export function appendRetry(stagedRequest: string, previous: string, missing: string[]): string {
+  return [
+    stagedRequest,
+    '',
+    '## 確かめで足りなかった所 (ハーネスから)',
+    ...missing.map((m) => `- ${m}`),
+    '',
+    '前の答え:',
+    previous,
+    '',
+    '足りない所を満たす答えを、初めから書き直してください (前の答えに触れずに、答えだけを書く)。',
+  ].join('\n');
+}
+
+function parseJson<T>(text: string): T | null {
+  try { return JSON.parse(text) as T; } catch { return null; }
+}
+
+export interface StageLine {
+  stage: 'assess' | 'run' | 'check';
+  attempt?: number;
+  seconds: number;
+  ok: boolean;
+  usage?: Usage | null;
+  note?: string;
+  result?: unknown;
+}
+
+export interface StagedLimits {
+  /** 1 便全体の秒数 (§4.3) */
+  totalMs: number;
+  /** ① と ④ の 1 回の時間切れ */
+  stageMs: number;
+  /** ④→③ に戻るのに残っていないといけない秒数 */
+  reserveMs: number;
+}
+export const DEFAULT_LIMITS: StagedLimits = { totalMs: 240_000, stageMs: 20_000, reserveMs: 60_000 };
+
+export interface StagedDeps {
+  ask: Ask;
+  /** ③: v2 を 1 回流す。答えの文 (無ければ null) */
+  run: (prompt: string) => Promise<string | null>;
+  now: () => number;
+  limits?: StagedLimits;
+}
+
+/**
+ * ① → ③ → ④ (→ ③ を 1 回) の順に流す。
+ * ① が失敗・時間切れなら見立て無しで ③ (今の v2 と同じ)、④ は飛ばす (終わりの条件が無い)。
+ * ④ が失敗・時間切れなら ③ の答えをそのまま出し、記録に「確かめていない」。
+ */
+export async function runStaged(request: string, d: StagedDeps): Promise<{ answer: string | null; lines: StageLine[]; assessment: Assessment | null; check: Check | null }> {
+  const lim = d.limits ?? DEFAULT_LIMITS;
+  const start = d.now();
+  const lines: StageLine[] = [];
+  const secs = (t0: number) => Math.round((d.now() - t0) / 100) / 10;
+
+  // ① 見立て
+  let assessment: Assessment | null = null;
+  let t = d.now();
+  try {
+    const r = await d.ask(buildAssessPrompt(request), ASSESS_SCHEMA, lim.stageMs);
+    assessment = parseJson<Assessment>(r.text);
+    if (assessment && !Array.isArray(assessment.done_when)) assessment = null;
+    lines.push({ stage: 'assess', seconds: secs(t), ok: !!assessment, usage: r.usage, ...(assessment ? { result: assessment } : { note: '形が読めない' }) });
+  } catch (err) {
+    lines.push({ stage: 'assess', seconds: secs(t), ok: false, note: `見立て無しで進める (${err instanceof Error ? err.message : String(err)})` });
+  }
+
+  // ③ 進める
+  const staged = assessment ? appendAssessment(request, assessment) : request;
+  t = d.now();
+  let answer = await d.run(staged);
+  lines.push({ stage: 'run', attempt: 1, seconds: secs(t), ok: answer !== null });
+  if (!assessment || answer === null || assessment.done_when.length === 0) return { answer, lines, assessment, check: null };
+
+  // ④ 確かめ (→ ③ を 1 回まで)
+  let check: Check | null = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    t = d.now();
+    try {
+      const r = await d.ask(buildCheckPrompt(request, assessment, answer as string), CHECK_SCHEMA, lim.stageMs);
+      check = parseJson<Check>(r.text);
+      lines.push({ stage: 'check', attempt, seconds: secs(t), ok: !!check, usage: r.usage, ...(check ? { result: check } : { note: '形が読めない・確かめていない' }) });
+    } catch (err) {
+      check = null;
+      lines.push({ stage: 'check', attempt, seconds: secs(t), ok: false, note: `確かめていない (${err instanceof Error ? err.message : String(err)})` });
+    }
+    if (!check || check.done || attempt === 2) break;
+    const left = lim.totalMs - (d.now() - start);
+    if (left < lim.reserveMs) {
+      lines.push({ stage: 'run', attempt: 2, seconds: 0, ok: false, note: `時間が足りないので作り直さない (残り ${Math.round(left / 1000)} 秒)` });
+      break;
+    }
+    t = d.now();
+    const again = await d.run(appendRetry(staged, answer as string, check.missing));
+    lines.push({ stage: 'run', attempt: 2, seconds: secs(t), ok: again !== null });
+    if (again === null) break;   // 作り直しが失敗したら前の答えを出す
+    answer = again;
+  }
+  return { answer, lines, assessment, check };
+}

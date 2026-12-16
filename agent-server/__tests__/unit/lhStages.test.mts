@@ -1,0 +1,106 @@
+/**
+ * LH 段階 2 (docs/18 §7.0) — ① 見立て → ③ v2 → ④ 確かめ (→ ③ を 1 回)。
+ * ★ ① の結果は依頼の後ろに足す (前を変えない)・終わりの条件は ① で先に書く・④ は書き直さない
+ * ★ ① / ④ が失敗しても便は止めない (① 無し = 今の v2 と同じ。④ 無し = 「確かめていない」)
+ */
+import { runStaged, appendAssessment, buildCheckPrompt, buildAssessPrompt, type Ask, type Assessment } from '../../src/lh/stages.mts';
+
+const A: Assessment = { reading: 'URL を読んで要点', needs_clarification: false, clarification_reason: '', done_when: ['要点を 3 行で', 'できることを添える'], steps: '1' };
+const json = (o: unknown) => ({ text: JSON.stringify(o), usage: { input: 1, cached: 0, output: 1 } });
+
+function clock() {
+  let t = 0;
+  return { now: () => t, advance: (ms: number) => { t += ms; } };
+}
+
+describe('組み立て', () => {
+  it('③ に渡す依頼は元の依頼で始まり、見立てを後ろに足す', () => {
+    const p = appendAssessment('<<依頼>>', A);
+    expect(p.startsWith('<<依頼>>\n')).toBe(true);
+    expect(p).toContain('聞き返さずに');
+    expect(p).toContain('要点を 3 行で');
+  });
+  it('聞き返しが要ると見たときは、その理由を渡す (「聞き返さずに」とは書かない)', () => {
+    const p = appendAssessment('<<依頼>>', { ...A, needs_clarification: true, clarification_reason: '宛先が無い' });
+    expect(p).toContain('宛先が無い');
+    expect(p).not.toContain('聞き返さずに');
+  });
+  it('① は「読める解釈があれば聞き返さない」、④ は聞き返しだけ・分からないで終わりを足りないに数える', () => {
+    expect(buildAssessPrompt('x')).toMatch(/読める解釈が 1 つでもあれば false/);
+    const c = buildCheckPrompt('x', A, '答え');
+    expect(c).toMatch(/聞き返しだけで終わっている/);
+    expect(c).toMatch(/確かめる場所や代わりの手を言っていない/);
+    expect(c).toContain('- 要点を 3 行で');
+  });
+});
+
+describe('runStaged', () => {
+  it('済みなら ③ は 1 回', async () => {
+    const runs: string[] = [];
+    const ask: Ask = async (p) => (p.includes('見立て') ? json(A) : json({ done: true, missing: [] }));
+    const r = await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); return '答え1'; }, now: clock().now });
+    expect(runs).toHaveLength(1);
+    expect(r.answer).toBe('答え1');
+    expect(r.lines.map((l) => `${l.stage}${l.attempt ?? ''}:${l.ok}`)).toEqual(['assess:true', 'run1:true', 'check1:true']);
+  });
+
+  it('足りなければ ③ を 1 回だけやり直す (足りない所と前の答えを後ろに足す)。2 回目も足りなくても 3 回目は無い', async () => {
+    const runs: string[] = [];
+    const ask: Ask = async (p) => (p.includes('見立て') ? json(A) : json({ done: false, missing: ['できることを添える'] }));
+    const r = await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); return `答え${runs.length}`; }, now: clock().now });
+    expect(runs).toHaveLength(2);
+    expect(runs[1].startsWith(runs[0])).toBe(true);   // 前を変えない
+    expect(runs[1]).toContain('できることを添える');
+    expect(runs[1]).toContain('答え1');
+    expect(r.answer).toBe('答え2');
+    expect(r.lines.map((l) => `${l.stage}${l.attempt ?? ''}`)).toEqual(['assess', 'run1', 'check1', 'run2', 'check2']);
+  });
+
+  it('★ ① が失敗したら見立て無しで ③ (今の v2 と同じ依頼)・④ は飛ばす', async () => {
+    const runs: string[] = [];
+    const ask: Ask = async () => { throw new Error('20 秒で返らなかった'); };
+    const r = await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); return '答え'; }, now: clock().now });
+    expect(runs).toEqual(['<<依頼>>']);
+    expect(r.answer).toBe('答え');
+    expect(r.lines[0]).toMatchObject({ stage: 'assess', ok: false, note: expect.stringMatching(/見立て無し/) });
+    expect(r.lines.some((l) => l.stage === 'check')).toBe(false);
+  });
+
+  it('① の形が読めなければ見立て無し', async () => {
+    const runs: string[] = [];
+    const ask: Ask = async () => ({ text: 'すみません', usage: null });
+    await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); return '答え'; }, now: clock().now });
+    expect(runs).toEqual(['<<依頼>>']);
+  });
+
+  it('★ ④ が失敗したら ③ の答えを出し、「確かめていない」と記録', async () => {
+    const ask: Ask = async (p) => { if (p.includes('見立て')) return json(A); throw new Error('boom'); };
+    const r = await runStaged('<<依頼>>', { ask, run: async () => '答え', now: clock().now });
+    expect(r.answer).toBe('答え');
+    expect(r.lines.at(-1)).toMatchObject({ stage: 'check', ok: false, note: expect.stringMatching(/確かめていない/) });
+  });
+
+  it('★ 残りが 60 秒を切っていたら作り直さない (240 秒の枠)', async () => {
+    const c = clock();
+    const runs: string[] = [];
+    const ask: Ask = async (p) => (p.includes('見立て') ? json(A) : json({ done: false, missing: ['x'] }));
+    const r = await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); c.advance(200_000); return '答え'; }, now: c.now });
+    expect(runs).toHaveLength(1);
+    expect(r.lines.at(-1)).toMatchObject({ stage: 'run', attempt: 2, ok: false, note: expect.stringMatching(/時間が足りない/) });
+  });
+
+  it('作り直しが失敗 (null) したら前の答えを出す', async () => {
+    let n = 0;
+    const ask: Ask = async (p) => (p.includes('見立て') ? json(A) : json({ done: false, missing: ['x'] }));
+    const r = await runStaged('<<依頼>>', { ask, run: async () => (++n === 1 ? '答え1' : null), now: clock().now });
+    expect(r.answer).toBe('答え1');
+  });
+
+  it('③ が答えを返さなければ ④ は呼ばない', async () => {
+    let asks = 0;
+    const ask: Ask = async () => { asks++; return json(A); };
+    const r = await runStaged('<<依頼>>', { ask, run: async () => null, now: clock().now });
+    expect(r.answer).toBeNull();
+    expect(asks).toBe(1);
+  });
+});

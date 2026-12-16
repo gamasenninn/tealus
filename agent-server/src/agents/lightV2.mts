@@ -204,6 +204,46 @@ export function buildLightV2CodexOptions(mcp_servers: Record<string, CodexConfig
   return codexOpts;
 }
 
+/**
+ * LH 段階 2 (docs/18 §7.0、12-16 小野さん「A」): 道具なしの Codex に 1 回聞く (① 見立て・④ 確かめ のモデルの口)。
+ * - MCP を 1 つも載せない (利用者の設定にしかない MCP も enabled=false)・シェル 2 つを切る・read-only・Web 検索も切る
+ * - 決まった形は outputSchema で受ける。timeoutMs で打ち切る (AbortSignal)
+ */
+export function buildNoToolsCodexOptions(userMcpNames: string[]): CodexOptions {
+  const off: Record<string, CodexConfigObject> = {};
+  for (const name of userMcpNames) off[name] = { enabled: false } as CodexConfigObject;
+  const opts = buildLightV2CodexOptions(off);
+  return { ...opts, config: { ...(opts.config ?? {}), features: { shell_tool: false, unified_exec: false } } };
+}
+
+export async function askCodexNoTools(prompt: string, schema: object, timeoutMs: number, { workingDirectory }: { workingDirectory: string }): Promise<{ text: string; usage: { input: number; cached: number; output: number } | null }> {
+  const Codex = await getCodex();
+  const codex = new Codex(buildNoToolsCodexOptions(readUserCodexMcpServerNames()));
+  const thread = codex.startThread({
+    model: config.AGENT_LIGHT_MODEL,
+    workingDirectory,
+    sandboxMode: 'read-only',
+    approvalPolicy: 'never',
+    skipGitRepoCheck: true,
+    webSearchEnabled: false,
+    webSearchMode: 'disabled',
+    networkAccessEnabled: false,
+    modelReasoningEffort: 'low',
+  });
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const turn = await thread.run(prompt, { outputSchema: schema, signal: ac.signal });
+    const u = turn.usage;
+    return { text: turn.finalResponse, usage: u ? { input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens } : null };
+  } catch (err) {
+    if (ac.signal.aborted) throw new Error(`${Math.round(timeoutMs / 1000)} 秒で返らなかった`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 道具の起動を待つ秒数の既定。codex の既定は 10 秒で、npx の手元の写しが無いと間に合わない (tealus-mcp で 16.5 秒の実測) */
 const MCP_STARTUP_TIMEOUT_SEC = 60;
 
