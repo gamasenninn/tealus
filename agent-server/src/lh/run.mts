@@ -25,7 +25,7 @@ import { runAsRequester } from '../lib/requesterContext.mts';
 import type { WebhookMessage } from '../types.mts';
 import type { ProcessLightV2Args } from '../agents/lightV2.mts';
 import { borrowTools } from './borrowTools.mts';
-import { runStaged, type Ask, type StageLine } from './stages.mts';
+import { runStaged, type Ask, type StageLine, type StagedLimits } from './stages.mts';
 
 export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; prompt: string }
 
@@ -64,6 +64,10 @@ export interface RunDeps {
   stripMention: (text: string) => Promise<string>;
   /** その部屋に足してある道具 (_room-configs の mcp_config.json、${VAR} は実体にしたもの) */
   loadRoomTools: (roomId: string) => Record<string, Record<string, unknown>>;
+  /** ③ を枠で止める (lightRegistry.cancel: 中断の印 + その部屋の作業場所の codex を落とす。本番の「止める」と同じ道) */
+  cancelRun: (roomId: string) => void;
+  /** 試験用: 枠を差し替える */
+  stageLimits?: StagedLimits;
   /** ① ④ のモデルの口 (道具なし)。--stages のときだけ使う */
   ask: (workingDirectory: string) => Ask;
   recordRoot: string;
@@ -136,13 +140,25 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     let from = 0;
     const r = await runStaged(req.prompt, {
       ask: d.ask(recordDir),
-      run: (p) => { from = posts.length; return runV2(p, true); },
+      run: async (p, budgetMs) => {
+        from = posts.length;
+        let cut = false;
+        const timer = setTimeout(() => { cut = true; d.cancelRun(args.room); }, budgetMs);
+        try {
+          const a = await runV2(p, true);
+          return cut ? { answer: null, timedOut: true } : { answer: a };
+        } finally {
+          clearTimeout(timer);
+        }
+      },
       toolsOfLastRun: () => posts.slice(from).flatMap((p) => (p.kind === 'status' && p.status !== 'thinking' && p.status !== 'idle' ? [p.message ?? p.status] : [])),
       now: () => Date.now(),
+      ...(d.stageLimits ? { limits: d.stageLimits } : {}),
     });
     answer = r.answer;
     stageLines = r.lines;
     if (answer) await output.pushMessage(args.room, answer);
+    else if (r.timedOut) await output.pushMessage(args.room, '時間内に終わらなかったので止めました。もう一度頼むか、時間がかかる依頼は /deep を付けて頼んでください。');
     fs.writeFileSync(path.join(recordDir, 'stages.jsonl'), r.lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
   } else {
     answer = await runV2(req.prompt, false);
@@ -169,6 +185,7 @@ export async function defaultDeps(): Promise<RunDeps> {
   const { assembleLightRequest, extractPrompt } = await import('../webhook/dispatcher.mts');
   const { processLightV2, askCodexNoTools } = await import('../agents/lightV2.mts');
   const { warmTealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
+  const lightRegistry = await import('../agents/lightRegistry.mts');
   const { loadRoomMcpServers } = await import('../lib/roomMcpConfig.mts');
   const agents = fs.readdirSync(config.WORKSPACE_ROOT, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('_')).map((e) => e.name);
   const agentId = process.env.LH_AGENT_ID || (agents.length === 1 ? agents[0] : '');
@@ -197,6 +214,7 @@ export async function defaultDeps(): Promise<RunDeps> {
       const name = (await botApi.login()).user?.display_name;   // 本番の handler が使う名前と同じ (登録の display_name)
       return typeof name === 'string' && name ? extractPrompt(text, name) : text;
     },
+    cancelRun: (roomId) => { lightRegistry.cancel(roomId); },
     ask: (workingDirectory) => (prompt, schema, timeoutMs) => askCodexNoTools(prompt, schema, timeoutMs, { workingDirectory }),
     recordRoot: path.join(os.homedir(), '.tealus', 'local-harness'),
     now: () => new Date(),

@@ -3,7 +3,7 @@
  * ★ ① の結果は依頼の後ろに足す (前を変えない)・終わりの条件は ① で先に書く・④ は書き直さない
  * ★ ① / ④ が失敗しても便は止めない (① 無し = 今の v2 と同じ。④ 無し = 「確かめていない」)
  */
-import { runStaged, appendAssessment, buildCheckPrompt, buildAssessPrompt, type Ask, type Assessment } from '../../src/lh/stages.mts';
+import { runStaged, appendAssessment, buildCheckPrompt, buildAssessPrompt, budgetFor, DEFAULT_LIMITS, type Ask, type Assessment } from '../../src/lh/stages.mts';
 
 const A: Assessment = { reading: 'URL を読んで要点', needs_clarification: false, clarification_reason: '', done_when: ['要点を 3 行で', 'できることを添える'], steps: '1' };
 const json = (o: unknown) => ({ text: JSON.stringify(o), usage: { input: 1, cached: 0, output: 1 } });
@@ -124,5 +124,39 @@ describe('runStaged', () => {
     const r = await runStaged('<<依頼>>', { ask, run: async () => null, now: clock().now });
     expect(r.answer).toBeNull();
     expect(asks).toBe(1);
+  });
+
+  describe('★ 12-16 21:41 小野さん「A」: 枠は見立ての見込みで変える (道具 0〜1 回 120 秒・多い 360 秒・見立て無し 240 秒)', () => {
+    it('budgetFor', () => {
+      expect(budgetFor({ ...A, steps: '0' })).toBe(120_000);
+      expect(budgetFor({ ...A, steps: '1' })).toBe(120_000);
+      expect(budgetFor({ ...A, steps: 'many' })).toBe(360_000);
+      expect(budgetFor(null)).toBe(240_000);
+    });
+
+    it('③ には残りから ④ の分を引いた時間を渡す', async () => {
+      const c = clock();
+      const budgets: number[] = [];
+      const ask: Ask = async (p) => { if (p.includes('見立て')) { c.advance(10_000); return json({ ...A, steps: 'many' }); } return json({ done: true, missing: [] }); };
+      await runStaged('<<依頼>>', { ask, run: async (_p, ms) => { budgets.push(ms); return '答え'; }, now: c.now });
+      expect(budgets).toEqual([360_000 - 10_000 - DEFAULT_LIMITS.checkMs]);
+    });
+
+    it('★ ③ が時間切れなら答えなし・timedOut・④ は呼ばない', async () => {
+      let asks = 0;
+      const ask: Ask = async () => { asks++; return json(A); };
+      const r = await runStaged('<<依頼>>', { ask, run: async () => ({ answer: null, timedOut: true }), now: clock().now });
+      expect(r).toMatchObject({ answer: null, timedOut: true });
+      expect(asks).toBe(1);
+      expect(r.lines.at(-1)).toMatchObject({ stage: 'run', ok: false, note: expect.stringMatching(/時間切れ/) });
+    });
+
+    it('作り直しの ③ が時間切れなら前の答えを出す', async () => {
+      let n = 0;
+      const ask: Ask = async (p) => (p.includes('見立て') ? json(A) : json({ done: false, missing: ['x'] }));
+      const r = await runStaged('<<依頼>>', { ask, run: async () => (++n === 1 ? '答え1' : { answer: null, timedOut: true }), now: clock().now });
+      expect(r.answer).toBe('答え1');
+      expect(r.timedOut).toBe(false);
+    });
   });
 });

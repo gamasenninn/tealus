@@ -67,6 +67,7 @@ describe('runOnce', () => {
       stripMention: async (t) => t,
       loadRoomTools: () => ({}),
       ask: () => async () => { throw new Error('ask は --stages のときだけ'); },
+      cancelRun: () => {},
       recordRoot: root,
       now: () => new Date('2026-12-15T09:30:00.000Z'),
       ...over,
@@ -211,5 +212,22 @@ describe('runOnce', () => {
     const r = await runOnce(args, d);
     expect(r.answer).toBe('答えです');
     expect(fs.existsSync(path.join(r.recordDir, 'stages.jsonl'))).toBe(false);
+  });
+
+  it('★ 12-16 --stages: ③ が枠を過ぎたら止める (cancelRun)・答えの代わりに「時間内に終わらなかった」を出口へ', async () => {
+    let release: (v: string | null) => void = () => {};
+    const cancelled: string[] = [];
+    const { d } = deps({
+      ask: () => async () => ({ text: JSON.stringify({ reading: 'r', needs_clarification: false, clarification_reason: '', done_when: ['a'], steps: '0' }), usage: null }),
+      processLight: () => new Promise((res) => { release = res; }),
+      cancelRun: (room) => { cancelled.push(room); release(null); },
+      stageLimits: { lightMs: 50, heavyMs: 50, unknownMs: 50, stageMs: 1000, checkMs: 0, reserveMs: 0 },
+    });
+    const r = await runOnce({ ...args, stages: true }, d);
+    expect(cancelled).toEqual([ROOM]);
+    expect(r.answer).toBeNull();
+    expect(r.posts.filter((p) => p.kind === 'message')).toEqual([{ kind: 'message', content: expect.stringMatching(/時間内に終わらなかった/) }]);
+    const lines = fs.readFileSync(path.join(r.recordDir, 'stages.jsonl'), 'utf8');
+    expect(lines).toMatch(/時間切れで止めた/);
   });
 });

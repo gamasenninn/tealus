@@ -124,31 +124,47 @@ export interface StageLine {
 }
 
 export interface StagedLimits {
-  /** 1 便全体の秒数 (§4.3) */
-  totalMs: number;
+  /** 1 便全体の秒数 (§4.3)。★ 12-16 21:41 小野さん「A」: 見立ての見込みで変える */
+  lightMs: number;   // 道具 0〜1 回と見た問い
+  heavyMs: number;   // 道具を何回も使うと見た問い (スライド・議事録など。③ だけで 170〜280 秒の実測)
+  unknownMs: number; // 見立てが無いとき (設計の 240 秒)
   /** ① と ④ の 1 回の時間切れ */
   stageMs: number;
+  /** ③ の後に ④ のために残しておく分 */
+  checkMs: number;
   /** ④→③ に戻るのに残っていないといけない秒数 */
   reserveMs: number;
 }
-export const DEFAULT_LIMITS: StagedLimits = { totalMs: 240_000, stageMs: 20_000, reserveMs: 60_000 };
+export const DEFAULT_LIMITS: StagedLimits = { lightMs: 120_000, heavyMs: 360_000, unknownMs: 240_000, stageMs: 20_000, checkMs: 15_000, reserveMs: 60_000 };
+
+export function budgetFor(a: Assessment | null, lim: StagedLimits = DEFAULT_LIMITS): number {
+  if (!a) return lim.unknownMs;
+  return a.steps === 'many' ? lim.heavyMs : lim.lightMs;
+}
+
+export interface RunResult { answer: string | null; timedOut?: boolean }
 
 export interface StagedDeps {
   ask: Ask;
-  /** ③: v2 を 1 回流す。答えの文 (無ければ null) */
-  run: (prompt: string) => Promise<string | null>;
+  /** ③: v2 を 1 回流す。budgetMs を過ぎたら止めて { answer: null, timedOut: true } を返す */
+  run: (prompt: string, budgetMs: number) => Promise<string | null | RunResult>;
   /** 直前の ③ が使った道具 (途中表示から。無ければ ④ に道具の欄を出さない) */
   toolsOfLastRun?: () => string[];
   now: () => number;
   limits?: StagedLimits;
 }
 
+function asRunResult(r: string | null | RunResult): RunResult {
+  return r !== null && typeof r === 'object' ? r : { answer: r };
+}
+
 /**
  * ① → ③ → ④ (→ ③ を 1 回) の順に流す。
  * ① が失敗・時間切れなら見立て無しで ③ (今の v2 と同じ)、④ は飛ばす (終わりの条件が無い)。
  * ④ が失敗・時間切れなら ③ の答えをそのまま出し、記録に「確かめていない」。
+ * ★ ③ は枠 (見立ての見込みで 120 / 360 秒) の残りから ④ の分を引いた時間で止める。止めたら答えなし (timedOut)
  */
-export async function runStaged(request: string, d: StagedDeps): Promise<{ answer: string | null; lines: StageLine[]; assessment: Assessment | null; check: Check | null }> {
+export async function runStaged(request: string, d: StagedDeps): Promise<{ answer: string | null; timedOut: boolean; lines: StageLine[]; assessment: Assessment | null; check: Check | null }> {
   const lim = d.limits ?? DEFAULT_LIMITS;
   const start = d.now();
   const lines: StageLine[] = [];
@@ -165,13 +181,17 @@ export async function runStaged(request: string, d: StagedDeps): Promise<{ answe
   } catch (err) {
     lines.push({ stage: 'assess', seconds: secs(t), ok: false, note: `見立て無しで進める (${err instanceof Error ? err.message : String(err)})` });
   }
+  const total = budgetFor(assessment, lim);
+  const left = () => total - (d.now() - start);
 
   // ③ 進める
   const staged = assessment ? appendAssessment(request, assessment) : request;
   t = d.now();
-  let answer = await d.run(staged);
-  lines.push({ stage: 'run', attempt: 1, seconds: secs(t), ok: answer !== null });
-  if (!assessment || answer === null || assessment.done_when.length === 0) return { answer, lines, assessment, check: null };
+  const first = asRunResult(await d.run(staged, Math.max(left() - lim.checkMs, 0)));
+  let answer = first.answer;
+  lines.push({ stage: 'run', attempt: 1, seconds: secs(t), ok: answer !== null, ...(first.timedOut ? { note: `時間切れで止めた (枠 ${total / 1000} 秒)` } : {}) });
+  if (first.timedOut) return { answer: null, timedOut: true, lines, assessment, check: null };
+  if (!assessment || answer === null || assessment.done_when.length === 0) return { answer, timedOut: false, lines, assessment, check: null };
 
   // ④ 確かめ (→ ③ を 1 回まで)
   let check: Check | null = null;
@@ -186,16 +206,16 @@ export async function runStaged(request: string, d: StagedDeps): Promise<{ answe
       lines.push({ stage: 'check', attempt, seconds: secs(t), ok: false, note: `確かめていない (${err instanceof Error ? err.message : String(err)})` });
     }
     if (!check || check.done || attempt === 2) break;
-    const left = lim.totalMs - (d.now() - start);
-    if (left < lim.reserveMs) {
-      lines.push({ stage: 'run', attempt: 2, seconds: 0, ok: false, note: `時間が足りないので作り直さない (残り ${Math.round(left / 1000)} 秒)` });
+    const rest = left();
+    if (rest < lim.reserveMs) {
+      lines.push({ stage: 'run', attempt: 2, seconds: 0, ok: false, note: `時間が足りないので作り直さない (残り ${Math.round(rest / 1000)} 秒)` });
       break;
     }
     t = d.now();
-    const again = await d.run(appendRetry(staged, answer as string, check.missing));
-    lines.push({ stage: 'run', attempt: 2, seconds: secs(t), ok: again !== null });
-    if (again === null) break;   // 作り直しが失敗したら前の答えを出す
-    answer = again;
+    const again = asRunResult(await d.run(appendRetry(staged, answer as string, check.missing), rest - lim.checkMs));
+    lines.push({ stage: 'run', attempt: 2, seconds: secs(t), ok: again.answer !== null, ...(again.timedOut ? { note: '時間切れで止めた (前の答えを出す)' } : {}) });
+    if (again.answer === null) break;   // 作り直しが失敗・時間切れなら前の答えを出す
+    answer = again.answer;
   }
-  return { answer, lines, assessment, check };
+  return { answer, timedOut: false, lines, assessment, check };
 }
