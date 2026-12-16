@@ -213,7 +213,8 @@ export function buildNoToolsCodexOptions(userMcpNames: string[]): CodexOptions {
   const off: Record<string, CodexConfigObject> = {};
   for (const name of userMcpNames) off[name] = { enabled: false } as CodexConfigObject;
   const opts = buildLightV2CodexOptions(off);
-  return { ...opts, config: { ...(opts.config ?? {}), features: { shell_tool: false, unified_exec: false } } };
+  // ★ 12-16: ChatGPT 口座の連携 (codex_apps: Gmail・ドライブ・GitHub など) も Codex が足す道具なので切る (features.apps、既定 true)
+  return { ...opts, config: { ...(opts.config ?? {}), features: { shell_tool: false, unified_exec: false, apps: false } } };
 }
 
 export async function askCodexNoTools(prompt: string, schema: object, timeoutMs: number, { workingDirectory }: { workingDirectory: string }): Promise<{ text: string; usage: { input: number; cached: number; output: number } | null }> {
@@ -406,6 +407,12 @@ export interface ProcessLightV2Args {
    * 部屋に足した道具と同じく付くまで待つ。★ 本番は渡さない
    */
   extraMcpServers?: Record<string, CodexConfigObject>;
+  /**
+   * ★ 12-16 (docs/18 §7.0.1 の「範囲の外」): ChatGPT 口座の連携 (codex_apps) を切る (features.apps=false)。
+   *   Codex は口座でつないだ連携 (Gmail で送る・GitHub に書き込む・ドライブなど) を、こちらの道具の一覧とは別の道で足す。
+   *   小野さん「試験で確かめるだけ。本番はまだ」→ LH の CLI (--no-apps) からだけ渡す。渡さなければ本番と同じ
+   */
+  noApps?: boolean;
 }
 
 /** v2 が部屋に出すときに使う 2 つ (botApi と同じ形) */
@@ -459,7 +466,7 @@ ${todayLine()}`;
 /**
  * Light v2 でメッセージを処理
  */
-export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false, rolloutDir, tealusApiUrl, extraMcpServers }: ProcessLightV2Args): Promise<string | null> {
+export async function processLightV2({ roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, output, noWrite = false, rolloutDir, tealusApiUrl, extraMcpServers, noApps = false }: ProcessLightV2Args): Promise<string | null> {
   // ★ LH 段階 0: 部屋に出すもの (途中表示・答え・失敗の知らせ) は全部この出口を通す。渡されなければ部屋 (botApi) へ
   const out: LightV2Output = output ?? { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
   let lastAgentMessage: string | null = null;
@@ -491,9 +498,12 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
     // Light v2 だけ subscription に向けるには LIGHTV2_AUTH=subscription を設定。
     const mcp_servers = buildLightV2McpConfig(workspacePath, { tealusApiUrl });
     for (const [name, def] of Object.entries(extraMcpServers ?? {})) mcp_servers[name] = withStartupDefaults(def, true);
-    const codexOpts = noWrite
+    const baseOpts = noWrite
       ? buildLightV2NoWriteCodexOptions(buildLightV2CodexOptions(mcp_servers), readUserCodexMcpServerNames())
       : buildLightV2CodexOptions(mcp_servers);
+    const codexOpts: CodexOptions = noApps
+      ? { ...baseOpts, config: { ...(baseOpts.config ?? {}), features: { ...((baseOpts.config as { features?: Record<string, boolean> } | undefined)?.features ?? {}), apps: false } } }
+      : baseOpts;
     const codex = new Codex(codexOpts);
     // ★ model は 1 か所で決めて、ログと thread の両方に同じ変数を使う (2026-09-10)。
     //   2 回読むと片方だけ変わって計器が嘘をつく。

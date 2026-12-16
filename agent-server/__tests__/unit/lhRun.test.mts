@@ -175,6 +175,17 @@ describe('runOnce', () => {
     expect(meta.posts).toEqual([{ kind: 'status', status: 'thinking', message: '考え中...' }, { kind: 'message', content: '答えです' }]);
     expect(typeof meta.seconds).toBe('number');
   });
+  it('★ 12-16 --no-apps: v2 に noApps を渡し meta に残す。無ければ渡さない (本番と同じ)', async () => {
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--no-apps', 'x'])).toMatchObject({ noApps: true });
+    const { d, calls } = deps();
+    const r = await runOnce({ ...args, noApps: true }, d);
+    expect(calls.process.noApps).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8')).noApps).toBe(true);
+    const b = deps();
+    await runOnce(args, b.d);
+    expect(b.calls.process).not.toHaveProperty('noApps');
+  });
+
   it('★ 12-16 --stages を読む (段階 2)', () => {
     expect(parseRunArgs(['--room', ROOM, '--as', AS, '--stages', 'x'])).toMatchObject({ stages: true, prompt: 'x' });
     expect(parseRunArgs(['--room', ROOM, '--as', AS, 'x'])).not.toHaveProperty('stages');

@@ -99,6 +99,17 @@ describe('processLightV2 の noWrite', () => {
   });
 });
 
+describe('★ 12-16 ChatGPT 口座の連携 (codex_apps) を切る口 (小野さん「試験で確かめるだけ。本番はまだ」)', () => {
+  it('noApps なら features.apps=false (試験の書かない形と重ねられる)', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true, noApps: true });
+    expect(seen.ctor.config.features).toEqual({ shell_tool: false, unified_exec: false, apps: false });
+  });
+  it('渡さなければ本番と同じ (apps に触らない)', async () => {
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true });
+    expect(seen.ctor.config.features.apps).toBeUndefined();
+  });
+});
+
 // ★ LH 段階 0 (docs/18 §7 の 0「読む所 / 書く所」): 便のあとで agent-server 自身が Codex の会話の記録を部屋の置き場 (_codex-homes) へ移す。
 //   試験の分が本番の部屋の記録に混ざらないよう、移す先を渡せるようにする (置き場は ~/.tealus/local-harness/、未決 11)
 describe('借りた道具 (12-16 LH --tools-from)', () => {
@@ -130,7 +141,7 @@ describe('★ 12-16 LH 段階 2: ① ④ の道具なしの Codex (docs/18 §7.0
   it('MCP を 1 つも載せない (利用者の設定の MCP は enabled=false)・シェル 2 つを切る', () => {
     const o = buildNoToolsCodexOptions(['node_repl']) as { config: { mcp_servers: Record<string, unknown>; features: Record<string, boolean> } };
     expect(o.config.mcp_servers).toEqual({ node_repl: { enabled: false } });
-    expect(o.config.features).toEqual({ shell_tool: false, unified_exec: false });
+    expect(o.config.features).toEqual({ shell_tool: false, unified_exec: false, apps: false });   // ★ 口座の連携も道具なので切る
   });
   it('read-only・Web 検索なし・決まった形 (outputSchema) で聞き、usage を返す', async () => {
     const seen: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } = {};
