@@ -56,9 +56,12 @@ describe('GET /api/bot/messages/:id/transcription', () => {
     expect(Number(n)).toBe(0);
   });
 
-  it('部屋にいない AI には 403・無い投稿は 404・文字の投稿は 400', async () => {
+  it('部屋にいない AI には 403 か 404 (RLS)・無い投稿は 404・文字の投稿は 400', async () => {
     const id = await video(true);
-    expect((await request(app).get(`/api/bot/messages/${id}/transcription`).set('Authorization', `Bearer ${outsider.token}`)).status).toBe(403);
+    // ★ RLS が効いていると部屋の外からは投稿の行ごと見えないので 404 (効いていなければ 403)。どちらでも中身は返さない
+    const out = await request(app).get(`/api/bot/messages/${id}/transcription`).set('Authorization', `Bearer ${outsider.token}`);
+    expect([403, 404]).toContain(out.status);
+    expect(out.body).not.toHaveProperty('formatted_text');
     expect((await request(app).get('/api/bot/messages/00000000-0000-4000-8000-000000000000/transcription').set('Authorization', `Bearer ${bot.token}`)).status).toBe(404);
     const t = (await getTestPool().query(`INSERT INTO messages (room_id, sender_id, type, content) VALUES ($1, $2, 'text', 'x') RETURNING id`, [roomId, user1.user.id])).rows[0].id;
     expect((await request(app).get(`/api/bot/messages/${t}/transcription`).set('Authorization', `Bearer ${bot.token}`)).status).toBe(400);
