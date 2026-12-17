@@ -19,6 +19,7 @@ import { isUuid } from '../utils/uuid.mts';
 import { runAsUser } from '../db/userContext.mts';
 import { isRoomMember } from '../services/roomMembership.mts';
 import { isDeviceId, setActiveDevice, releaseActiveDevice, activeDevicesOf } from './activeDevice.mts';
+import { MONITOR_SOCKETS, joinMonitorRooms } from '../services/monitorSockets.mts';
 
 const GUEST_ROOM = 'role:guest';
 
@@ -92,8 +93,19 @@ export function setupSocketHandlers(io: Server): void {
     // ★ 在席をゲストに流さないための印 (改善ループ 13 回目。REST の /api/users/online もゲストには 403)
     if (isGuest(socket.user)) socket.join(GUEST_ROOM);
 
+    // ★ #693 モニター画面の socket (docs/19 §4.3): 管理者でも全部屋に入れず、出してよい部屋だけ。画面からの room:join も受けない
+    const isMonitor = socket.handshake.auth?.monitor === true;
+    if (isMonitor) {
+      socket.data.monitor = true;
+      socket.data.userId = userId;
+      socket.join(MONITOR_SOCKETS);
+      runAsUser(userId, () => joinMonitorRooms(socket, userId))
+        .then((n) => logger.debug(`[monitor] ${socket.user.display_name} のモニターを ${n} 部屋に入れました`))
+        .catch((err) => logger.warn(`[socket] モニターの socket ${userId} を部屋に入れられませんでした: ${errorText(err)}`));
+    }
+
     // Admin: join all rooms for dashboard monitoring
-    if (isAdmin(socket.user)) {
+    if (isAdmin(socket.user) && !isMonitor) {
       pool.query<{ id: string }>('SELECT id FROM rooms').then(result => {
         for (const r of result.rows) {
           socket.join(r.id);
@@ -110,6 +122,7 @@ export function setupSocketHandlers(io: Server): void {
 
     // Room join/leave
     socket.on('room:join', async (roomId: unknown) => {
+      if (isMonitor) return;   // ★ #693 モニターの socket が入る部屋は本体が決める
       // 6/9 DoS crash fix: 非 UUID は早期 reject (= Postgres 22P02 throw 防止)
       if (!isUuid(roomId)) {
         logger.debug(`room:join reject: invalid uuid '${roomId}' from user=${socket.user.display_name}`);

@@ -1,4 +1,5 @@
 import { getIo } from '../io-registry.mts';
+import { MONITOR_SOCKETS, syncMonitorSocketsForRoom } from './monitorSockets.mts';
 
 /**
  * #486 人が部屋に入ったことを、その人の接続に反映して本人に知らせる。
@@ -11,9 +12,11 @@ import { getIo } from '../io-registry.mts';
 export function announceRoomJoined(roomId: string, userIds: string[]): void {
   const io = getIo();
   for (const userId of new Set(userIds)) {
-    io.in(`user:${userId}`).socketsJoin(roomId);
+    // ★ #693 モニターの socket は除く (1 対 1・出さない部屋に入れない)。範囲を見て下で入れ直す
+    io.in(`user:${userId}`).except(MONITOR_SOCKETS).socketsJoin(roomId);
     io.to(`user:${userId}`).emit('room:added', { room_id: roomId });
   }
+  void syncMonitorSocketsForRoom(io, roomId);
 }
 
 /**

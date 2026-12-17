@@ -10,8 +10,11 @@ export function parseRoomMessagesLimit(limit: unknown): number {
   return parseLimit(limit, MESSAGES_DEFAULT_LIMIT, MESSAGES_MAX_LIMIT);
 }
 
-/** 送った人の名前・顔と、既読の数 (送った人を除き、その投稿の時刻まで読んだ人) */
-const SELECT = `
+/**
+ * 送った人の名前・顔と、既読の数 (送った人を除き、その投稿の時刻まで読んだ人)。WHERE の前まで。
+ * ★ モニターの口 (routes/monitor.mts) も同じ形の行を返すためにこれを使う (12-17、docs/19 §6.1)
+ */
+export const ROOM_MESSAGES_SELECT_FROM = `
         SELECT m.*, u.display_name AS sender_display_name, u.avatar_url AS sender_avatar_url,
                COALESCE(rc.read_count, 0)::int AS read_count
         FROM messages m
@@ -20,7 +23,8 @@ const SELECT = `
           SELECT COUNT(*)::int AS read_count
           FROM room_read_cursors rrc
           WHERE rrc.room_id = m.room_id AND rrc.last_read_at >= m.created_at AND rrc.user_id != m.sender_id
-        ) rc ON true
+        ) rc ON true`;
+const SELECT = `${ROOM_MESSAGES_SELECT_FROM}
         WHERE m.room_id = $1`;
 
 /** 基準は around > after > before の順で 1 つだけ使う。基準の ID の形は道で確かめる */

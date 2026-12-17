@@ -359,6 +359,23 @@ class ApiClient {
     return this.request<MessagesResponse>('GET', url);
   }
 
+  // docs/19 モニター画面 (読むだけ。見せる範囲は本体が決める §4)
+  getMonitorRooms() {
+    return this.request<{ rooms: Array<{ id: string; name: string; type?: string }> }>('GET', '/monitor/rooms');
+  }
+
+  getMonitorRecent(limit = 80) {
+    return this.request<{ messages: Message[] }>('GET', `/monitor/recent?limit=${limit}`);
+  }
+
+  getMonitorContext(messageId: string, before = 8, after = 4) {
+    return this.request<{ room: { id: string; name: string }; focus_id: string; messages: Message[] }>('GET', `/monitor/context/${encodeURIComponent(messageId)}?before=${before}&after=${after}`);
+  }
+
+  getMonitorTerms() {
+    return this.request<{ terms: Array<{ id: string; kind: string; status?: string; aliases?: string[] }>; links: Array<{ s: string; t: string }> }>('GET', '/monitor/terms');
+  }
+
   // #511 基準より新しい投稿を古い順に (日付・引用へ飛んだあと、下へ読み足す)
   getMessagesAfter(roomId: string, after: string, limit = 20) {
     return this.request<MessagesResponse>('GET', `/rooms/${roomId}/messages?limit=${limit}&after=${after}`);

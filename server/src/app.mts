@@ -49,6 +49,7 @@ import { router as memberRoutes } from './routes/members.mts';
 import { router as transcriptionRoutes } from './routes/transcription.mts';
 import { router as voiceAddressRoutes } from './routes/voiceAddress.mts';
 import { router as searchRoutes } from './routes/search.mts';
+import { router as monitorRoutes } from './routes/monitor.mts';
 import { router as botRoutes } from './routes/bot.mts';
 import { roomRouter as tagRoomRoutes, messageRouter as tagMessageRoutes, globalRouter as tagGlobalRoutes } from './routes/tags.mts';
 import { router as stampRoutes } from './routes/stamps.mts';
@@ -213,6 +214,7 @@ app.use('/api/rooms/:id/voice-address-candidates', voiceAddressRoutes);
 app.use('/api/rooms/:id/members', memberRoutes);
 app.use('/api/messages/:id/transcription', transcriptionRoutes);
 app.use('/api/search', searchRoutes);
+app.use('/api/monitor', monitorRoutes);   // モニター画面 (docs/19、読むだけ)
 app.use('/api/tasks', taskRoutes);
 app.use('/api/bot/tasks', botTaskRoutes);   // ★ /api/bot より前 (bot の口の部屋の検査を通さない。頼んだ人の印が要る、docs/16 §4.2)
 app.use('/api/bot', botRoutes);

@@ -32,7 +32,7 @@ export function buildRoomUpdate(
 ): RoomUpdateResult {
   const {
     name, allow_member_transcription_edit, is_announcement, app_urls, message_edit_policy,
-    voice_conversation_enabled, voice_conversation_tools, voice_conversation_denied_tools, push_machine_posts,
+    voice_conversation_enabled, voice_conversation_tools, voice_conversation_denied_tools, push_machine_posts, hide_from_monitor,
   } = body;
 
   // ★ #540 お知らせの切り替えはシステム管理者だけ (画面もシステム管理者にだけ出している)。
@@ -71,6 +71,12 @@ export function buildRoomUpdate(
   if (push_machine_posts !== undefined) {
     if (typeof push_machine_posts !== 'boolean') return { ok: false, status: 400, error: 'push_machine_posts は true / false で指定してください' };
     sets.push(['push_machine_posts', push_machine_posts]);
+  }
+
+  // #693 モニター画面に出さない部屋 (docs/19 §4.2)。切り替えられるのは今の部屋の設定と同じ人 (requireRoomAdmin)
+  if (hide_from_monitor !== undefined) {
+    if (typeof hide_from_monitor !== 'boolean') return { ok: false, status: 400, error: 'hide_from_monitor は true / false で指定してください' };
+    sets.push(['hide_from_monitor', hide_from_monitor]);
   }
 
   if (sets.length === 0) return { ok: false, status: 400, error: '更新する項目がありません' };

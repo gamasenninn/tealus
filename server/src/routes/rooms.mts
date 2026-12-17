@@ -11,6 +11,7 @@ import { canCreateRoom, isGuest, canSearchUsers } from '../utils/permissions.mts
 import { isUuid, badIdMessage } from '../utils/uuid.mts';
 import { attachMedia, attachTranscriptions, type AttachableMessage } from '../services/messageAttachments.mts';
 import { announceRoomJoined, announceRoomUpdated, announceRoomLeft } from '../services/roomJoined.mts';
+import { syncMonitorSocketsForRoom } from '../services/monitorSockets.mts';
 import { activeCalls } from '../socket/handlers/call.mts';
 import { getIo } from '../io-registry.mts';
 import { errorText } from '../utils/logFormat.mts';
@@ -667,6 +668,8 @@ router.put('/:id', requireMemberOrSystemAdmin, requireGroup, requireRoomAdmin, a
       values
     );
     announceRoomUpdated(result.rows[0].id);   // ★ #489 開いている人の画面に反映する
+    // ★ #693 「モニターに出さない」を切り替えたら、つないでいるモニターの socket の出入りを合わせる (docs/19 §4.3)
+    if (req.body?.hide_from_monitor !== undefined) await syncMonitorSocketsForRoom(getIo(), String(id));
     res.json({ room: result.rows[0] });
   } catch (err) {
     logger.error('Update room error:', err);

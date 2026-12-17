@@ -47,6 +47,14 @@ import type { User } from '../types';
 import { clearAllFormDrafts } from '../utils/formDraft';
 import { LEGACY_SOUND_KEY, shouldMoveLegacySoundOff } from '../utils/messageSound';
 
+/**
+ * ★ docs/19 §4.3: /monitor ではチャットの socket を張らない。管理者のチャットの socket は全部屋に入り、
+ *   本文つきの知らせが届くので、モニターの範囲 (メンバー・1 対 1 でない・出さないでない) を画面の外で越えてしまう
+ */
+export function shouldConnectChatSocket(pathname: string): boolean {
+  return !/^\/monitor\/?$/.test(pathname);
+}
+
 interface AuthState {
   user: User | null;
   token: string | null;
@@ -116,7 +124,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         //   遅れて終わった古い試行が、次の人の状態を前の人で上書きし、socket を前の人の鍵で張り直していた。
         //   ★ 新しい鍵で取り直す (改善ループ 22 回目)。何もせず返すと、起動中に別のタブで鍵が替わったとき「読み込み中...」のまま止まった
         if (localStorage.getItem('token') !== token) { tokenChanged = true; return; }
-        connectSocket(token);
+        if (shouldConnectChatSocket(window.location.pathname)) connectSocket(token);   // ★ docs/19 §4.3 /monitor は自分の socket だけ
         // ★ 改善ループ 43: 一覧の分け合いはここで張る (一覧の画面だけが張っていたので、一覧を出さないパネルに通り道が無かった)
         bindRoomsChannel(data.user.id);
         await refreshConfig();
