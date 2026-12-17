@@ -40,7 +40,8 @@ export interface MonitorSummary {
   courier?: { at: string; pending: number; teams: TeamItem[]; problem?: string } | null;
 }
 export interface WatchItem { id: string; state: string }
-export interface TeamItem { name: string; state: string; pending: number }
+/** since = 今の状態になった時刻 (12-17 19:34 から。古い本体は返さない) */
+export interface TeamItem { name: string; state: string; pending: number; since?: string | null }
 
 /** 見張りの異常: ok と skip (稼働時間の外) 以外 */
 export const isWatchAbnormal = (w: WatchItem) => w.state !== 'ok' && w.state !== 'skip';
@@ -65,6 +66,33 @@ const TEAM_NORMAL = new Set(['ok', 'idle', 'delivered', 'busy']);
 export const teamState = (state: string) => (Object.hasOwn(TEAM_STATE, state) ? TEAM_STATE[state] : { dot: 'off' as const, label: state });   // ★ 見直し: constructor などで関数を返さない
 /** ★ 見直し 5: 作業中に次の便が来ている (busy + 新着) はふつうの順番待ち。異常は「ふつうでない状態」か「手が空いているのに新着が残っている」 */
 export const isTeamAbnormal = (t: TeamItem) => !TEAM_NORMAL.has(t.state) || (t.pending > 0 && t.state !== 'busy');
+
+/**
+ * 班の便の札の並び (12-17 19:34 小野さん OK、docs/19 §4.5): 稼働中 → 困っているもの → 待機。段の中は直近で使われた順。
+ * ★ 困っているものは普段 0 件。出たときに待機の下に埋もれると気づけないので、待機より上
+ */
+export type TeamGroup = 'active' | 'problem' | 'idle';
+const TEAM_ACTIVE = new Set(['delivered', 'busy', 'held']);
+export function teamGroup(t: TeamItem): TeamGroup {
+  if (TEAM_ACTIVE.has(t.state)) return 'active';
+  return isTeamAbnormal(t) ? 'problem' : 'idle';   // ★ 待機でも新着が残っていれば困っているもの (今の「異常」と同じ判断)
+}
+const GROUP_ORDER: Record<TeamGroup, number> = { active: 0, problem: 1, idle: 2 };
+const sinceMs = (t: TeamItem) => { const v = t.since ? Date.parse(t.since) : NaN; return Number.isFinite(v) ? v : -Infinity; };   // 時刻の無いものは段の最後
+export function sortTeams(teams: readonly TeamItem[]): TeamItem[] {
+  return [...teams].sort((a, b) => GROUP_ORDER[teamGroup(a)] - GROUP_ORDER[teamGroup(b)] || sinceMs(b) - sinceMs(a) || a.name.localeCompare(b.name));
+}
+
+/** どれだけ前か (札の隅)。読めない・無いなら空。先の時刻 (時計のずれ) は「今」 */
+export function relTime(iso: string | null | undefined, now: number): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return '';
+  const min = Math.floor((now - t) / 60_000);
+  if (min < 1) return '今';
+  if (min < 60) return `${min} 分前`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} 時間前`;
+  return `${Math.floor(min / (24 * 60))} 日前`;
+}
 
 /**
  * ★ 監査 2: 異常を先に並べ (元の順は保つ)、max を超えた分は数だけ返す。カードの下で切れて異常が見えなくならないように

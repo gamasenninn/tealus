@@ -6,8 +6,9 @@
 import { memo, useEffect, useState } from 'react';
 import { roomColor } from './monitorLogic';
 import { CARD_TITLE } from './CardDetail';
+import { TeamTile } from './TeamTile';
 import {
-  healthItems, visibleCards, abnormalFirst, isWatchAbnormal, isTeamAbnormal, teamState, topRooms, CARD_ROWS_MAX, SUMMARY_POLL_MS, SUMMARY_STALE_MS,
+  healthItems, visibleCards, abnormalFirst, isWatchAbnormal, isTeamAbnormal, sortTeams, topRooms, CARD_ROWS_MAX, SUMMARY_POLL_MS, SUMMARY_STALE_MS,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
 
@@ -153,16 +154,17 @@ function Card({ k, s, stale, aiRuns, roomName }: { k: CardKey; s: MonitorSummary
       );
     }
     case 'courier': {
+      // ★ 12-17 19:34 札にして全部の班を出す (稼働中 → 困っているもの → 待機、段の中は直近で使われた順)。札は名前と色の印だけ、言葉と時刻は乗せると出る
       const c = s.courier;
-      const o = c ? abnormalFirst(c.teams, isTeamAbnormal, CARD_ROWS_MAX) : null;
+      const abnormal = c ? c.teams.filter(isTeamAbnormal).length : 0;
+      const now = Date.now();
       return (
         <div className="card">
-          <h3>班の便 <span className="muted">{c ? `新着 ${c.pending}` : '鼓動なし'}</span>{o && o.abnormal > 0 && <span className="warn-text"> 異常 {o.abnormal}</span>}</h3>
-          {o?.shown.map((t) => (
-            <div className="svc" key={t.name}><i className={`dot ${teamState(t.state).dot}`} /><span>{t.name}</span><span className={isTeamAbnormal(t) ? 'warn-text' : 'muted'}>{teamState(t.state).label}{t.pending > 0 ? ` · 新着 ${t.pending}` : ''}</span></div>
-          ))}
-          {o && <More rest={o.rest} restAbnormal={o.restAbnormal} />}
+          <h3>班の便 <span className="muted">{c ? `新着 ${c.pending}` : '鼓動なし'}</span>{abnormal > 0 && <span className="warn-text"> 異常 {abnormal}</span>}</h3>
           {c?.problem && <div className="muted warn-text" title={c.problem}>知らせあり</div>}
+          {c && <div className="team-tiles mini">
+            {sortTeams(c.teams).map((t) => <TeamTile key={t.name} t={t} now={now} mini />)}
+          </div>}
         </div>
       );
     }
@@ -199,3 +201,4 @@ function Card({ k, s, stale, aiRuns, roomName }: { k: CardKey; s: MonitorSummary
     }
   }
 }
+

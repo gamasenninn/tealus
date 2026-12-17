@@ -247,3 +247,20 @@
 .monitor-page .dot.busy { background: var(--voice); color: var(--voice); }
 .monitor-page .task-room { margin: 10px 0 4px; font-size: 12px; color: var(--teal); font-weight: 600; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
 .monitor-page .task-group:first-child .task-room { margin-top: 0; }
+
+/* 班の便の札 (12-17 19:34 小野さん OK、docs/19 §4.5)。稼働中 → 困っているもの → 待機の順に並べたものを詰めて置く */
+.monitor-page .team-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin-top: 8px; }
+.monitor-page .team-tile { display: grid; grid-template-columns: 12px minmax(0,1fr) auto; grid-template-areas: "dot name ago" "dot state state"; gap: 1px 6px; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(0,0,0,.18); font-size: 12px; min-width: 0; }
+.monitor-page .team-tile > .dot { grid-area: dot; }
+.monitor-page .team-tile .team-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.monitor-page .team-tile .team-state { grid-area: state; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
+.monitor-page .team-tile .team-ago { grid-area: ago; font-size: 11px; white-space: nowrap; }
+.monitor-page .team-tile.active { border-color: color-mix(in srgb, var(--voice) 55%, var(--line)); }
+.monitor-page .team-tile.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.monitor-page .team-tile.bad.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+/* カード用: 名前と色の印だけを詰める (言葉と時刻は乗せると出る) */
+.monitor-page .team-tiles.mini { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.monitor-page .team-tiles.mini .team-tile { display: inline-flex; gap: 4px; padding: 1px 6px 1px 4px; border-radius: 6px; font-size: 11px; max-width: 100%; }
+.monitor-page .team-tiles.mini .team-tile .team-name { font-weight: 500; }
+.monitor-page .team-tiles.mini .dot { width: 8px; height: 8px; flex: none; }
+.monitor-page .team-tiles.mini .dot::after { display: none; }

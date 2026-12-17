@@ -120,7 +120,7 @@ describe('様子のカード /api/monitor/summary', () => {
     expect(res.body.viewer).toBe('admin');
     expect(res.body.watchdogs).toEqual({ at: '2026-12-17T05:00:00.000Z', items: [{ id: 'backup', state: 'ok' }, { id: 'radio', state: 'down' }] });
     expect(res.body.courier.pending).toBe(2);
-    expect(res.body.courier.teams).toEqual([{ name: 'a', state: 'ok', pending: 2 }, { name: 'b', state: 'blocked', pending: 0 }]);
+    expect(res.body.courier.teams).toEqual([{ name: 'a', state: 'ok', pending: 2, since: null }, { name: 'b', state: 'blocked', pending: 0, since: null }]);
     expect(res.body.health).toHaveProperty('rtc');
     expect(res.body.health).toHaveProperty('courier', true);
   });
@@ -140,6 +140,20 @@ describe('様子のカード /api/monitor/summary', () => {
       expect(res.body.health.courier).toBe(true);
       expect(res.body.beats.courier).toBe(new Date(NOW - 60_000).toISOString());   // 古い方 (どちらかが止まれば分かるように)
     } finally { _setHeartbeatSendersForTest({}); }
+  });
+
+  it('★ 12-17 19:34 班ごとに「今の状態になった時刻」(since) を渡す。読めない値は null', async () => {
+    await getTestPool().query(
+      `INSERT INTO heartbeats (user_id, name, last_seen, info) VALUES ($1, 'courier', $2::timestamptz, $3)`,
+      [other.user.id, new Date(NOW - 30_000).toISOString(), JSON.stringify({ bridges: {
+        a: { state: 'idle', pending: 0, since: '2026-12-17T05:00:00.000Z' },
+        b: { state: 'busy', pending: 0, since: 'きのう' },
+        c: { state: 'idle', pending: 0, since: 12345 },
+        d: { state: 'idle', pending: 0 },
+      } })]);
+    const res = await get();
+    const since = Object.fromEntries(res.body.courier.teams.map((t: { name: string; since: unknown }) => [t.name, t.since]));
+    expect(since).toEqual({ a: '2026-12-17T05:00:00.000Z', b: null, c: null, d: null });
   });
 
   it('★ 配達役が 2 台のうち 1 台が止まっていれば、配達役は × (止まった方の班も古いまま出す)', async () => {

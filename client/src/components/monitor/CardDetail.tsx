@@ -9,9 +9,10 @@ import { api } from '../../services/api';
 import type { Task } from '../../types';
 import { roomColor, displayText, type MonitorMessage } from './monitorLogic';
 import {
-  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, teamState, postsChart, periodChart, type LongRange, type MonitorPosts,
+  healthItems, isWatchAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, sortTeams, postsChart, periodChart, type LongRange, type MonitorPosts,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
+import { TeamTile } from './TeamTile';
 
 export const CARD_TITLE: Record<CardKey, string> = {
   health: '動いているもの', watch: '見張り', ai: 'AI が今やっていること', rooms: '今日の部屋',
@@ -36,9 +37,11 @@ interface Props {
   onRoom: (roomId: string) => void;
   onRow: (m: MonitorMessage) => void;
   onClose: () => void;
+  /** 試験で「今」を決めるため (ふだんは渡さない) */
+  now?: number;
 }
 
-export function CardDetail({ k, summary: s, stale, aiRuns, rows, roomName, onRoom, onRow, onClose }: Props) {
+export function CardDetail({ k, summary: s, stale, aiRuns, rows, roomName, onRoom, onRow, onClose, now }: Props) {
   return (
     <div className="card-detail" data-testid="card-detail">
       <div className="conv-head">
@@ -47,13 +50,13 @@ export function CardDetail({ k, summary: s, stale, aiRuns, rows, roomName, onRoo
         <div className="conv-meta">カードの詳細 (見るだけ)</div>
       </div>
       <div className="conv-body detail-body">
-        <Body k={k} s={s} stale={stale} aiRuns={aiRuns} rows={rows} roomName={roomName} onRoom={onRoom} onRow={onRow} />
+        <Body k={k} s={s} stale={stale} aiRuns={aiRuns} rows={rows} roomName={roomName} onRoom={onRoom} onRow={onRow} now={now} />
       </div>
     </div>
   );
 }
 
-function Body({ k, s, stale, aiRuns, rows, roomName, onRoom, onRow }: Omit<Props, 'summary' | 'onClose'> & { s: MonitorSummary }) {
+function Body({ k, s, stale, aiRuns, rows, roomName, onRoom, onRow, now }: Omit<Props, 'summary' | 'onClose'> & { s: MonitorSummary }) {
   switch (k) {
     case 'health': {
       const beats = s.beats;
@@ -85,15 +88,15 @@ function Body({ k, s, stale, aiRuns, rows, roomName, onRoom, onRow }: Omit<Props
     case 'courier': {
       const c = s.courier;
       if (!c) return <div className="muted">配達役の鼓動がありません</div>;
-      const teams = [...c.teams.filter(isTeamAbnormal), ...c.teams.filter((x) => !isTeamAbnormal(x))];
+      // ★ 12-17 19:34 札にする (稼働中 → 困っているもの → 待機、段の中は直近で使われた順)
       return (
         <>
           <div className="kv"><span>鼓動の時刻</span><b>{time(c.at)}</b></div>
           <div className="kv"><span>新着の合計</span><b>{c.pending}</b></div>
-          {teams.map((t) => (
-            <div className="svc" key={t.name}><i className={`dot ${teamState(t.state).dot}`} /><span>{t.name}</span><span className={isTeamAbnormal(t) ? 'warn-text' : 'muted'}>{teamState(t.state).label}{t.state !== teamState(t.state).label ? ` (${t.state})` : ''}{t.pending > 0 ? ` · 新着 ${t.pending}` : ''}</span></div>
-          ))}
           {c.problem && <div className="muted warn-text">{c.problem}</div>}
+          <div className="team-tiles">
+            {sortTeams(c.teams).map((t) => <TeamTile key={t.name} t={t} now={now ?? Date.now()} />)}
+          </div>
         </>
       );
     }

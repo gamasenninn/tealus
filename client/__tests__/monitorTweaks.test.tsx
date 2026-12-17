@@ -32,15 +32,16 @@ describe('班の便の状態 (配達役が送る idle・busy など)', () => {
     for (const state of ['blocked', 'missing', 'unknown', 'held', 'unreadable', 'failed', 'zzz']) expect(isTeamAbnormal({ name: 'a', state, pending: 0 })).toBe(true);
     expect(isTeamAbnormal({ name: 'a', state: 'idle', pending: 2 })).toBe(true);
   });
-  it('カードに色の印が付く (文字も残す)', () => {
+  it('カードに色の印が付く (12-17 19:34 から札。カードの札は名前と色の印、言葉は乗せると出る。詳細の札には言葉も出す)', () => {
     const s: MonitorSummary = {
       viewer: 'admin', health: { core: true, ai: true }, posts: null, voice: null, tasks: null,
       courier: { at: '2026-12-17T05:00:00.000Z', pending: 0, teams: [{ name: 't1', state: 'idle', pending: 0 }, { name: 't2', state: 'busy', pending: 0 }, { name: 't3', state: 'blocked', pending: 0 }] },
     };
     const { container } = render(<StatusCards summary={s} aiRuns={new Map()} roomName={() => ''} />);
-    expect(screen.getByText('待機')).toBeTruthy();
-    expect(screen.getByText('作業中')).toBeTruthy();
-    expect(screen.getByText('止まっている')).toBeTruthy();
+    const tip = (name: string) => screen.getByText(name).closest('.team-tile')!.getAttribute('title');
+    expect(tip('t1')).toContain('待機');
+    expect(tip('t2')).toContain('作業中');
+    expect(tip('t3')).toContain('止まっている');
     expect(container.querySelector('.dot.busy')).not.toBeNull();
     expect(container.querySelector('.dot.bad')).not.toBeNull();
     expect(screen.getByText(/異常 1/)).toBeTruthy();

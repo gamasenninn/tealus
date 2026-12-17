@@ -48,7 +48,7 @@ export interface MonitorSummary {
   voice: { today: number; done: number; working: number; error: number; none: number } | null;
   tasks: { open: number; due: number } | null;
   watchdogs?: LastWatchdogResults | null;
-  courier?: { at: string; pending: number; teams: Array<{ name: string; state: string; pending: number }>; problem?: string } | null;
+  courier?: { at: string; pending: number; teams: Array<{ name: string; state: string; pending: number; since: string | null }>; problem?: string } | null;
 }
 
 // ── 試験の口 ──
@@ -203,12 +203,19 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
   return summary;
 }
 
+const sinceOf = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
 /** 配達役の鼓動 → 班ごとの状態と新着の数 (本文は載っていない。docs/12 §7) */
 function courierCard(lastSeen: Date, infos: Array<Record<string, unknown>>): NonNullable<MonitorSummary['courier']> {
   const teams = infos.flatMap((info) => {
-    const bridges = (info?.bridges && typeof info.bridges === 'object' ? info.bridges : {}) as Record<string, { state?: unknown; pending?: unknown }>;
+    const bridges = (info?.bridges && typeof info.bridges === 'object' ? info.bridges : {}) as Record<string, { state?: unknown; pending?: unknown; since?: unknown }>;
     return Object.entries(bridges).map(([name, b]) => ({
       name, state: typeof b?.state === 'string' ? b.state : '?', pending: typeof b?.pending === 'number' ? b.pending : 0,
+      since: sinceOf(b?.since),   // ★ 12-17 19:34 今の状態になった時刻 (直近で使われた順に並べる)。読めなければ null
     }));
   }).sort((a, b) => a.name.localeCompare(b.name));
   const problems = infos.map((i) => i?.problem).filter((p): p is string => typeof p === 'string' && p !== '');
