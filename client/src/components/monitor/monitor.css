@@ -209,6 +209,31 @@
 .monitor-page button.detail-row.pick { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .monitor-page button.pick:hover, .monitor-page button.pick:focus-visible { background: rgba(255,255,255,.06); }
 
+/* 今週の投稿の詳細 (12-17 19:05): 今週・今月の切り替え + 日ごとの棒グラフ + 表 */
+.monitor-page .posts-tabs { display: flex; align-items: center; gap: 6px; }
+.monitor-page .posts-tabs .chip:disabled { opacity: .4; cursor: default; }
+.monitor-page .posts-sum { margin-left: auto; white-space: nowrap; }
+.monitor-page .posts-readout { font-size: 12px; color: var(--sub); min-height: 18px; margin-top: 6px; }
+.monitor-page .posts-readout b { color: var(--text); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.monitor-page .posts-chart { position: relative; padding-left: 26px; }
+.monitor-page .posts-max { position: absolute; left: 0; top: -6px; font-size: 10px; font-variant-numeric: tabular-nums; }
+.monitor-page .posts-bars { display: grid; height: 140px; border-top: 1px dashed var(--line); border-bottom: 1px solid var(--line); }
+.monitor-page .pb { display: flex; align-items: flex-end; height: 100%; padding: 0 1px; cursor: default; }
+.monitor-page .pb i { display: block; width: 100%; max-width: 48px; margin: 0 auto; background: var(--teal-dim); border-radius: 4px 4px 0 0; transition: height .4s ease; }
+.monitor-page .pb.today i { background: var(--teal); }
+.monitor-page .pb.hov { background: rgba(255,255,255,.05); }
+.monitor-page .pb.hov i { box-shadow: 0 0 0 1px var(--text); }
+.monitor-page .posts-axis { display: grid; margin-top: 3px; }
+.monitor-page .posts-axis span { font-size: 10px; color: var(--sub); text-align: center; white-space: nowrap; overflow: visible; }
+.monitor-page .posts-axis span.we { color: color-mix(in srgb, var(--sub) 70%, var(--warn)); }
+.monitor-page .posts-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.monitor-page .posts-table caption { text-align: left; padding-bottom: 4px; }
+.monitor-page .posts-table th { font-weight: 400; color: var(--sub); text-align: left; padding: 2px 0; border-bottom: 1px solid var(--line); }
+.monitor-page .posts-table th:last-child { text-align: right; }
+.monitor-page .posts-table td { padding: 2px 0; border-bottom: 1px dashed var(--line); }
+.monitor-page .posts-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .monitor-page .pb i { transition: none; } }
+
 /* ── 境界の取っ手 (12-17、docs/19 §3)。VS Code の境界のように、乗せると線が光り、引っぱってずらす ── */
 .monitor-page .splitter { position: relative; background: transparent; touch-action: none; z-index: 2; outline: none; }
 .monitor-page .splitter::before { content: ""; position: absolute; background: var(--line); transition: background .15s; }

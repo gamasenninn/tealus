@@ -9,7 +9,7 @@ import { api } from '../../services/api';
 import type { Task } from '../../types';
 import { roomColor, displayText, type MonitorMessage } from './monitorLogic';
 import {
-  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, teamState,
+  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, teamState, postsChart,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
 
@@ -152,12 +152,60 @@ function Body({ k, s, stale, aiRuns, rows, roomName, onRoom, onRow }: Omit<Props
     }
     case 'tasks':
       return <TaskList />;
-    case 'week': {
-      const week = s.posts?.week;
-      if (!week) return <div className="muted">取れません</div>;
-      return <>{week.map((d) => <div className="kv" key={d.date}><span>{d.date}</span><b>{d.count}</b></div>)}</>;
-    }
+    case 'week':
+      return <PostsDetail week={s.posts?.week} month={s.posts?.month} />;
   }
+}
+
+/**
+ * 今週の投稿の詳細 (12-17 19:05 小野さん)。今週・今月を切り替え、横幅いっぱいの日ごとの棒グラフ + 表。
+ * ★ 棒は 1 色 (数の大きさだけ)。今日だけ明るく。数は文字の色で、棒に乗せると上の札に日付と件数
+ */
+function PostsDetail({ week, month }: { week?: Array<{ date: string; count: number }>; month?: Array<{ date: string; count: number }> }) {
+  const [chosen, setRange] = useState<'week' | 'month'>('week');
+  const [hover, setHover] = useState<number | null>(null);
+  // 今月を選んだ後に今月の無い答え (古い本体) が来たら、表示も札も今週に揃える
+  const range = chosen === 'month' && month ? 'month' : 'week';
+  const days = range === 'month' ? month : week;
+  if (!days) return <div className="muted">取れません</div>;
+  const c = postsChart(days);
+  const pick = (r: 'week' | 'month') => { setRange(r); setHover(null); };
+  const shown = c.bars[hover ?? c.bars.length - 1];
+  return (
+    <>
+      <div className="posts-tabs">
+        <button type="button" className={`chip${range === 'week' ? ' on' : ''}`} aria-pressed={range === 'week'} onClick={() => pick('week')}>今週</button>
+        <button type="button" className={`chip${range === 'month' ? ' on' : ''}`} aria-pressed={range === 'month'} disabled={!month} title={month ? undefined : '本体が古いので今月はまだ出せません'} onClick={() => pick('month')}>今月</button>
+        <span className="muted posts-sum">合計 {c.total} 件 · 1 日平均 {c.avg}</span>
+      </div>
+      <div className="posts-readout" data-testid="posts-readout" aria-live="polite">
+        {shown ? <>{shown.md} ({shown.dow}){shown.today ? ' 今日' : ''} <b>{shown.count} 件</b></> : '—'}
+      </div>
+      <div className="posts-chart" role="img" aria-label={`${range === 'week' ? '今週' : '今月'}の日ごとの投稿数。最大 ${c.max} 件`}>
+        <div className="posts-max muted">{c.max}</div>
+        <div className="posts-bars" style={{ gridTemplateColumns: `repeat(${c.bars.length}, minmax(0,1fr))` }} onMouseLeave={() => setHover(null)}>
+          {c.bars.map((b, i) => (
+            <div key={b.date} data-testid="posts-bar" className={`pb${b.today ? ' today' : ''}${hover === i ? ' hov' : ''}`}
+              onMouseEnter={() => setHover(i)} title={`${b.md} (${b.dow}) ${b.count} 件`}>
+              <i style={{ height: `${b.count ? Math.max(b.pct, 2) : 0}%` }} />
+            </div>
+          ))}
+        </div>
+        <div className="posts-axis" style={{ gridTemplateColumns: `repeat(${c.bars.length}, minmax(0,1fr))` }}>
+          {c.bars.map((b) => <span key={b.date} className={b.weekend ? 'we' : undefined}>{b.label ? (days.length <= 7 ? `${b.md} ${b.dow}` : b.md) : ''}</span>)}
+        </div>
+      </div>
+      <table className="posts-table">
+        <caption className="muted">{range === 'week' ? '今週' : '今月'}の日ごとの投稿 (新しい順)</caption>
+        <thead><tr><th scope="col">日付</th><th scope="col">件数</th></tr></thead>
+        <tbody>
+          {[...c.bars].reverse().map((b) => (
+            <tr key={b.date}><td>{b.date} ({b.dow}){b.today ? ' 今日' : ''}</td><td>{b.count}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
 }
 
 /** 自分の残りのタスク (チャットと同じ /api/tasks。持ち主が自分のものだけ)。開くたびに読み直す */

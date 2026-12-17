@@ -299,6 +299,39 @@ describe('/monitor', () => {
       }
     });
 
+    it('★ 12-17 19:05 今週の投稿の詳細: 今週・今月を切り替え、日ごとの棒グラフと表。棒に乗せると日付と件数', async () => {
+      const month = Array.from({ length: 17 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, count: i === 4 ? 40 : 1 }));
+      api.getMonitorSummary.mockResolvedValue(sum({ posts: { ...sum().posts, month } }));
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: '今週の投稿の詳細' }));
+      const detail = await screen.findByTestId('card-detail');
+      expect(within(detail).getByRole('button', { name: '今週' }).getAttribute('aria-pressed')).toBe('true');
+      expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(7);
+      expect(detail.textContent).toContain('合計 21 件');
+      fireEvent.click(within(detail).getByRole('button', { name: '今月' }));
+      expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(17);
+      expect(detail.textContent).toContain('合計 56 件');
+      fireEvent.mouseEnter(within(detail).getAllByTestId('posts-bar')[4]);
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('12/5');
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('40 件');
+      // 表 (色だけに頼らない・数を読める)
+      expect(within(detail).getByRole('table').textContent).toContain('2026-12-05');
+      expect(within(detail).getByRole('columnheader', { name: '件数' })).toBeTruthy();
+      // 切り替えると乗せていた棒の札は消え、今日に戻る
+      fireEvent.click(within(detail).getByRole('button', { name: '今週' }));
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('12/17');
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('今日');
+    });
+
+    it('★ 古い本体 (今月を返さない) なら「今月」は押せない', async () => {
+      api.getMonitorSummary.mockResolvedValue(sum());
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: '今週の投稿の詳細' }));
+      const detail = await screen.findByTestId('card-detail');
+      expect((within(detail).getByRole('button', { name: '今月' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(7);
+    });
+
     it('★ 監査 5: 一般の人の「動いているもの」の詳細に配達役の行は出ない', async () => {
       api.getMonitorSummary.mockResolvedValue(sum());
       renderPage();

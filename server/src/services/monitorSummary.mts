@@ -39,6 +39,8 @@ export interface MonitorSummary {
     last10min: number;
     /** 古い順に 7 日 (最後が今日) */
     week: Array<{ date: string; count: number }>;
+    /** 今月の 1 日から今日まで日ごと (日本時間)。カードの詳細の「今月」(§4.5) */
+    month: Array<{ date: string; count: number }>;
     /** 範囲の部屋の全部 (今日の投稿の多い順)。カードは上位だけ、詳細で全部を出す (§4.5) */
     rooms_today: Array<{ room_id: string; name: string | null; count: number }> | null;
   } | null;
@@ -91,7 +93,8 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
   // $2 = 今の時刻。今日の始まり・7 日前の始まりは日本時間で
   const today = `($2::timestamptz AT TIME ZONE 'Asia/Tokyo')::date`;
   const todayStart = `(${today}::timestamp AT TIME ZONE 'Asia/Tokyo')`;
-  const weekStart = `((${today} - 6)::timestamp AT TIME ZONE 'Asia/Tokyo')`;
+  // 今週 (7 日) と今月 (1 日から) の早い方から 1 回なめる
+  const scanStart = `(LEAST(${today} - 6, ${today} - (extract(day from ${today})::int - 1))::timestamp AT TIME ZONE 'Asia/Tokyo')`;
 
   /** 1 つの項を読む。読めなければ null (記録に残して先へ進む) */
   const item = async <T,>(name: string, fn: () => Promise<T>): Promise<T | null> => {
@@ -116,18 +119,20 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
   let voice: MonitorSummary['voice'] = null;
   let tasks: MonitorSummary['tasks'] = null;
   try {
-    // 今日・直近 10 分・今週は 7 日分を 1 回なめる
+    // 今日・直近 10 分・今週・今月は 1 回なめる
     const days = await item('posts', async () => (await q<{ d: string; count: string; last10: string }>(
       `SELECT to_char((m.created_at AT TIME ZONE 'Asia/Tokyo')::date, 'YYYY-MM-DD') AS d,
               count(*) AS count,
               count(*) FILTER (WHERE m.created_at >= $2::timestamptz - interval '10 minutes' AND m.created_at <= $2::timestamptz) AS last10
          FROM messages m
-        WHERE m.room_id IN (${scope}) AND m.is_deleted = false AND m.created_at >= ${weekStart} AND m.created_at <= $2::timestamptz
+        WHERE m.room_id IN (${scope}) AND m.is_deleted = false AND m.created_at >= ${scanStart} AND m.created_at <= $2::timestamptz
         GROUP BY 1`,
       [userId, nowIso])).rows);
     if (days) {
       const byDay = new Map(days.map((r) => [r.d, n(r.count)]));
       const week = Array.from({ length: 7 }, (_, i) => { const date = jstDate(now - (6 - i) * 86_400_000); return { date, count: byDay.get(date) ?? 0 }; });
+      const dayOfMonth = Number(jstDate(now).slice(8, 10));
+      const month = Array.from({ length: dayOfMonth }, (_, i) => { const date = jstDate(now - (dayOfMonth - 1 - i) * 86_400_000); return { date, count: byDay.get(date) ?? 0 }; });
       const rooms = await item('rooms_today', async () => (await q<{ room_id: string; name: string | null; count: string }>(
         `SELECT m.room_id, r.name, count(*) AS count
            FROM messages m JOIN rooms r ON r.id = m.room_id
@@ -139,6 +144,7 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
         today: week[6].count,
         last10min: days.reduce((s, r) => s + n(r.last10), 0),
         week,
+        month,
         rooms_today: rooms ? rooms.map((r) => ({ room_id: r.room_id, name: r.name, count: n(r.count) })) : null,
       };
     }

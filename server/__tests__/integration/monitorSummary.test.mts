@@ -191,6 +191,58 @@ describe('様子のカード /api/monitor/summary', () => {
     ]);
   });
 
+  it('★ 12-17 19:05 今月は 1 日から今日まで日ごと (日本時間で区切る・範囲の部屋だけ)', async () => {
+    await postAt(shown, other.user.id, '2026-11-30T14:59:00.000Z');   // 日本時間 11-30 23:59 (先月 = 入らない)
+    await postAt(shown, other.user.id, '2026-11-30T15:00:00.000Z');   // 日本時間 12-01 00:00
+    await postAt(shown2, other.user.id, '2026-12-05T03:00:00.000Z');  // 日本時間 12-05 12:00 (今週の外・今月の中)
+    await postAt(outsideRoom(), other.user.id, '2026-12-05T03:00:00.000Z');   // 範囲の外の部屋は入らない
+    const res = await get();
+    const month = res.body.posts.month as Array<{ date: string; count: number }>;
+    expect(month).toHaveLength(17);
+    expect(month[0]).toEqual({ date: '2026-12-01', count: 1 });
+    expect(month[4]).toEqual({ date: '2026-12-05', count: 1 });
+    expect(month[16]).toEqual({ date: '2026-12-17', count: 5 });
+    expect(month.reduce((s, d) => s + d.count, 0)).toBe(7);
+    expect(res.body.posts.week).toHaveLength(7);   // 今週の数は変わらない
+    expect(res.body.posts.week[6].count).toBe(5);
+  });
+
+  it('★ 月の初めは今月が今週より短い (今週は先月にまたがって 7 日のまま)', async () => {
+    _setMonitorClockForTest(() => Date.parse('2026-12-02T03:00:00.000Z'));   // 日本時間 12-02 12:00
+    try {
+      await postAt(shown, other.user.id, '2026-11-28T03:00:00.000Z');   // 日本時間 11-28 (今週の中・先月)
+      await postAt(shown, other.user.id, '2026-12-01T03:00:00.000Z');   // 日本時間 12-01
+      const res = await get();
+      expect(res.body.posts.month).toEqual([{ date: '2026-12-01', count: 1 }, { date: '2026-12-02', count: 0 }]);
+      expect(res.body.posts.week).toHaveLength(7);
+      expect(res.body.posts.week[0].date).toBe('2026-11-26');
+      expect(res.body.posts.week[2]).toEqual({ date: '2026-11-28', count: 1 });
+    } finally { _setMonitorClockForTest(() => NOW); }
+  });
+
+  it('★ 1 日の 0 時直後は今月が 1 日だけ (前の日 23:59 は入らない)', async () => {
+    _setMonitorClockForTest(() => Date.parse('2026-11-30T15:03:00.000Z'));   // 日本時間 12-01 00:03
+    try {
+      await postAt(shown, other.user.id, '2026-11-30T14:59:00.000Z');   // 日本時間 11-30 23:59
+      await postAt(shown, other.user.id, '2026-11-30T15:01:00.000Z');   // 日本時間 12-01 00:01
+      const res = await get();
+      expect(res.body.posts.month).toEqual([{ date: '2026-12-01', count: 1 }]);
+      expect(res.body.posts.week).toHaveLength(7);
+      expect(res.body.posts.week[5]).toEqual({ date: '2026-11-30', count: 1 });
+    } finally { _setMonitorClockForTest(() => NOW); }
+  });
+
+  it('★ 31 日は今月が 31 日分 (1 日 0:00 から入る)', async () => {
+    _setMonitorClockForTest(() => Date.parse('2026-12-31T03:00:00.000Z'));   // 日本時間 12-31 12:00
+    try {
+      await postAt(shown, other.user.id, '2026-11-30T15:00:00.000Z');   // 日本時間 12-01 00:00
+      const res = await get();
+      expect(res.body.posts.month).toHaveLength(31);
+      expect(res.body.posts.month[0]).toEqual({ date: '2026-12-01', count: 1 });
+      expect(res.body.posts.month[30].date).toBe('2026-12-31');
+    } finally { _setMonitorClockForTest(() => NOW); }
+  });
+
   it('★ 直近 10 分は 0 時をまたいでも数える', async () => {
     _setMonitorClockForTest(() => Date.parse('2026-12-16T15:03:00.000Z'));   // 日本時間 12-17 00:03
     try {

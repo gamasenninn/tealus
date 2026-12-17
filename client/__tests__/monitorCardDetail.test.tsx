@@ -2,7 +2,7 @@
  * docs/19 §4.5 カードの詳細 — 純粋な部分 (今日の部屋の上位と残り・今日の声の行を状態ごとに・タスクの期限順・部屋で絞る)
  */
 import { describe, it, expect } from 'vitest';
-import { topRooms, voiceRowsByState, tasksByDue, ROOMS_CARD_MAX } from '../src/components/monitor/cardsLogic';
+import { topRooms, voiceRowsByState, tasksByDue, ROOMS_CARD_MAX, postsChart } from '../src/components/monitor/cardsLogic';
 import { matchesRoom } from '../src/components/monitor/monitorLogic';
 import type { MonitorMessage } from '../src/components/monitor/monitorLogic';
 
@@ -52,5 +52,46 @@ describe('matchesRoom', () => {
     expect(matchesRoom(msg('a'), null)).toBe(true);
     expect(matchesRoom(msg('a'), 'r1')).toBe(true);
     expect(matchesRoom(msg('a'), 'r2')).toBe(false);
+  });
+});
+
+describe('postsChart (12-17 19:05 今週の投稿の詳細をグラフに)', () => {
+  const days = (from: number, n: number, counts: number[]) =>
+    Array.from({ length: n }, (_, i) => ({ date: `2026-12-${String(from + i).padStart(2, '0')}`, count: counts[i] ?? 0 }));
+
+  it('棒の高さは最大を 100 とした割合。合計・1 日平均・最大を出し、最後の日が今日', () => {
+    const c = postsChart(days(11, 7, [0, 5, 10, 2, 0, 3, 4]));
+    expect(c.bars.map((b) => b.pct)).toEqual([0, 50, 100, 20, 0, 30, 40]);
+    expect(c.total).toBe(24);
+    expect(c.avg).toBe(3.4);
+    expect(c.max).toBe(10);
+    expect(c.bars.map((b) => b.today)).toEqual([false, false, false, false, false, false, true]);
+  });
+
+  it('日付は M/D と曜日 (日本時間の暦。12-13 は日曜)', () => {
+    const c = postsChart(days(13, 1, [1]));
+    expect(c.bars[0]).toMatchObject({ md: '12/13', dow: '日', weekend: true });
+  });
+
+  it('★ 全部 0 でも割り算で壊れない (高さ 0・最大 0)', () => {
+    const c = postsChart(days(1, 3, []));
+    expect(c.bars.map((b) => b.pct)).toEqual([0, 0, 0]);
+    expect(c.max).toBe(0);
+    expect(c.avg).toBe(0);
+  });
+
+  it('★ 今週 (7 日) は日付を全部書く。今月は 1 日・5 日おき・今日だけ書く (重ならないように)', () => {
+    expect(postsChart(days(11, 7, [])).bars.every((b) => b.label)).toBe(true);
+    const m = postsChart(days(1, 17, []));
+    expect(m.bars.filter((b) => b.label).map((b) => b.md)).toEqual(['12/1', '12/5', '12/10', '12/15', '12/17']);
+  });
+
+  it('★ 今日が 5 日おきの印の隣なら、隣の印は書かない (今日を優先)', () => {
+    const m = postsChart(days(1, 16, []));
+    expect(m.bars.filter((b) => b.label).map((b) => b.md)).toEqual(['12/1', '12/5', '12/10', '12/16']);
+  });
+
+  it('空なら棒は無し', () => {
+    expect(postsChart([]).bars).toEqual([]);
   });
 });

@@ -29,6 +29,8 @@ export interface MonitorSummary {
     today: number;
     last10min: number;
     week: Array<{ date: string; count: number }>;
+    /** 今月の 1 日から今日まで (12-17 19:05)。古い本体は返さない */
+    month?: Array<{ date: string; count: number }>;
     rooms_today: Array<{ room_id: string; name: string | null; count: number }> | null;
   } | null;
   /** none = 文字起こしの行が無い声 (足すと today) */
@@ -178,4 +180,26 @@ export function tasksByRoom<T extends Pick<Task, 'status' | 'due_date' | 'room_n
   return [...groups.entries()]
     .sort(([ka, a], [kb, b]) => (ka === '' ? 1 : kb === '' ? -1 : a.room.localeCompare(b.room, 'ja')))
     .map(([key, g]) => ({ key, room: g.room, tasks: g.tasks }));
+}
+
+export interface PostsBar { date: string; count: number; pct: number; md: string; dow: string; weekend: boolean; today: boolean; label: boolean }
+const DOW = ['日', '月', '火', '水', '木', '金', '土'];
+
+/**
+ * 今週の投稿の詳細のグラフ (12-17 19:05 小野さん「今週と今月・横幅をグラフに」)。
+ * 古い順の日ごとの数 (最後が今日) から、棒の高さ (最大を 100)・日付の札・合計を作る。
+ * 日付の札は 7 日までは全部、それより長ければ 1 日・5 日おき・今日だけ (今日の隣の印は外す)
+ */
+export function postsChart(days: ReadonlyArray<{ date: string; count: number }>): { bars: PostsBar[]; total: number; avg: number; max: number } {
+  const max = days.reduce((m, d) => Math.max(m, d.count), 0);
+  const total = days.reduce((s, d) => s + d.count, 0);
+  const last = days.length - 1;
+  const bars = days.map((d, i) => {
+    const [y, mo, da] = d.date.split('-').map(Number);
+    const w = new Date(Date.UTC(y, mo - 1, da)).getUTCDay();
+    const marked = da === 1 || da % 5 === 0;
+    const label = days.length <= 7 || i === last || (marked && last - i > 1);
+    return { date: d.date, count: d.count, pct: max ? Math.round((d.count / max) * 100) : 0, md: `${mo}/${da}`, dow: DOW[w], weekend: w === 0 || w === 6, today: i === last, label };
+  });
+  return { bars, total, avg: days.length ? Math.round((total / days.length) * 10) / 10 : 0, max };
 }
