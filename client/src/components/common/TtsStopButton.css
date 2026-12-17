@@ -4,11 +4,17 @@
  * PC: main pane 内の bottom-right
  */
 
-.tts-stop-button {
+/* タスク 171: 「一時停止 / 続き」と「止める」を並べる入れ物が浮く */
+.tts-stop-bar {
   position: fixed;
   bottom: 80px; /* mobile: BottomNav (~56px) の上に余裕 */
   right: 16px;
   z-index: 50;
+  display: flex;
+  gap: 8px;
+}
+
+.tts-stop-button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -39,7 +45,7 @@
 
 /* PC layout (#237): BottomNav が hide されるので bottom 値を下げる */
 @media (min-width: 1024px) {
-  .tts-stop-button {
+  .tts-stop-bar {
     bottom: 24px;
   }
 }

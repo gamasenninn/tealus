@@ -10,11 +10,18 @@
 import { create } from 'zustand';
 
 interface TtsState {
+  /** 読み上げがある (鳴っている・一時停止中のどちらも)。浮いているボタンはこれで出す */
   isPlaying: boolean;
+  /** ★ タスク 171: 一時停止中か。isPlaying が false になれば必ず false に戻る */
+  paused: boolean;
   setPlaying: (v: boolean) => void;
+  setPaused: (v: boolean) => void;
 }
 
 export const useTtsStore = create<TtsState>()((set) => ({
   isPlaying: false,
-  setPlaying: (v) => set({ isPlaying: !!v }),
+  paused: false,
+  // 始まり・終わりのどちらでも一時停止の印は消す (新しい読み上げ・読み終わり・止めた)
+  setPlaying: (v) => set({ isPlaying: !!v, paused: false }),
+  setPaused: (v) => set({ paused: !!v }),
 }));

@@ -34,6 +34,8 @@ let releaseCurrent: (() => void) | null = null;
  */
 let unsubscribeOther: (() => void) | null = null;
 let playCounter = 0;
+/** 今の読み上げの合図の名前 (続きで合図を出し直すとき、自分の合図として無視されるように同じ名前を使う) */
+let currentSelfId: string | null = null;
 
 /**
  * 現在再生中の TTS を停止する (UI の stop button から呼ばれる)
@@ -54,6 +56,34 @@ export function stopCurrentTts(): void {
   }
   if (releaseCurrent) { const r = releaseCurrent; releaseCurrent = null; r(); }
   useTtsStore.getState().setPlaying(false);
+}
+
+/**
+ * ★ タスク 171 一時停止。位置はそのまま (止める と違って 0 に戻さない)、後片付けもしない。
+ *   他の音が始まったら捨てる購読は残す (一時停止中に音声メッセージを聞いたら、止めていた読み上げは消える)
+ * @returns 一時停止にしたか
+ */
+export function pauseCurrentTts(): boolean {
+  if (!currentAudio || useTtsStore.getState().paused) return false;
+  try { currentAudio.pause(); } catch {}
+  useTtsStore.getState().setPaused(true);
+  return true;
+}
+
+/**
+ * ★ タスク 171 続き。開始の合図を出し直す (同じページの他の音を止め、画面の点灯を取り直す)
+ * @returns 続きを始めたか
+ */
+export function resumeCurrentTts(): boolean {
+  if (!currentAudio || !useTtsStore.getState().paused) return false;
+  const audio = currentAudio;
+  useTtsStore.getState().setPaused(false);
+  if (currentSelfId) notifyAudioStarted(currentSelfId);
+  audio.play().catch((err: unknown) => {
+    console.warn('[ttsAudioPlayer] resume blocked:', err instanceof Error ? err.name : String(err));
+    if (currentAudio === audio) stopCurrentTts();
+  });
+  return true;
 }
 
 /** ★ #664 いま鳴っている読み上げがこの audio か (読み上げボタンが「自分の再タップなら止める」を決める)。写しを持たせない */
@@ -85,6 +115,7 @@ export function playTtsSrc(src: string, { onEnded, onError }: PlayTtsOptions = {
 
   // ★ 規約に乗る (#413)。自分の id では止まらない (subscribeAudioStarted が selfId を無視する)
   const selfId = `tts:${++playCounter}`;
+  currentSelfId = selfId;
   if (unsubscribeOther) unsubscribeOther();
   unsubscribeOther = subscribeAudioStarted(selfId, () => stopCurrentTts());
   notifyAudioStarted(selfId);

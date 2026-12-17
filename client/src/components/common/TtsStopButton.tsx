@@ -1,19 +1,21 @@
 /**
- * TTS auto-play 停止 button (#243)
+ * TTS auto-play 停止 button (#243) + 一時停止 / 続き (タスク 171、12-17)
  *
- * AI 回答の音声応答 (aivis-cloud / browser TTS 両方) を任意停止する floating button。
- * useTtsStore の isPlaying を購読、再生中だけ表示。
- * Click で stopCurrentTts() (aivis-cloud) + cancel() (browser TTS) を両方呼ぶ。
+ * AI 回答の音声応答 (aivis-cloud / openai / browser TTS) を任意で止める・一時停止する floating button。
+ * useTtsStore の isPlaying を購読、読み上げがある間 (一時停止中も) だけ表示。
+ * ★ マルチトークの各パネルは別のページ (iframe) なので、このボタンもパネルごとに出て、パネルごとに効く。
+ *   A のパネルで一時停止 → B を聞く → A で「続き」(小野さん 12-17 22:35)
  */
 import { useTtsStore } from '../../stores/ttsStore';
-import { stopCurrentTts } from '../../services/ttsAudioPlayer';
-import { cancel as cancelBrowserTts } from '../../services/browserTts';
+import { stopCurrentTts, pauseCurrentTts, resumeCurrentTts } from '../../services/ttsAudioPlayer';
+import { cancel as cancelBrowserTts, pause as pauseBrowserTts, resume as resumeBrowserTts } from '../../services/browserTts';
 import { releaseScreenIfFree } from '../../utils/audioExclusive';
-import { VolumeX } from 'lucide-react';
+import { VolumeX, Pause, Play } from 'lucide-react';
 import './TtsStopButton.css';
 
 function TtsStopButton() {
   const isPlaying = useTtsStore((s) => s.isPlaying);
+  const paused = useTtsStore((s) => s.paused);
   if (!isPlaying) return null;
 
   const handleStop = () => {
@@ -24,16 +26,37 @@ function TtsStopButton() {
     releaseScreenIfFree();
   };
 
+  const handlePauseResume = () => {
+    if (paused) {
+      // 続き: 開始の合図を出し直すので、画面の点灯は合図の受け手が取り直す
+      if (!resumeCurrentTts()) resumeBrowserTts();
+      return;
+    }
+    // 一時停止: 止めるボタンと同じく、手で止めたら点灯を離す
+    if (pauseCurrentTts() || pauseBrowserTts()) releaseScreenIfFree();
+  };
+
   return (
-    <button
-      className="tts-stop-button"
-      onClick={handleStop}
-      title="AI 音声応答を停止"
-      aria-label="AI 音声応答を停止"
-    >
-      <VolumeX size={20} />
-      <span className="tts-stop-label">音声を止める</span>
-    </button>
+    <div className="tts-stop-bar">
+      <button
+        className="tts-stop-button tts-pause-button"
+        onClick={handlePauseResume}
+        title={paused ? '読み上げの続き' : '読み上げを一時停止'}
+        aria-label={paused ? '読み上げの続き' : '読み上げを一時停止'}
+      >
+        {paused ? <Play size={20} /> : <Pause size={20} />}
+        <span className="tts-stop-label">{paused ? '続き' : '一時停止'}</span>
+      </button>
+      <button
+        className="tts-stop-button"
+        onClick={handleStop}
+        title="AI 音声応答を停止"
+        aria-label="AI 音声応答を停止"
+      >
+        <VolumeX size={20} />
+        <span className="tts-stop-label">止める</span>
+      </button>
+    </div>
   );
 }
 

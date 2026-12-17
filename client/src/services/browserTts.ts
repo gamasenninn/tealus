@@ -94,8 +94,31 @@ export function speakNow(text: string): void {
 export function cancel(): void {
   if (typeof window === 'undefined' || !window.speechSynthesis) return;
   if (currentUtterance) {
+    // ★ タスク 171: 一時停止のまま cancel すると、Chrome は次の読み上げも止まったままになることがある → 先に resume
+    if (useTtsStore.getState().paused) { try { window.speechSynthesis.resume(); } catch {} }
     try { window.speechSynthesis.cancel(); } catch {}
     currentUtterance = null;
     useTtsStore.getState().setPlaying(false);
   }
+}
+
+/**
+ * ★ タスク 171 一時停止 / 続き (ブラウザの声)。できる範囲で (Android の Chrome は pause / resume が効かないことがある)。
+ * @returns 一時停止にしたか / 続きを始めたか
+ */
+export function pause(): boolean {
+  if (typeof window === 'undefined' || !window.speechSynthesis || !currentUtterance) return false;
+  if (useTtsStore.getState().paused) return false;
+  try { window.speechSynthesis.pause(); } catch {}
+  useTtsStore.getState().setPaused(true);
+  return true;
+}
+
+export function resume(): boolean {
+  if (typeof window === 'undefined' || !window.speechSynthesis || !currentUtterance) return false;
+  if (!useTtsStore.getState().paused) return false;
+  useTtsStore.getState().setPaused(false);
+  notifyAudioStarted(SELF_ID);
+  try { window.speechSynthesis.resume(); } catch {}
+  return true;
 }
