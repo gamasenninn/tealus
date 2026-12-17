@@ -1,0 +1,204 @@
+/**
+ * モニター画面の様子のカード (docs/19 §4.4・§6.1 ②、#693、2026-12-17)。GET /api/monitor/summary が 30 秒ごとに呼ぶ。
+ *
+ * ★ 数は全部「その人のモニターの範囲の部屋で」数える (管理者も)。範囲は db/queries/monitorScope の 1 か所。
+ *   会社全体の数を一般の人に出すと、入っていない部屋の動きが透けるため (§4.4)
+ * ★ 管理者だけのカード: 見張り・班の便・動いているもの (通話・配達役)。一般の人には鍵ごと返さない (空の値も置かない)
+ * ★ しまっておく仕組みは作らない (§6.1。測って遅ければ足す)
+ * ★ 今日・今週は日本時間 (Asia/Tokyo) で区切る
+ * ★ 監査 (12-17 fable) で直したこと:
+ *   - 接続は 1 本だけ借りて順に流す (1 回の呼び出しで束から 6 本借りていた。壁の画面が何枚もあるとチャットの要求が接続待ちで落ちうる)
+ *   - 1 つの項が読めなくても全体は返す (その項だけ null・記録に warn)
+ *   - 鼓動は本体の口座で読む (鼓動の表の RLS は「自分の行か管理者」なので、一般の人には AI がいつも不明になっていた)。返すのは○×だけ
+ *   - 鼓動は決まった送り主のものだけ (見張りの設定の from_user_id と、agent-server は鼓動で覚えたアシスタントの口座)
+ */
+import type pg from 'pg';
+import { pool } from '../db/pool.mts';
+import { runAsSystem } from '../db/userContext.mts';
+import { monitorRoomIdsSql } from '../db/queries/monitorScope.mts';
+import { getLastWatchdogResults, type LastWatchdogResults } from './watchdogRunner.mts';
+import { loadWatchdogs } from './watchdogs.mts';
+import { knownAssistantSender } from './cc/ccIntake.mts';
+import { getState as rtcReachable } from './capabilityWatcher.mts';
+import { latestTranscriptionLateral } from './transcriptionLatest.mts';
+import { logger } from '../utils/logger.mts';
+import { errorText } from '../utils/logFormat.mts';
+
+/** 鼓動がこれより古ければ止まっているとみなす (鼓動は 1 分ごと) */
+export const HEARTBEAT_STALE_MS = 3 * 60_000;
+/** 今日の部屋の割合に出す部屋の数 (残りは画面で「ほか」にまとめる) */
+export const ROOMS_TODAY_MAX = 6;
+
+export interface MonitorSummary {
+  viewer: 'admin' | 'general';
+  /** 動いているもの。core は答えている時点で true。ai は agent-server の鼓動 (無い・読めなければ null) */
+  health: { core: true; ai: boolean | null; rtc?: boolean; courier?: boolean | null };
+  /** null = 読めなかった (画面は「取れません」) */
+  posts: {
+    today: number;
+    last10min: number;
+    /** 古い順に 7 日 (最後が今日) */
+    week: Array<{ date: string; count: number }>;
+    rooms_today: Array<{ room_id: string; name: string | null; count: number }> | null;
+  } | null;
+  /** 今日の声の投稿と、文字起こしの状態 (最新の版で数える)。none = 文字起こしの行が無い声 (足すと today になる) */
+  voice: { today: number; done: number; working: number; error: number; none: number } | null;
+  tasks: { open: number; due: number } | null;
+  watchdogs?: LastWatchdogResults | null;
+  courier?: { at: string; pending: number; teams: Array<{ name: string; state: string; pending: number }>; problem?: string } | null;
+}
+
+// ── 試験の口 ──
+let clock: () => number = () => Date.now();
+/** 時刻を止める (今日・今週・直近 10 分の区切りの試験)。null で戻す */
+export function _setMonitorClockForTest(fn: (() => number) | null): void { clock = fn ?? (() => Date.now()); }
+let sendersOverride: Record<string, string[]> | null = null;
+/** 鼓動の送り主を決める (null で設定ファイルから)。空の一覧は「絞らない」 */
+export function _setHeartbeatSendersForTest(v: Record<string, string[]> | null): void { sendersOverride = v; }
+let failItem: string | null = null;
+/** その項を読めなかったことにする (1 つ落ちても全体は返すことの試験) */
+export function _failMonitorItemForTest(name: string | null): void { failItem = name; }
+
+const BEAT_NAMES = ['agent-server', 'courier'] as const;
+
+/**
+ * 鼓動を信じる送り主。見張りの設定 (watchdogs.json の heartbeat の from_user_id) と、agent-server は鼓動で覚えたアシスタントの口座。
+ * ★ どちらも無ければ絞らない (今までどおり、その名前のいちばん新しい鼓動)。docs/19 §6.2
+ */
+function heartbeatSenders(): Record<string, string[]> {
+  if (sendersOverride) return sendersOverride;
+  const out: Record<string, string[]> = { 'agent-server': [], courier: [] };
+  for (const w of loadWatchdogs().config?.watches ?? []) {
+    if (w.kind === 'heartbeat' && w.heartbeat in out) out[w.heartbeat].push(w.from_user_id);
+  }
+  const assistant = knownAssistantSender();
+  if (assistant) out['agent-server'].push(assistant);
+  return out;
+}
+
+const fresh = (lastSeen: Date | undefined, now: number) => lastSeen ? now - new Date(lastSeen).getTime() < HEARTBEAT_STALE_MS : null;
+const n = (v: string | undefined) => Number(v ?? 0);
+
+/** 日本時間の日付 (YYYY-MM-DD) */
+const jstDate = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
+
+export async function buildMonitorSummary(userId: string, admin: boolean): Promise<MonitorSummary> {
+  const now = clock();
+  const nowIso = new Date(now).toISOString();
+  const scope = monitorRoomIdsSql('$1');
+  // $2 = 今の時刻。今日の始まり・7 日前の始まりは日本時間で
+  const today = `($2::timestamptz AT TIME ZONE 'Asia/Tokyo')::date`;
+  const todayStart = `(${today}::timestamp AT TIME ZONE 'Asia/Tokyo')`;
+  const weekStart = `((${today} - 6)::timestamp AT TIME ZONE 'Asia/Tokyo')`;
+
+  /** 1 つの項を読む。読めなければ null (記録に残して先へ進む) */
+  const item = async <T,>(name: string, fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      if (failItem === name) throw new Error('試験の失敗');
+      return await fn();
+    } catch (err) {
+      logger.warn(`[monitor] summary の ${name} が読めませんでした (その項だけ空で返します): ${errorText(err)}`);
+      return null;
+    }
+  };
+
+  // ★ 接続は 1 本 (順に流す)。借りられなければ数の項は全部 null
+  let client: pg.PoolClient | null = null;
+  try { client = await pool.connect(); } catch (err) { logger.warn(`[monitor] summary: 接続を借りられませんでした: ${errorText(err)}`); }
+  const q = <R extends pg.QueryResultRow>(sql: string, params: unknown[]) => {
+    if (!client) throw new Error('接続なし');
+    return client.query<R>(sql, params);
+  };
+
+  let posts: MonitorSummary['posts'] = null;
+  let voice: MonitorSummary['voice'] = null;
+  let tasks: MonitorSummary['tasks'] = null;
+  try {
+    // 今日・直近 10 分・今週は 7 日分を 1 回なめる
+    const days = await item('posts', async () => (await q<{ d: string; count: string; last10: string }>(
+      `SELECT to_char((m.created_at AT TIME ZONE 'Asia/Tokyo')::date, 'YYYY-MM-DD') AS d,
+              count(*) AS count,
+              count(*) FILTER (WHERE m.created_at >= $2::timestamptz - interval '10 minutes' AND m.created_at <= $2::timestamptz) AS last10
+         FROM messages m
+        WHERE m.room_id IN (${scope}) AND m.is_deleted = false AND m.created_at >= ${weekStart} AND m.created_at <= $2::timestamptz
+        GROUP BY 1`,
+      [userId, nowIso])).rows);
+    if (days) {
+      const byDay = new Map(days.map((r) => [r.d, n(r.count)]));
+      const week = Array.from({ length: 7 }, (_, i) => { const date = jstDate(now - (6 - i) * 86_400_000); return { date, count: byDay.get(date) ?? 0 }; });
+      const rooms = await item('rooms_today', async () => (await q<{ room_id: string; name: string | null; count: string }>(
+        `SELECT m.room_id, r.name, count(*) AS count
+           FROM messages m JOIN rooms r ON r.id = m.room_id
+          WHERE m.room_id IN (${scope}) AND m.is_deleted = false AND m.created_at >= ${todayStart} AND m.created_at <= $2::timestamptz
+          GROUP BY m.room_id, r.name
+          ORDER BY count(*) DESC, r.name NULLS LAST
+          LIMIT ${ROOMS_TODAY_MAX}`,
+        [userId, nowIso])).rows);
+      posts = {
+        today: week[6].count,
+        last10min: days.reduce((s, r) => s + n(r.last10), 0),
+        week,
+        rooms_today: rooms ? rooms.map((r) => ({ room_id: r.room_id, name: r.name, count: n(r.count) })) : null,
+      };
+    }
+    voice = await item('voice', async () => {
+      const r = (await q<{ today: string; done: string; working: string; error: string; none: string }>(
+        `SELECT count(*) AS today,
+                count(*) FILTER (WHERE vt.status = 'done') AS done,
+                count(*) FILTER (WHERE vt.status IN ('pending', 'transcribing', 'formatting')) AS working,
+                count(*) FILTER (WHERE vt.status = 'error') AS error,
+                count(*) FILTER (WHERE vt.status IS NULL) AS none
+           FROM messages m
+           ${latestTranscriptionLateral('m', 'status')}
+          WHERE m.room_id IN (${scope}) AND m.is_deleted = false AND m.type = 'voice' AND m.created_at >= ${todayStart} AND m.created_at <= $2::timestamptz`,
+        [userId, nowIso])).rows[0];
+      return { today: n(r?.today), done: n(r?.done), working: n(r?.working), error: n(r?.error), none: n(r?.none) };
+    });
+    tasks = await item('tasks', async () => {
+      const r = (await q<{ open: string; due: string }>(
+        `SELECT count(*) FILTER (WHERE status = 'open') AS open,
+                count(*) FILTER (WHERE status = 'open' AND due_date IS NOT NULL AND due_date <= ${today}) AS due
+           FROM tasks WHERE owner_id = $1`,
+        [userId, nowIso])).rows[0];
+      return { open: n(r?.open), due: n(r?.due) };
+    });
+  } finally {
+    client?.release();
+  }
+
+  // ★ 鼓動は本体の口座で読む (docs/17 §3.4)。返すのは○× (と管理者には班の便の数) だけ
+  const senders = heartbeatSenders();
+  const beats = await item('heartbeats', () => runAsSystem(async () => (await pool.query<{ name: string; user_id: string; last_seen: Date; info: Record<string, unknown> }>(
+    `SELECT name, user_id, last_seen, info FROM heartbeats WHERE name = ANY($1::text[]) ORDER BY last_seen DESC`, [[...BEAT_NAMES]])).rows));
+  const beat = (name: string) => beats?.find((b) => b.name === name && (senders[name]?.length ? senders[name].includes(b.user_id) : true));
+
+  const summary: MonitorSummary = {
+    viewer: admin ? 'admin' : 'general',
+    health: { core: true, ai: fresh(beat('agent-server')?.last_seen, now) },
+    posts,
+    voice,
+    tasks,
+  };
+  if (admin) {
+    const c = beat('courier');
+    summary.health.rtc = rtcReachable();
+    summary.health.courier = fresh(c?.last_seen, now);
+    summary.watchdogs = getLastWatchdogResults();
+    summary.courier = c ? courierCard(c.last_seen, c.info) : null;
+  }
+  return summary;
+}
+
+/** 配達役の鼓動 → 班ごとの状態と新着の数 (本文は載っていない。docs/12 §7) */
+function courierCard(lastSeen: Date, info: Record<string, unknown>): NonNullable<MonitorSummary['courier']> {
+  const bridges = (info?.bridges && typeof info.bridges === 'object' ? info.bridges : {}) as Record<string, { state?: unknown; pending?: unknown }>;
+  const teams = Object.entries(bridges).map(([name, b]) => ({
+    name, state: typeof b?.state === 'string' ? b.state : '?', pending: typeof b?.pending === 'number' ? b.pending : 0,
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    at: new Date(lastSeen).toISOString(),
+    pending: teams.reduce((s, t) => s + t.pending, 0),
+    teams,
+    ...(typeof info?.problem === 'string' ? { problem: info.problem } : {}),
+  };
+}

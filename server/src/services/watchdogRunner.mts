@@ -259,6 +259,7 @@ async function tick(configPath: string, warned: { signature: string }): Promise<
     resolveSender: resolveWatchdogSender,
     post: postAsUser,
   });
+  lastResults = { at: new Date().toISOString(), items: results.map((r) => ({ id: r.id, state: r.state })) };
   for (const r of results) {
     const { level, line } = watchdogLogLine(r);
     if (r.error) { logger.warn(`${line} / ★ ${r.error}`); continue; }
@@ -270,6 +271,15 @@ async function tick(configPath: string, warned: { signature: string }): Promise<
   //   「ずっと ok」と「見張りが止まった」が記録で区別できなかった (業務メモへは出さない。docs/09 §6 の「正常の定期報告を作らない」は部屋の話)
   noteSummary(watchdogSummaryLine(results));
 }
+
+/**
+ * ★ 最後の 1 周の結果 (モニター画面の見張りのカード、docs/19 §4.4・§6.2、2026-12-17)。覚えるのは id と状態だけ
+ *   (detail は業務メモの文面なので出さない)。再起動で消え、最初の周 (起動の少し後) までは null
+ */
+export interface LastWatchdogResults { at: string; items: Array<{ id: string; state: string }> }
+let lastResults: LastWatchdogResults | null = null;
+export function getLastWatchdogResults(): LastWatchdogResults | null { return lastResults; }
+export function _setLastWatchdogResultsForTest(v: LastWatchdogResults | null): void { lastResults = v; }
 
 let lastSummaryHour = -1;
 /** 1 時間に 1 回だけ書く */

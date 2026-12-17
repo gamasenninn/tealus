@@ -11,7 +11,7 @@
 .monitor-page [hidden] { display: none !important; }
 .monitor-page button { font: inherit; }
 .monitor-page .mon-fluid { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; filter: blur(38px) saturate(130%); opacity: .55; pointer-events: none; }
-.monitor-page .mon-app { position: relative; z-index: 1; display: grid; grid-template-rows: 52px minmax(0,1fr); zoom: var(--u); height: calc(100vh / var(--u)); }
+.monitor-page .mon-app { position: relative; z-index: 1; display: grid; grid-template-rows: 52px auto minmax(0,1fr); zoom: var(--u); height: calc(100vh / var(--u)); }
 
 .monitor-page .mon-header { display: flex; align-items: center; gap: 18px; padding: 0 18px; border-bottom: 1px solid var(--line); background: rgba(14,20,22,.85); backdrop-filter: blur(6px); white-space: nowrap; overflow: hidden; }
 .monitor-page .logo { font-weight: 700; letter-spacing: .04em; color: var(--teal); font-size: 18px; }
@@ -27,7 +27,7 @@
 .monitor-page .who-am-i { font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 
 /* ── 下の段: 左 = 流れ、右 = 上に会話・下に言葉のつながり ── */
-.monitor-page .mon-main { display: grid; grid-template-columns: minmax(0,60fr) minmax(0,40fr); min-height: 0; }
+.monitor-page .mon-main { grid-row: 3; display: grid; grid-template-columns: minmax(0,60fr) minmax(0,40fr); min-height: 0; }
 .monitor-page .side { display: grid; grid-template-rows: minmax(0,50fr) minmax(0,50fr); min-height: 0; min-width: 0; border-left: 1px solid var(--line); transition: grid-template-rows .5s cubic-bezier(.2,.8,.2,1); }
 .monitor-page .mon-main.open .side { grid-template-rows: minmax(0,55fr) minmax(0,45fr); }
 .monitor-page .mon-main.no-graph .side { grid-template-rows: minmax(0,1fr); }
@@ -156,3 +156,40 @@
 @media (prefers-reduced-motion: reduce) {
   .monitor-page .row.new, .monitor-page .msg, .monitor-page .live::before, .monitor-page .pending::after, .monitor-page .reconn { animation: none !important; opacity: 1; transform: none; }
 }
+
+/* ---- ② 様子のカード (案 v3 の上の 1 段。列の数は画面がカードの数で決める) ---- */
+.monitor-page .panels { display: grid; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.monitor-page .panels .card { min-width: 0; }
+.monitor-page .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; backdrop-filter: blur(8px); overflow: hidden; max-height: 150px; }
+.monitor-page .card h3 { margin: 0 0 8px; font-size: 12px; color: var(--sub); font-weight: 600; letter-spacing: .05em; display: flex; justify-content: space-between; gap: 6px; }
+.monitor-page .svc { display: grid; grid-template-columns: 12px 1fr auto; gap: 6px; align-items: center; font-size: 12px; padding: 2px 0; white-space: nowrap; }
+.monitor-page .svc > span { overflow: hidden; text-overflow: ellipsis; }
+.monitor-page .dot { width: 10px; height: 10px; border-radius: 50%; position: relative; }
+.monitor-page .dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid currentColor; opacity: 0; animation: mon-ring 2.4s infinite; }
+.monitor-page .dot.ok { background: var(--ok); color: var(--ok); }
+.monitor-page .dot.warn { background: var(--warn); color: var(--warn); }
+.monitor-page .dot.bad { background: var(--bad); color: var(--bad); }
+.monitor-page .dot.off { background: #6b7280; color: #6b7280; }
+.monitor-page .dot.off::after { animation: none; }
+.monitor-page .panels.stale .card { opacity: .45; filter: grayscale(.6); }
+@keyframes mon-ring { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(1.6); opacity: 0; } }
+.monitor-page .muted { color: var(--sub); font-size: 12px; }
+.monitor-page .kv { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; font-size: 12px; padding: 1px 0; white-space: nowrap; }
+.monitor-page .kv span { overflow: hidden; text-overflow: ellipsis; }
+.monitor-page .kv b { font-variant-numeric: tabular-nums; }
+.monitor-page .warn-text { color: var(--warn); }
+.monitor-page .bad-text { color: var(--bad); }
+.monitor-page .ai-run { font-size: 12px; padding: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px dashed var(--line); }
+.monitor-page .ai-run:last-child { border-bottom: 0; }
+.monitor-page .ai-run .st { color: var(--ai); }
+.monitor-page .bar-row { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) auto; gap: 6px; align-items: center; font-size: 12px; padding: 1px 0; white-space: nowrap; }
+.monitor-page .bar-label { overflow: hidden; text-overflow: ellipsis; }
+.monitor-page .bar { height: 6px; background: rgba(255,255,255,.06); border-radius: 3px; overflow: hidden; }
+.monitor-page .bar i { display: block; height: 100%; border-radius: 3px; transition: width .6s ease; }
+.monitor-page .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; height: 84px; align-items: end; }
+.monitor-page .wk { display: grid; grid-template-rows: 1fr auto; height: 100%; align-items: end; text-align: center; }
+.monitor-page .wk i { display: block; background: var(--teal-dim); border-radius: 3px 3px 0 0; transition: height .6s ease; }
+.monitor-page .wk.today i { background: var(--teal); }
+.monitor-page .wk span { font-size: 10px; color: var(--sub); }
+@media (prefers-reduced-motion: reduce) { .monitor-page .dot::after { animation: none; } }
+@media (max-width: 1100px) { .monitor-page .panels { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }

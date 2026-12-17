@@ -20,6 +20,8 @@ import {
 } from './monitorLogic';
 import { createWordGraph, kindStyle, KIND_STYLE, type WordGraph } from './wordGraph';
 import { createFluid, type Fluid } from './fluid';
+import { StatusCards, useMonitorSummary } from './StatusCards';
+import { applyAgentStatus, pruneAgentRuns, type AgentRun, type MonitorSummary } from './cardsLogic';
 import './monitor.css';
 
 const FILTERS: Array<{ k: Filter; label: string }> = [
@@ -58,8 +60,17 @@ function useTick(ms: number): Date {
   return now;
 }
 
-function Pulse({ rows }: { rows: readonly MonitorMessage[] }) {
+/** ★ ② 本体の数 (その人の範囲の部屋で数えたもの、30 秒ごと) があればそれを出す。無い間は受け取った分で数える */
+function Pulse({ rows, summary, stale }: { rows: readonly MonitorMessage[]; summary: MonitorSummary | null; stale: boolean }) {
   const now = useTick(1000);
+  if (summary?.posts && !stale) {
+    return (
+      <div className="pulse" title="見えている部屋で数えています (30 秒ごと)">
+        <span>今日の投稿<b>{summary.posts.today}</b></span>
+        <span>直近 10 分<b>{summary.posts.last10min}</b></span>
+      </div>
+    );
+  }
   return (
     <div className="pulse" title="この画面が受け取った分で数えています (最大 200 行)">
       <span>今日の投稿<b>{countToday(rows, now)}</b></span>
@@ -67,6 +78,8 @@ function Pulse({ rows }: { rows: readonly MonitorMessage[] }) {
     </div>
   );
 }
+
+const fetchSummary = () => api.getMonitorSummary();
 
 function Clock() {
   const now = useTick(1000);
@@ -114,6 +127,8 @@ export default function MonitorPage() {
   const [rooms, setRooms] = useState<MonitorRoom[]>([]);
   const [terms, setTerms] = useState<{ terms: MonitorTerm[]; links: MonitorLink[] }>({ terms: [], links: [] });
   const [botIds, setBotIds] = useState<ReadonlySet<string>>(new Set());
+  const [aiRuns, setAiRuns] = useState<ReadonlyMap<string, AgentRun>>(new Map());   // ② AI が今やっていること (部屋ごとに 1 つ)
+  const { summary, stale: summaryStale } = useMonitorSummary(fetchSummary);
   const [conn, setConn] = useState<'connecting' | 'ok' | 'reconnecting'>('connecting');
   const [filter, setFilter] = useState<Filter>('all');
   const [termFilter, setTermFilter] = useState<string | null>(null);
@@ -152,6 +167,10 @@ export default function MonitorPage() {
   pausedRef.current = paused;
   const roomIdsRef = useRef<ReadonlySet<string>>(new Set());
   roomIdsRef.current = useMemo(() => new Set(rooms.map((r) => r.id)), [rooms]);
+  const roomNameOf = useCallback((id: string) => rooms.find((x) => x.id === id)?.name ?? '—', [rooms]);
+  // ② AI の表示: 部屋が範囲から外れたら消す・1 分ごとに古いもの (idle が届かなかった) を捨てる
+  useEffect(() => { setAiRuns((m) => { const ids = roomIdsRef.current; const n = new Map([...m].filter(([k]) => ids.has(k))); return n.size === m.size ? m : n; }); }, [rooms]);
+  useEffect(() => { const t = setInterval(() => setAiRuns((m) => pruneAgentRuns(m, Date.now())), 60_000); return () => clearInterval(t); }, []);
 
   const matcher = useMemo(() => buildTermMatcher(terms.terms), [terms]);
   const matcherRef = useRef(matcher);
@@ -269,7 +288,10 @@ export default function MonitorPage() {
       if (text) matcherRef.current.find(text).forEach((t, k) => setTimeout(() => graphRef.current?.ignite(t), k * 260));
     });
     // AI の口座を覚える (行の「AI」の印。本体が sender_is_bot を付けていればそちらが先)
-    s.on('agent:status', (d: { agent_id?: string }) => { if (d?.agent_id) setBotIds((b) => (b.has(d.agent_id!) ? b : new Set(b).add(d.agent_id!))); });
+    s.on('agent:status', (d: { agent_id?: string; room_id?: string; status?: string; message?: string; display_name?: string }) => {
+      if (d?.agent_id) setBotIds((b) => (b.has(d.agent_id!) ? b : new Set(b).add(d.agent_id!)));
+      setAiRuns((m) => applyAgentStatus(m, d, roomIdsRef.current, Date.now()));
+    });
     // ★ 監査 (3): 入っている部屋が変わった (出さないの切り替え・入った・外された) → 一覧と直近を取り直し、外れた部屋の行を落とす
     const refresh = () => { void loadRecent().catch(() => {}); };
     s.on('monitor:rooms-changed', refresh);
@@ -388,7 +410,7 @@ export default function MonitorPage() {
       <div className="mon-app">
         <header className="mon-header">
           <div className="logo">Tealus <small>モニター</small></div>
-          <Pulse rows={rows} />
+          <Pulse rows={rows} summary={summary} stale={summaryStale} />
           <div className="grow" />
           {conn === 'reconnecting' && <span className="reconn">つなぎ直し中</span>}
           <div className="filters">
@@ -399,6 +421,8 @@ export default function MonitorPage() {
           <span className="who-am-i" title="一般の人が見ると、その人の入っている部屋だけが流れます">見ている人: {user.display_name} (部屋 {rooms.length})</span>
           <Clock />
         </header>
+
+        <StatusCards summary={summary} stale={summaryStale} aiRuns={aiRuns} roomName={roomNameOf} />
 
         <main className={`mon-main${selId !== null ? ' open' : ''}${hasGraph ? '' : ' no-graph'}`}>
           <section className="stream">

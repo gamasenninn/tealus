@@ -42,11 +42,11 @@ export function latestTranscriptionsQuery(selectList: string): string {
 }
 
 /**
- * 一覧に添える: 投稿の表 (別名 msgAlias) に最新版の formatted_text・raw_text を vt としてつなぐ。音声の投稿だけ
+ * 一覧に添える: 投稿の表 (別名 msgAlias) に最新版の列 (既定は formatted_text・raw_text) を vt としてつなぐ。音声の投稿だけ
  */
-export function latestTranscriptionLateral(msgAlias: string): string {
+export function latestTranscriptionLateral(msgAlias: string, columns = 'formatted_text, raw_text'): string {
   return `LEFT JOIN LATERAL (
-       SELECT formatted_text, raw_text FROM voice_transcriptions
+       SELECT ${columns} FROM voice_transcriptions
        WHERE message_id = ${msgAlias}.id ORDER BY version DESC LIMIT 1
      ) vt ON ${msgAlias}.type = 'voice'`;
 }

@@ -9,7 +9,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { pool } from '../db/pool.mts';
 import { authenticate } from '../middleware/auth.mts';
-import { isStaff } from '../utils/permissions.mts';
+import { isStaff, isAdmin } from '../utils/permissions.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { logger } from '../utils/logger.mts';
 import * as E from '../constants/errors.mts';
@@ -18,6 +18,7 @@ import { formatLocalTime } from '../lib/localTime.mts';
 import { monitorRoomIdsSql, listMonitorRooms } from '../db/queries/monitorScope.mts';
 import { ROOM_MESSAGES_SELECT_FROM } from '../services/roomMessagesQuery.mts';
 import { loadMonitorTerms } from '../services/monitorTerms.mts';
+import { buildMonitorSummary } from '../services/monitorSummary.mts';
 import { attachMedia, attachReplies, attachForwards, attachTranscriptions, attachLinkPreviews, attachReactions, attachTags, attachStamps, type AttachableMessage } from '../services/messageAttachments.mts';
 
 export const router = express.Router();
@@ -107,6 +108,16 @@ router.get('/context/:messageId', async (req, res) => {
     res.json({ room: { id: roomId, name: roomName }, focus_id: messageId, messages: withLocal(rows) });
   } catch (err) {
     logger.error('[monitor] context error:', err);
+    res.status(500).json({ error: E.SERVER_ERROR });
+  }
+});
+
+/** 様子のカード (docs/19 §4.4 ②)。数はその人の範囲の部屋だけ・管理者だけのカードは管理者にだけ */
+router.get('/summary', async (req, res) => {
+  try {
+    res.json(await buildMonitorSummary(req.user!.id, isAdmin(req.user!)));
+  } catch (err) {
+    logger.error('[monitor] summary error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
   }
 });

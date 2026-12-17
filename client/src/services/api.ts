@@ -372,6 +372,11 @@ class ApiClient {
     return this.request<{ room: { id: string; name: string }; focus_id: string; messages: Message[] }>('GET', `/monitor/context/${encodeURIComponent(messageId)}?before=${before}&after=${after}`);
   }
 
+  // docs/19 §4.4 ② 様子のカード (数はその人の範囲の部屋だけ・管理者だけのカードは本体が決める)
+  getMonitorSummary() {
+    return this.request<import('../components/monitor/cardsLogic').MonitorSummary>('GET', '/monitor/summary');
+  }
+
   getMonitorTerms() {
     return this.request<{ terms: Array<{ id: string; kind: string; status?: string; aliases?: string[] }>; links: Array<{ s: string; t: string }> }>('GET', '/monitor/terms');
   }

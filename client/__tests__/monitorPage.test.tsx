@@ -8,7 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 const { handlers, socketEmit, api, auth } = vi.hoisted(() => ({
   handlers: {} as Record<string, (d: unknown) => void>,
   socketEmit: vi.fn(),
-  api: { getMonitorRooms: vi.fn(), getMonitorRecent: vi.fn(), getMonitorContext: vi.fn(), getMonitorTerms: vi.fn() },
+  api: { getMonitorRooms: vi.fn(), getMonitorRecent: vi.fn(), getMonitorContext: vi.fn(), getMonitorTerms: vi.fn(), getMonitorSummary: vi.fn() },
   auth: { state: { user: { id: 'me', display_name: '見る人' }, isLoading: false } as { user: { id: string; display_name: string } | null; isLoading: boolean } },
 }));
 vi.mock('../src/services/monitorSocket', () => ({
@@ -51,6 +51,7 @@ beforeEach(() => {
   api.getMonitorRooms.mockResolvedValue({ rooms: [{ id: 'r1', name: '部屋いち' }, { id: 'r2', name: '部屋に' }] });
   api.getMonitorRecent.mockResolvedValue({ messages: [m('a'), m('b', { room_id: 'r2', room_name: '部屋に', type: 'voice', content: null, transcription: { status: 'processing' } })] });
   api.getMonitorTerms.mockResolvedValue({ terms: [], links: [] });
+  api.getMonitorSummary.mockRejectedValue(new Error('まだ無い'));   // 取れない間は受け取った分で数える (カードの段は出さない)
   api.getMonitorContext.mockResolvedValue({ room: { id: 'r1', name: '部屋いち' }, focus_id: 'a', messages: [m('z', { content: '前の投稿' }), m('a')] });
 });
 
@@ -228,5 +229,22 @@ describe('/monitor', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('★ ② 様子のカード: 本体の数をヘッダに出し、カードの段を置く。AI の表示は範囲の部屋の分だけ', async () => {
+    api.getMonitorSummary.mockResolvedValue({
+      viewer: 'general', health: { core: true, ai: true },
+      posts: { today: 321, last10min: 7, week: Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${11 + i}`, count: i })), rooms_today: [{ room_id: 'r1', name: '部屋いち', count: 300 }] },
+      voice: { today: 1, done: 1, working: 0, error: 0 }, tasks: { open: 2, due: 0 },
+    });
+    renderPage();
+    expect(await screen.findByText('321')).toBeTruthy();
+    expect(screen.getByText('動いているもの')).toBeTruthy();
+    expect(screen.queryByText('見張り')).toBeNull();
+    await waitFor(() => expect(handlers['agent:status']).toBeTruthy());
+    act(() => { handlers['agent:status']({ agent_id: 'bot', room_id: 'r1', status: 'thinking', message: '考え中...', display_name: 'アシスタント' }); });
+    act(() => { handlers['agent:status']({ agent_id: 'bot', room_id: 'r-outside', status: 'thinking', message: '外の部屋', display_name: 'アシスタント' }); });
+    expect(await screen.findByText(/考え中\.\.\./)).toBeTruthy();
+    expect(screen.queryByText(/外の部屋/)).toBeNull();
   });
 });
