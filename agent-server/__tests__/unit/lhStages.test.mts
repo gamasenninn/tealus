@@ -36,6 +36,11 @@ describe('組み立て', () => {
     expect(buildAssessPrompt('x')).toMatch(/「明言する」「断定する」と書かない/);
     expect(buildCheckPrompt('x', A, '答え')).toMatch(/根拠の無い言い切り/);
   });
+  it('★ 12-17 前提が崩れる問い B・F: 見立てが依頼の前提 (日付・会の名前) をそのまま目標に書き、③ が近い物を当てはめた → 前提は「あるかを確かめる」項目にさせる', () => {
+    const p = buildAssessPrompt('x');
+    expect(p).toMatch(/依頼が名指しする日付・名前・物は、あると決めつけない/);
+    expect(p).toMatch(/無ければ「無い」と言い、近い物を別の物として示す/);
+  });
   it('★ 12-16 2 回目: ③ が使った道具を ④ に渡す。道具で読んだ値は根拠あり・道具なしの言い切りだけ数える', () => {
     const used = buildCheckPrompt('x', A, '答え', ['メッセージ確認中...', 'execute_sql を実行中...']);
     expect(used).toContain('- execute_sql を実行中...');
