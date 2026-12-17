@@ -203,3 +203,34 @@ export function postsChart(days: ReadonlyArray<{ date: string; count: number }>)
   });
   return { bars, total, avg: days.length ? Math.round((total / days.length) * 10) / 10 : 0, max };
 }
+
+// ── 長い範囲 (12-17 19:18 小野さん「3 か月・6 か月・1 年も」) ──
+export type LongRange = '3m' | '6m' | '1y';
+export interface MonitorPosts { range: LongRange; unit: 'week' | 'month'; bars: Array<{ start: string; count: number }> }
+export interface PeriodBar { start: string; count: number; pct: number; text: string; short: string; current: boolean; label: boolean }
+
+/**
+ * 週ごと・月ごとの棒 (古い順・最後が今の途中の期間)。本体の GET /api/monitor/posts の答えから作る。
+ * 札 (乗せたとき) は週「9/21〜9/27」・月「2026年1月」。目盛りは週なら月の最初の週と今の週、月なら全部
+ */
+export function periodChart(periods: ReadonlyArray<{ start: string; count: number }>, unit: 'week' | 'month'): { bars: PeriodBar[]; total: number; avg: number; max: number; per: string } {
+  const max = periods.reduce((m, d) => Math.max(m, d.count), 0);
+  const total = periods.reduce((s, d) => s + d.count, 0);
+  const last = periods.length - 1;
+  const bars = periods.map((d, i) => {
+    const [y, mo, da] = d.start.split('-').map(Number);
+    let text: string, short: string, label: boolean;
+    if (unit === 'week') {
+      const end = new Date(Date.UTC(y, mo - 1, da + 6));
+      text = `${mo}/${da}〜${end.getUTCMonth() + 1}/${end.getUTCDate()}`;
+      short = `${mo}/${da}`;
+      label = i === last || da <= 7;
+    } else {
+      text = `${y}年${mo}月`;
+      short = `${mo}月`;
+      label = true;
+    }
+    return { start: d.start, count: d.count, pct: max ? Math.round((d.count / max) * 100) : 0, text, short, current: i === last, label };
+  });
+  return { bars, total, avg: periods.length ? Math.round((total / periods.length) * 10) / 10 : 0, max, per: unit === 'week' ? '1 週平均' : '1 か月平均' };
+}

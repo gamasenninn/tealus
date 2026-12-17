@@ -377,6 +377,11 @@ class ApiClient {
     return this.request<import('../components/monitor/cardsLogic').MonitorSummary>('GET', '/monitor/summary');
   }
 
+  /** 投稿の数の長い範囲 (docs/19 §4.5)。詳細で選んだときだけ */
+  getMonitorPosts(range: import('../components/monitor/cardsLogic').LongRange) {
+    return this.request<import('../components/monitor/cardsLogic').MonitorPosts>('GET', `/monitor/posts?range=${range}`);
+  }
+
   getMonitorTerms() {
     return this.request<{ terms: Array<{ id: string; kind: string; status?: string; aliases?: string[] }>; links: Array<{ s: string; t: string }> }>('GET', '/monitor/terms');
   }

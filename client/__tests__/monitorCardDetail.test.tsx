@@ -2,7 +2,7 @@
  * docs/19 §4.5 カードの詳細 — 純粋な部分 (今日の部屋の上位と残り・今日の声の行を状態ごとに・タスクの期限順・部屋で絞る)
  */
 import { describe, it, expect } from 'vitest';
-import { topRooms, voiceRowsByState, tasksByDue, ROOMS_CARD_MAX, postsChart } from '../src/components/monitor/cardsLogic';
+import { topRooms, voiceRowsByState, tasksByDue, ROOMS_CARD_MAX, postsChart, periodChart } from '../src/components/monitor/cardsLogic';
 import { matchesRoom } from '../src/components/monitor/monitorLogic';
 import type { MonitorMessage } from '../src/components/monitor/monitorLogic';
 
@@ -93,5 +93,39 @@ describe('postsChart (12-17 19:05 今週の投稿の詳細をグラフに)', () 
 
   it('空なら棒は無し', () => {
     expect(postsChart([]).bars).toEqual([]);
+  });
+});
+
+describe('★ 12-17 19:18 periodChart (3 か月・6 か月は週ごと、1 年は月ごと)', () => {
+  const weeks = (n: number) => Array.from({ length: n }, (_, i) => ({ start: new Date(Date.UTC(2026, 8, 21) + i * 7 * 86_400_000).toISOString().slice(0, 10), count: i === 2 ? 30 : 3 }));
+  it('週: 棒の高さは最大を 100・最後が今の週・札は「M/D〜M/D」・合計と 1 週平均', () => {
+    const c = periodChart(weeks(13), 'week');
+    expect(c.bars).toHaveLength(13);
+    expect(c.bars[2].pct).toBe(100);
+    expect(c.bars[12].current).toBe(true);
+    expect(c.bars.filter((b) => b.current)).toHaveLength(1);
+    expect(c.bars[0].text).toBe('9/21〜9/27');
+    expect(c.bars[12].text).toBe('12/14〜12/20');
+    expect(c.total).toBe(30 + 12 * 3);
+    expect(c.avg).toBe(Math.round(((30 + 36) / 13) * 10) / 10);
+    expect(c.per).toBe('1 週平均');
+  });
+  it('週: 目盛りは月の最初の週と今の週だけ (重ならない)', () => {
+    const c = periodChart(weeks(13), 'week');
+    expect(c.bars.filter((b) => b.label).map((b) => b.short)).toEqual(['10/5', '11/2', '12/7', '12/14']);
+  });
+  it('月: 札は「2026年1月」・目盛りは全部「1月」', () => {
+    const months = Array.from({ length: 12 }, (_, i) => ({ start: `2026-${String(i + 1).padStart(2, '0')}-01`, count: i }));
+    const c = periodChart(months, 'month');
+    expect(c.bars[0].text).toBe('2026年1月');
+    expect(c.bars[11].short).toBe('12月');
+    expect(c.bars.every((b) => b.label)).toBe(true);
+    expect(c.per).toBe('1 か月平均');
+    expect(c.bars[11].current).toBe(true);
+  });
+  it('空なら棒は無し・平均 0', () => {
+    const c = periodChart([], 'week');
+    expect(c.bars).toEqual([]);
+    expect(c.avg).toBe(0);
   });
 });

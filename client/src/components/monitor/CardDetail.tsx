@@ -4,12 +4,12 @@
  * ★ 見える範囲は増やさない: カードと同じ summary (その人の範囲・管理者だけの項は管理者だけ) と、タスクはチャットと同じ自分の分
  * ★ 中身は開くたびに作り直す (ためない)
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../services/api';
 import type { Task } from '../../types';
 import { roomColor, displayText, type MonitorMessage } from './monitorLogic';
 import {
-  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, teamState, postsChart,
+  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, teamState, postsChart, periodChart, type LongRange, type MonitorPosts,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
 
@@ -158,52 +158,91 @@ function Body({ k, s, stale, aiRuns, rows, roomName, onRoom, onRow }: Omit<Props
 }
 
 /**
- * 今週の投稿の詳細 (12-17 19:05 小野さん)。今週・今月を切り替え、横幅いっぱいの日ごとの棒グラフ + 表。
- * ★ 棒は 1 色 (数の大きさだけ)。今日だけ明るく。数は文字の色で、棒に乗せると上の札に日付と件数
+ * 今週の投稿の詳細 (12-17 19:05 小野さん)。今週・今月・3 か月・6 か月・1 年を切り替え、横幅いっぱいの棒グラフ + 表。
+ * ★ 今週・今月は 30 秒ごとの summary の日ごとの数。3 か月・6 か月 (週ごと)・1 年 (月ごと) は選んだときだけ本体に聞く (19:18)
+ * ★ 棒は 1 色 (数の大きさだけ)。今の日・期間だけ明るく。棒に乗せると上の札に期間と件数
  */
+type PostsRange = 'week' | 'month' | LongRange;
+const RANGE_TABS: Array<{ k: PostsRange; label: string }> = [
+  { k: 'week', label: '今週' }, { k: 'month', label: '今月' }, { k: '3m', label: '3か月' }, { k: '6m', label: '6か月' }, { k: '1y', label: '1年' },
+];
+const isLong = (r: PostsRange): r is LongRange => r === '3m' || r === '6m' || r === '1y';
+interface ViewBar { key: string; count: number; pct: number; now: boolean; readout: string; axis: string; weekend: boolean; row: string }
+
 function PostsDetail({ week, month }: { week?: Array<{ date: string; count: number }>; month?: Array<{ date: string; count: number }> }) {
-  const [chosen, setRange] = useState<'week' | 'month'>('week');
+  const [chosen, setRange] = useState<PostsRange>('week');
   const [hover, setHover] = useState<number | null>(null);
+  const [long, setLong] = useState<Partial<Record<LongRange, MonitorPosts | 'loading' | 'error'>>>({});
+  const load = (r: LongRange) => {
+    setLong((m) => ({ ...m, [r]: 'loading' }));
+    api.getMonitorPosts(r).then(
+      (v) => setLong((m) => ({ ...m, [r]: v })),
+      () => setLong((m) => ({ ...m, [r]: 'error' })),
+    );
+  };
   // 今月を選んだ後に今月の無い答え (古い本体) が来たら、表示も札も今週に揃える
-  const range = chosen === 'month' && month ? 'month' : 'week';
-  const days = range === 'month' ? month : week;
-  if (!days) return <div className="muted">取れません</div>;
-  const c = postsChart(days);
-  const pick = (r: 'week' | 'month') => { setRange(r); setHover(null); };
-  const shown = c.bars[hover ?? c.bars.length - 1];
+  const range: PostsRange = chosen === 'month' && !month ? 'week' : chosen;
+  const pick = (r: PostsRange) => { setRange(r); setHover(null); if (isLong(r)) load(r); };
+
+  let view: { bars: ViewBar[]; total: number; avg: number; max: number; per: string } | null = null;
+  let note: ReactNode = null;
+  if (isLong(range)) {
+    const got = long[range];
+    if (got === 'error') note = <div className="muted">取れません <button type="button" className="chip" onClick={() => load(range)}>もう一度</button></div>;
+    else if (!got || got === 'loading') note = <div className="muted">読み込み中…</div>;
+    else {
+      const c = periodChart(got.bars, got.unit);
+      view = { ...c, bars: c.bars.map((b) => ({ key: b.start, count: b.count, pct: b.pct, now: b.current, readout: `${b.text}${b.current ? (got.unit === 'week' ? ' 今週' : ' 今月') : ''}`, axis: b.label ? b.short : '', weekend: false, row: b.text })) };
+    }
+  } else {
+    const days = range === 'month' ? month : week;
+    if (!days) return <div className="muted">取れません</div>;
+    const c = postsChart(days);
+    view = { ...c, per: '1 日平均', bars: c.bars.map((b) => ({ key: b.date, count: b.count, pct: b.pct, now: b.today, readout: `${b.md} (${b.dow})${b.today ? ' 今日' : ''}`, axis: b.label ? (days.length <= 7 ? `${b.md} ${b.dow}` : b.md) : '', weekend: b.weekend, row: `${b.date} (${b.dow})${b.today ? ' 今日' : ''}` })) };
+  }
+  const tabLabel = RANGE_TABS.find((t) => t.k === range)!.label;
+  const unitWord = range === '1y' ? '月' : isLong(range) ? '週' : '日';
+  const shown = view?.bars[hover ?? view.bars.length - 1];
+  const cols = view ? { gridTemplateColumns: `repeat(${view.bars.length}, minmax(0,1fr))` } : undefined;
   return (
     <>
       <div className="posts-tabs">
-        <button type="button" className={`chip${range === 'week' ? ' on' : ''}`} aria-pressed={range === 'week'} onClick={() => pick('week')}>今週</button>
-        <button type="button" className={`chip${range === 'month' ? ' on' : ''}`} aria-pressed={range === 'month'} disabled={!month} title={month ? undefined : '本体が古いので今月はまだ出せません'} onClick={() => pick('month')}>今月</button>
-        <span className="muted posts-sum">合計 {c.total} 件 · 1 日平均 {c.avg}</span>
+        {RANGE_TABS.map((t) => (
+          <button key={t.k} type="button" className={`chip${range === t.k ? ' on' : ''}`} aria-pressed={range === t.k}
+            disabled={t.k === 'month' && !month} title={t.k === 'month' && !month ? '本体が古いので今月はまだ出せません' : undefined}
+            onClick={() => pick(t.k)}>{t.label}</button>
+        ))}
+        {view && <span className="muted posts-sum">合計 {view.total} 件 · {view.per} {view.avg}</span>}
       </div>
-      <div className="posts-readout" data-testid="posts-readout" aria-live="polite">
-        {shown ? <>{shown.md} ({shown.dow}){shown.today ? ' 今日' : ''} <b>{shown.count} 件</b></> : '—'}
-      </div>
-      <div className="posts-chart" role="img" aria-label={`${range === 'week' ? '今週' : '今月'}の日ごとの投稿数。最大 ${c.max} 件`}>
-        <div className="posts-max muted">{c.max}</div>
-        <div className="posts-bars" style={{ gridTemplateColumns: `repeat(${c.bars.length}, minmax(0,1fr))` }} onMouseLeave={() => setHover(null)}>
-          {c.bars.map((b, i) => (
-            <div key={b.date} data-testid="posts-bar" className={`pb${b.today ? ' today' : ''}${hover === i ? ' hov' : ''}`}
-              onMouseEnter={() => setHover(i)} title={`${b.md} (${b.dow}) ${b.count} 件`}>
-              <i style={{ height: `${b.count ? Math.max(b.pct, 2) : 0}%` }} />
+      {note}
+      {view && (
+        <>
+          <div className="posts-readout" data-testid="posts-readout" aria-live="polite">
+            {shown ? <>{shown.readout} <b>{shown.count} 件</b></> : '—'}
+          </div>
+          <div className="posts-chart" role="img" aria-label={`${tabLabel}の${unitWord}ごとの投稿数。最大 ${view.max} 件`}>
+            <div className="posts-max muted">{view.max}</div>
+            <div className="posts-bars" style={cols} onMouseLeave={() => setHover(null)}>
+              {view.bars.map((b, i) => (
+                <div key={b.key} data-testid="posts-bar" className={`pb${b.now ? ' today' : ''}${hover === i ? ' hov' : ''}`}
+                  onMouseEnter={() => setHover(i)} title={`${b.readout} ${b.count} 件`}>
+                  <i style={{ height: `${b.count ? Math.max(b.pct, 2) : 0}%` }} />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <div className="posts-axis" style={{ gridTemplateColumns: `repeat(${c.bars.length}, minmax(0,1fr))` }}>
-          {c.bars.map((b) => <span key={b.date} className={b.weekend ? 'we' : undefined}>{b.label ? (days.length <= 7 ? `${b.md} ${b.dow}` : b.md) : ''}</span>)}
-        </div>
-      </div>
-      <table className="posts-table">
-        <caption className="muted">{range === 'week' ? '今週' : '今月'}の日ごとの投稿 (新しい順)</caption>
-        <thead><tr><th scope="col">日付</th><th scope="col">件数</th></tr></thead>
-        <tbody>
-          {[...c.bars].reverse().map((b) => (
-            <tr key={b.date}><td>{b.date} ({b.dow}){b.today ? ' 今日' : ''}</td><td>{b.count}</td></tr>
-          ))}
-        </tbody>
-      </table>
+            <div className="posts-axis" style={cols}>
+              {view.bars.map((b) => <span key={b.key} className={b.weekend ? 'we' : undefined}>{b.axis}</span>)}
+            </div>
+          </div>
+          <table className="posts-table">
+            <caption className="muted">{tabLabel}の{unitWord}ごとの投稿 (新しい順)</caption>
+            <thead><tr><th scope="col">{unitWord === '日' ? '日付' : '期間'}</th><th scope="col">件数</th></tr></thead>
+            <tbody>
+              {[...view.bars].reverse().map((b) => <tr key={b.key}><td>{b.row}</td><td>{b.count}</td></tr>)}
+            </tbody>
+          </table>
+        </>
+      )}
     </>
   );
 }

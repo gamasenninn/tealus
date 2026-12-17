@@ -18,7 +18,7 @@ import { formatLocalTime } from '../lib/localTime.mts';
 import { monitorRoomIdsSql, listMonitorRooms } from '../db/queries/monitorScope.mts';
 import { ROOM_MESSAGES_SELECT_FROM } from '../services/roomMessagesQuery.mts';
 import { loadMonitorTerms } from '../services/monitorTerms.mts';
-import { buildMonitorSummary } from '../services/monitorSummary.mts';
+import { buildMonitorSummary, buildMonitorPosts, isMonitorPostRange } from '../services/monitorSummary.mts';
 import { attachMedia, attachReplies, attachForwards, attachTranscriptions, attachLinkPreviews, attachReactions, attachTags, attachStamps, type AttachableMessage } from '../services/messageAttachments.mts';
 
 export const router = express.Router();
@@ -118,6 +118,18 @@ router.get('/summary', async (req, res) => {
     res.json(await buildMonitorSummary(req.user!.id, isAdmin(req.user!)));
   } catch (err) {
     logger.error('[monitor] summary error:', err);
+    res.status(500).json({ error: E.SERVER_ERROR });
+  }
+});
+
+/** 投稿の数の長い範囲 (docs/19 §4.5)。詳細で 3 か月・6 か月・1 年を選んだときだけ取る。数はその人の範囲の部屋だけ */
+router.get('/posts', async (req, res) => {
+  const range = req.query.range;
+  if (!isMonitorPostRange(range)) return res.status(400).json({ error: 'range は 3m・6m・1y のどれかにしてください' });
+  try {
+    res.json(await buildMonitorPosts(req.user!.id, range));
+  } catch (err) {
+    logger.error('[monitor] posts error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
   }
 });

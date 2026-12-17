@@ -219,3 +219,46 @@ function courierCard(lastSeen: Date, infos: Array<Record<string, unknown>>): Non
     ...(problems.length ? { problem: problems.join(' / ') } : {}),
   };
 }
+
+// ── 投稿の数の長い範囲 (docs/19 §4.5、小野さん 12-17 19:18) ──
+// ★ 30 秒ごとの summary には入れない。詳細でタブを選んだときだけ GET /api/monitor/posts?range= で取る
+export const MONITOR_POST_RANGES = { '3m': { unit: 'week', n: 13 }, '6m': { unit: 'week', n: 26 }, '1y': { unit: 'month', n: 12 } } as const;
+export type MonitorPostRange = keyof typeof MONITOR_POST_RANGES;
+export const isMonitorPostRange = (v: unknown): v is MonitorPostRange => typeof v === 'string' && Object.hasOwn(MONITOR_POST_RANGES, v);
+
+export interface MonitorPosts {
+  range: MonitorPostRange;
+  unit: 'week' | 'month';
+  /** 古い順。start は日本時間の期間の始まり (週は月曜・月は 1 日)。最後の 1 本が今の (途中の) 期間 */
+  bars: Array<{ start: string; count: number }>;
+}
+
+/** 日本時間で、今を含む期間から数えて n 本の期間の始まり (YYYY-MM-DD、古い順) */
+export function monitorPeriodStarts(now: number, unit: 'week' | 'month', n: number): string[] {
+  const [y, m, d] = jstDate(now).split('-').map(Number);
+  const out: string[] = [];
+  if (unit === 'week') {
+    const today = Date.UTC(y, m - 1, d);
+    const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * 86_400_000;
+    for (let i = n - 1; i >= 0; i--) out.push(new Date(monday - i * 7 * 86_400_000).toISOString().slice(0, 10));
+  } else {
+    for (let i = n - 1; i >= 0; i--) out.push(new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+export async function buildMonitorPosts(userId: string, range: MonitorPostRange): Promise<MonitorPosts> {
+  const { unit, n: count } = MONITOR_POST_RANGES[range];
+  const now = clock();
+  const starts = monitorPeriodStarts(now, unit, count);
+  // ★ summary の投稿の数と同じ形 (範囲は monitorScope の 1 か所・消した投稿は入れない・今より後は入れない)。runAsSystem は使わない
+  const { rows } = await pool.query<{ p: string; count: string }>(
+    `SELECT to_char(date_trunc('${unit}', m.created_at AT TIME ZONE 'Asia/Tokyo'), 'YYYY-MM-DD') AS p, count(*) AS count
+       FROM messages m
+      WHERE m.room_id IN (${monitorRoomIdsSql('$1')}) AND m.is_deleted = false
+        AND m.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Tokyo') AND m.created_at <= $2::timestamptz
+      GROUP BY 1`,
+    [userId, new Date(now).toISOString(), starts[0]]);
+  const byStart = new Map(rows.map((r) => [r.p, n(r.count)]));
+  return { range, unit, bars: starts.map((start) => ({ start, count: byStart.get(start) ?? 0 })) };
+}

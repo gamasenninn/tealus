@@ -8,7 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 const { handlers, socketEmit, api, auth } = vi.hoisted(() => ({
   handlers: {} as Record<string, (d: unknown) => void>,
   socketEmit: vi.fn(),
-  api: { getMonitorRooms: vi.fn(), getMonitorRecent: vi.fn(), getMonitorContext: vi.fn(), getMonitorTerms: vi.fn(), getMonitorSummary: vi.fn(), listTasks: vi.fn() },
+  api: { getMonitorRooms: vi.fn(), getMonitorRecent: vi.fn(), getMonitorContext: vi.fn(), getMonitorTerms: vi.fn(), getMonitorSummary: vi.fn(), getMonitorPosts: vi.fn(), listTasks: vi.fn() },
   auth: { state: { user: { id: 'me', display_name: '見る人' }, isLoading: false } as { user: { id: string; display_name: string } | null; isLoading: boolean } },
 }));
 vi.mock('../src/services/monitorSocket', () => ({
@@ -321,6 +321,53 @@ describe('/monitor', () => {
       fireEvent.click(within(detail).getByRole('button', { name: '今週' }));
       expect(within(detail).getByTestId('posts-readout').textContent).toContain('12/17');
       expect(within(detail).getByTestId('posts-readout').textContent).toContain('今日');
+    });
+
+    it('★ 12-17 19:18 3 か月・6 か月・1 年は選んだときだけ本体に聞く (読み込み中 → 棒)', async () => {
+      api.getMonitorSummary.mockResolvedValue(sum());
+      let done!: (v: unknown) => void;
+      api.getMonitorPosts.mockImplementation((range: string) => range === '3m'
+        ? new Promise((r) => { done = r; })
+        : Promise.resolve({ range, unit: 'month', bars: Array.from({ length: 12 }, (_, i) => ({ start: `2026-${String(i + 1).padStart(2, '0')}-01`, count: i === 11 ? 9 : 1 })) }));
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: '今週の投稿の詳細' }));
+      const detail = await screen.findByTestId('card-detail');
+      expect(api.getMonitorPosts).not.toHaveBeenCalled();
+      fireEvent.click(within(detail).getByRole('button', { name: '3か月' }));
+      expect(api.getMonitorPosts).toHaveBeenCalledWith('3m');
+      expect(within(detail).getByRole('button', { name: '3か月' }).getAttribute('aria-pressed')).toBe('true');
+      expect(detail.textContent).toContain('読み込み中');
+      done({ range: '3m', unit: 'week', bars: Array.from({ length: 13 }, (_, i) => ({ start: new Date(Date.UTC(2026, 8, 21) + i * 7 * 86_400_000).toISOString().slice(0, 10), count: 2 })) });
+      await waitFor(() => expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(13));
+      expect(detail.textContent).toContain('合計 26 件');
+      expect(detail.textContent).toContain('1 週平均');
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('12/14〜12/20');
+      fireEvent.mouseEnter(within(detail).getAllByTestId('posts-bar')[0]);
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('9/21〜9/27');
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('2 件');
+      fireEvent.click(within(detail).getByRole('button', { name: '1年' }));
+      await waitFor(() => expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(12));
+      expect(api.getMonitorPosts).toHaveBeenCalledWith('1y');
+      expect(within(detail).getByTestId('posts-readout').textContent).toContain('2026年12月');
+      expect(within(detail).getByRole('table').textContent).toContain('2026年1月');
+      // 今週に戻すと summary の数に戻る (本体には聞かない)
+      fireEvent.click(within(detail).getByRole('button', { name: '今週' }));
+      expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(7);
+      expect(api.getMonitorPosts).toHaveBeenCalledTimes(2);
+    });
+
+    it('★ 長い範囲が取れなければ「取れません」と、もう一度のボタン', async () => {
+      api.getMonitorSummary.mockResolvedValue(sum());
+      api.getMonitorPosts.mockRejectedValueOnce(new Error('404'));
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: '今週の投稿の詳細' }));
+      const detail = await screen.findByTestId('card-detail');
+      fireEvent.click(within(detail).getByRole('button', { name: '6か月' }));
+      await waitFor(() => expect(detail.textContent).toContain('取れません'));
+      expect(within(detail).queryAllByTestId('posts-bar')).toHaveLength(0);
+      api.getMonitorPosts.mockResolvedValueOnce({ range: '6m', unit: 'week', bars: Array.from({ length: 26 }, (_, i) => ({ start: new Date(Date.UTC(2026, 5, 22) + i * 7 * 86_400_000).toISOString().slice(0, 10), count: 1 })) });
+      fireEvent.click(within(detail).getByRole('button', { name: 'もう一度' }));
+      await waitFor(() => expect(within(detail).getAllByTestId('posts-bar')).toHaveLength(26));
     });
 
     it('★ 古い本体 (今月を返さない) なら「今月」は押せない', async () => {
