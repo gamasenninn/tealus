@@ -199,6 +199,39 @@ describe('様子のカード /api/monitor/summary', () => {
     } finally { _setHeartbeatSendersForTest({}); }
   });
 
+  it('★ 12-17 §4.5 今日の部屋は上位 6 で切らず、範囲の部屋の全部を返す (カードの詳細で全部を出すため。範囲の外は入らないまま)', async () => {
+    const many: string[] = [];
+    for (let i = 0; i < 6; i++) { const r = await room('group', `足した部屋 ${i}`, [admin.user.id, other.user.id]); many.push(r); await post(r, other.user.id, 1); }
+    const res = await get();
+    const ids = (res.body.posts.rooms_today as Array<{ room_id: string }>).map((r) => r.room_id);
+    expect(ids).toHaveLength(8);
+    expect(new Set(ids)).toEqual(new Set([shown, shown2, ...many]));
+    expect(ids).not.toContain(outsideId);
+    expect(ids[0]).toBe(shown);   // 多い順
+    // 一般の人: 管理者だけが入っている部屋は入らない
+    const adminOnly = await room('group', '管理者だけの部屋', [admin.user.id]);
+    await post(adminOnly, admin.user.id, 1);
+    const general = await get(other.token);
+    expect((general.body.posts.rooms_today as Array<{ room_id: string }>).map((r) => r.room_id)).not.toContain(adminOnly);
+    expect(((await get()).body.posts.rooms_today as Array<{ room_id: string }>).map((r) => r.room_id)).toContain(adminOnly);
+  });
+
+  it('★ 12-17 §4.5 鼓動の時刻 (beats): 全員に AI の時刻だけ、配達役の時刻は管理者だけ。中身は返さない', async () => {
+    const at = new Date(NOW - 30_000).toISOString();
+    await getTestPool().query(
+      `INSERT INTO heartbeats (user_id, name, last_seen, info) VALUES ($1, 'agent-server', $2::timestamptz, '{"secret":"x"}'), ($1, 'courier', $2::timestamptz, '{"secret":"y","bridges":{"班x":{"state":"ok","pending":0,"secret_note":"z"}}}')`,   // ★ 監査 5: 配達役の鼓動の知らない鍵も管理者に返さない
+      [admin.user.id, at]);
+    const g = await get(other.token);
+    expect(g.body.beats).toEqual({ ai: at });
+    const a = await get();
+    expect(a.body.beats).toEqual({ ai: at, courier: at });
+    expect(JSON.stringify(a.body)).not.toContain('secret');
+  });
+
+  it('鼓動が無ければ beats の時刻は null', async () => {
+    expect((await get(other.token)).body.beats).toEqual({ ai: null });
+  });
+
   it('★ どれか 1 つが読めなくても全体は返す (その項だけ null。監査 3)', async () => {
     _failMonitorItemForTest('tasks');
     try {

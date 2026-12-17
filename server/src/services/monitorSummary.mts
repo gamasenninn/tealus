@@ -26,19 +26,20 @@ import { errorText } from '../utils/logFormat.mts';
 
 /** 鼓動がこれより古ければ止まっているとみなす (鼓動は 1 分ごと) */
 export const HEARTBEAT_STALE_MS = 3 * 60_000;
-/** 今日の部屋の割合に出す部屋の数 (残りは画面で「ほか」にまとめる) */
-export const ROOMS_TODAY_MAX = 6;
 
 export interface MonitorSummary {
   viewer: 'admin' | 'general';
   /** 動いているもの。core は答えている時点で true。ai は agent-server の鼓動 (無い・読めなければ null) */
   health: { core: true; ai: boolean | null; rtc?: boolean; courier?: boolean | null };
+  /** 鼓動が最後に来た時刻 (カードの詳細 §4.5)。時刻だけで中身は返さない。courier は管理者だけ */
+  beats: { ai: string | null; courier?: string | null };
   /** null = 読めなかった (画面は「取れません」) */
   posts: {
     today: number;
     last10min: number;
     /** 古い順に 7 日 (最後が今日) */
     week: Array<{ date: string; count: number }>;
+    /** 範囲の部屋の全部 (今日の投稿の多い順)。カードは上位だけ、詳細で全部を出す (§4.5) */
     rooms_today: Array<{ room_id: string; name: string | null; count: number }> | null;
   } | null;
   /** 今日の声の投稿と、文字起こしの状態 (最新の版で数える)。none = 文字起こしの行が無い声 (足すと today になる) */
@@ -76,6 +77,7 @@ function heartbeatSenders(): Record<string, string[]> {
   return out;
 }
 
+const iso = (d: Date | undefined) => (d ? new Date(d).toISOString() : null);
 const fresh = (lastSeen: Date | undefined, now: number) => lastSeen ? now - new Date(lastSeen).getTime() < HEARTBEAT_STALE_MS : null;
 const n = (v: string | undefined) => Number(v ?? 0);
 
@@ -131,8 +133,7 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
            FROM messages m JOIN rooms r ON r.id = m.room_id
           WHERE m.room_id IN (${scope}) AND m.is_deleted = false AND m.created_at >= ${todayStart} AND m.created_at <= $2::timestamptz
           GROUP BY m.room_id, r.name
-          ORDER BY count(*) DESC, r.name NULLS LAST
-          LIMIT ${ROOMS_TODAY_MAX}`,
+          ORDER BY count(*) DESC, r.name NULLS LAST`,
         [userId, nowIso])).rows);
       posts = {
         today: week[6].count,
@@ -175,6 +176,7 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
   const summary: MonitorSummary = {
     viewer: admin ? 'admin' : 'general',
     health: { core: true, ai: fresh(beat('agent-server')?.last_seen, now) },
+    beats: { ai: iso(beat('agent-server')?.last_seen) },
     posts,
     voice,
     tasks,
@@ -183,6 +185,7 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
     const c = beat('courier');
     summary.health.rtc = rtcReachable();
     summary.health.courier = fresh(c?.last_seen, now);
+    summary.beats.courier = iso(c?.last_seen);
     summary.watchdogs = getLastWatchdogResults();
     summary.courier = c ? courierCard(c.last_seen, c.info) : null;
   }

@@ -15,13 +15,14 @@ import { connectMonitorSocket } from '../../services/monitorSocket';
 import type { Transcription } from '../../types';
 import {
   CONTEXT_AFTER, CONTEXT_BEFORE, IDLE_CLOSE_MS, applyUpdate, buildTermMatcher, countRecent, countToday, createIdleTimer, displayText,
-  isTranscribing, matchesFilter, mergeRows, messageKind, reconcileRows, removeRow, roomColor, splitByTerms, upsertRow,
+  isTranscribing, matchesFilter, matchesRoom, mergeRows, messageKind, reconcileRows, removeRow, roomColor, splitByTerms, upsertRow,
   type Filter, type MonitorLink, type MonitorMessage, type MonitorRoom, type MonitorTerm, type RowKind, type TermMatcher,
 } from './monitorLogic';
 import { createWordGraph, kindStyle, KIND_STYLE, type WordGraph } from './wordGraph';
 import { createFluid, type Fluid } from './fluid';
 import { StatusCards, useMonitorSummary } from './StatusCards';
-import { applyAgentStatus, pruneAgentRuns, type AgentRun, type MonitorSummary } from './cardsLogic';
+import { applyAgentStatus, pruneAgentRuns, type AgentRun, type CardKey, type MonitorSummary } from './cardsLogic';
+import { CardDetail } from './CardDetail';
 import './monitor.css';
 
 const FILTERS: Array<{ k: Filter; label: string }> = [
@@ -132,6 +133,10 @@ export default function MonitorPage() {
   const [conn, setConn] = useState<'connecting' | 'ok' | 'reconnecting'>('connecting');
   const [filter, setFilter] = useState<Filter>('all');
   const [termFilter, setTermFilter] = useState<string | null>(null);
+  const [roomFilter, setRoomFilter] = useState<string | null>(null);   // §4.5 カードの詳細から部屋で絞る
+  const [detail, setDetail] = useState<CardKey | null>(null);   // §4.5 開いているカードの詳細 (会話の窓とは同時に開かない)
+  const detailRef = useRef<CardKey | null>(null);
+  detailRef.current = detail;
   const [selId, setSelId] = useState<string | null>(null);
   const [ctx, setCtx] = useState<{ room: { id: string; name: string }; focus_id: string; messages: MonitorMessage[] } | null>(null);
   const [ctxError, setCtxError] = useState<string | null>(null);
@@ -170,6 +175,8 @@ export default function MonitorPage() {
   const roomNameOf = useCallback((id: string) => rooms.find((x) => x.id === id)?.name ?? '—', [rooms]);
   // ② AI の表示: 部屋が範囲から外れたら消す・1 分ごとに古いもの (idle が届かなかった) を捨てる
   useEffect(() => { setAiRuns((m) => { const ids = roomIdsRef.current; const n = new Map([...m].filter(([k]) => ids.has(k))); return n.size === m.size ? m : n; }); }, [rooms]);
+  // ★ 監査 1: 絞っている部屋が範囲から外れたら絞り込みも外す (一覧の取り直しのどの道から来ても)
+  useEffect(() => { setRoomFilter((f) => (f && !roomIdsRef.current.has(f) ? null : f)); }, [rooms]);
   useEffect(() => { const t = setInterval(() => setAiRuns((m) => pruneAgentRuns(m, Date.now())), 60_000); return () => clearInterval(t); }, []);
 
   const matcher = useMemo(() => buildTermMatcher(terms.terms), [terms]);
@@ -191,7 +198,7 @@ export default function MonitorPage() {
   // 行ごとに出た言葉 (図の光と、言葉での絞り込みに使う)
   const termsOf = useCallback((m: MonitorMessage) => matcher.find(displayText(m)), [matcher]);
   const rowTerms = useMemo(() => new Map(rows.map((r) => [r.id, termsOf(r)])), [rows, termsOf]);
-  const visible = useMemo(() => rows.filter((r) => matchesFilter(messageKind(r, botIds), filter) && (termFilter === null || (rowTerms.get(r.id) ?? []).includes(termFilter))), [rows, botIds, filter, termFilter, rowTerms]);
+  const visible = useMemo(() => rows.filter((r) => matchesFilter(messageKind(r, botIds), filter) && matchesRoom(r, roomFilter) && (termFilter === null || (rowTerms.get(r.id) ?? []).includes(termFilter))), [rows, botIds, filter, roomFilter, termFilter, rowTerms]);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
 
@@ -244,6 +251,7 @@ export default function MonitorPage() {
       setRows((cur) => reconcileRows(cur, rec.messages as MonitorMessage[], ids, RECENT_LIMIT));
       setPending((p) => p.filter((x) => ids.has(x.room_id)));
       if (selRoomRef.current && !ids.has(selRoomRef.current)) closeConvRef.current();
+      setRoomFilter((f) => (f && !ids.has(f) ? null : f));
     };
     void loadRecent().catch((e) => console.warn('[monitor] 最新の行を読めませんでした', e));
     // ★ 監査 (10): 辞書は 1 時間ごとに読み直す (開きっぱなしの画面にも辞書の変更が届く)。中身が同じなら図を作り直さない
@@ -328,20 +336,33 @@ export default function MonitorPage() {
   useEffect(() => { graphRef.current?.refreshPanel(); }, [visible]);
 
   // ---- 会話の窓 ----
-  const [idleTimer] = useState(() => createIdleTimer(IDLE_CLOSE_MS, () => closeConvRef.current()));
+  // ★ 60 秒さわらなければ、会話の窓・詳細・部屋の絞り込みを戻す (壁の画面は全部の流れに戻る、§4.5)
+  const [idleTimer] = useState(() => createIdleTimer(IDLE_CLOSE_MS, () => { closeConvRef.current(); closeDetailRef.current(); setRoomFilter(null); }));
   const idle = useRef(idleTimer);
   const closeConv = useCallback(() => {
+    const wasOpen = selIdRef.current !== null;   // 開いていなければ流れの位置はそのまま (カードを押しただけで上に戻さない)
     selIdRef.current = null;
     setSelId(null); setCtx(null); setCtxError(null);
     graphRef.current?.setRowTerms([]);
     idle.current.stop();
-    if (rowsEl.current) rowsEl.current.scrollTop = 0;
+    if (wasOpen && rowsEl.current) rowsEl.current.scrollTop = 0;
   }, []);
   const closeConvRef = useRef(closeConv);
   closeConvRef.current = closeConv;
-  const touch = useCallback(() => { if (selId !== null) idle.current.touch(); }, [selId]);
+  // ---- §4.5 カードの詳細 (会話の窓と同じ場所。同時には開かない) ----
+  const closeDetail = useCallback(() => { setDetail(null); if (selIdRef.current === null) idle.current.stop(); }, []);
+  const closeDetailRef = useRef(closeDetail);
+  closeDetailRef.current = closeDetail;
+  const openDetail = useCallback((k: CardKey) => {
+    if (detailRef.current === k) { closeDetail(); return; }
+    closeConvRef.current();
+    setDetail(k);
+    idle.current.touch();
+  }, [closeDetail]);
+  const touch = useCallback(() => { if (selId !== null || detail !== null) idle.current.touch(); }, [selId, detail]);
 
   const openConv = useCallback((m: MonitorMessage) => {
+    setDetail(null);   // §4.5 会話の窓を開いたら詳細は閉じる
     selIdRef.current = m.id;
     setSelId(m.id); setCtx(null); setCtxError(null);
     const ids = matcherRef.current.find(displayText(m));
@@ -378,7 +399,8 @@ export default function MonitorPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (selId !== null) closeConv();
+        if (detailRef.current !== null) closeDetail();
+        else if (selId !== null) closeConv();
         else if (graphRef.current?.selected()) graphRef.current.select(null);
         else graphRef.current?.resetView();
         return;
@@ -391,7 +413,7 @@ export default function MonitorPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selId, closeConv, openConv]);
+  }, [selId, closeConv, openConv, closeDetail]);
 
   if (isLoading) return <div className="loading">読み込み中...</div>;
   if (!user) return <Navigate to="/login" />;
@@ -422,14 +444,22 @@ export default function MonitorPage() {
           <Clock />
         </header>
 
-        <StatusCards summary={summary} stale={summaryStale} aiRuns={aiRuns} roomName={roomNameOf} />
+        <StatusCards summary={summary} stale={summaryStale} aiRuns={aiRuns} roomName={roomNameOf} onOpen={openDetail} active={detail} />
 
-        <main className={`mon-main${selId !== null ? ' open' : ''}${hasGraph ? '' : ' no-graph'}`}>
+        <main className={`mon-main${selId !== null || detail !== null ? ' open' : ''}${hasGraph ? '' : ' no-graph'}`}>
           <section className="stream">
             <div className="stream-head">
               <span className={`live${paused || conn !== 'ok' ? ' paused' : ''}`}>{liveText}</span>
               <span className="exp">見えている部屋の投稿を 1 行ずつ、新しいものが上から入る (マウスを乗せると止まる・行を選ぶと右に会話{hasGraph ? '、出てきた言葉は右下の図で光る' : ''})</span>
             </div>
+            {roomFilter && (
+              <div className="termbar">
+                <button type="button" className="tchip" style={{ ['--kc' as string]: roomColor(roomFilter) }} title="部屋での絞り込みをやめる" onClick={() => setRoomFilter(null)}>
+                  部屋で絞り込み: <b>{roomNameOf(roomFilter)}</b> <span className="muted">(読み込んである分だけ)</span><span className="tx">✕</span>
+                </button>
+                <span>{visible.length} 行</span>
+              </div>
+            )}
             {termFilter && tf && (
               <div className="termbar">
                 <button type="button" className="tchip" style={{ ['--kc' as string]: tf.c }} title="絞り込みをやめる" onClick={() => graphRef.current?.select(null)}>
@@ -457,7 +487,11 @@ export default function MonitorPage() {
 
           <div className="side" onMouseMove={touch} onWheel={touch}>
             <aside className="conv" style={rc ? { ['--rc' as string]: rc } : undefined}>
-              {selId === null ? (
+              {detail !== null && summary ? (
+                <CardDetail k={detail} summary={summary} stale={summaryStale} aiRuns={aiRuns} rows={rows} roomName={roomNameOf}
+                  onRoom={(id) => { if (!roomIdsRef.current.has(id)) return; setRoomFilter(id); touch(); if (rowsEl.current) rowsEl.current.scrollTop = 0; }}
+                  onRow={(m) => openConv(m)} onClose={closeDetail} />
+              ) : selId === null ? (
                 <div className="conv-empty"><b>会話</b>行を選ぶと、その前後の会話がここに出ます{hasGraph && <small>下の図で言葉を選ぶと、左の流れをその言葉で絞り込みます</small>}</div>
               ) : (
                 <>

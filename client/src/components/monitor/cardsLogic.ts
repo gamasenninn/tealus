@@ -5,6 +5,8 @@
  *   (空のカードを置かない。残りのカードが広がる)
  * ★ 数は本体がその人の範囲の部屋で数えたもの (§4.4)。画面で数え直さない
  */
+import type { MonitorMessage } from './monitorLogic';
+import type { Task } from '../../types';
 
 export const SUMMARY_POLL_MS = 30_000;
 /** 最後に取れてからこれを超えたら「古い」(本体を不明にし、カードを薄くする。監査 5) */
@@ -20,6 +22,8 @@ export const AGENT_RUN_STALE_MS = 10 * 60_000;
 export interface MonitorSummary {
   viewer: 'admin' | 'general';
   health: { core: true; ai: boolean | null; rtc?: boolean; courier?: boolean | null };
+  /** 鼓動が最後に来た時刻 (§4.5 の詳細)。courier は管理者だけ。古い本体は返さない */
+  beats?: { ai: string | null; courier?: string | null };
   /** null = 本体が読めなかった (カードに「取れません」) */
   posts: {
     today: number;
@@ -101,4 +105,40 @@ export function pruneAgentRuns(runs: ReadonlyMap<string, AgentRun>, now: number)
   const next = new Map<string, AgentRun>();
   for (const [k, v] of runs) if (now - v.at <= AGENT_RUN_STALE_MS) next.set(k, v);
   return next.size === runs.size ? runs : next;
+}
+
+// ── §4.5 カードの詳細 ──
+
+/** 今日の部屋のカードに出す数 (本体は範囲の部屋を全部返し、詳細で全部を出す) */
+export const ROOMS_CARD_MAX = 6;
+export interface RoomToday { room_id: string; name: string | null; count: number }
+
+/** カードの上位と、入りきらない部屋の数・その投稿の数 */
+export function topRooms(rooms: readonly RoomToday[], max = ROOMS_CARD_MAX): { shown: RoomToday[]; rest: number; restCount: number } {
+  const hidden = rooms.slice(max);
+  return { shown: rooms.slice(0, max), rest: hidden.length, restCount: hidden.reduce((s, r) => s + r.count, 0) };
+}
+
+/** 日本時間の日付 (YYYY-MM-DD) */
+const jstDay = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/** 流れに読み込んである今日 (日本時間) の声の行を、文字起こしの状態ごとに */
+export function voiceRowsByState(rows: readonly MonitorMessage[], now: Date): Record<'done' | 'working' | 'error' | 'none', MonitorMessage[]> {
+  const today = jstDay(now.getTime());
+  const out = { done: [] as MonitorMessage[], working: [] as MonitorMessage[], error: [] as MonitorMessage[], none: [] as MonitorMessage[] };
+  for (const r of rows) {
+    if (r.type !== 'voice' || jstDay(new Date(r.created_at).getTime()) !== today) continue;
+    const st = r.transcription?.status;
+    if (!st) out.none.push(r);
+    else if (st === 'done') out.done.push(r);
+    else if (st === 'error') out.error.push(r);
+    else out.working.push(r);
+  }
+  return out;
+}
+
+/** 自分の残りのタスクを期限の近い順に (期限なしは後ろ・済みは出さない) */
+export function tasksByDue<T extends Pick<Task, 'status' | 'due_date'>>(tasks: readonly T[]): T[] {
+  return tasks.filter((t) => t.status === 'open')
+    .sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
 }

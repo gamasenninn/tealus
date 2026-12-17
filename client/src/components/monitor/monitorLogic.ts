@@ -49,6 +49,11 @@ export function matchesFilter(kind: RowKind, filter: Filter): boolean {
   return filter === 'all' || kind === filter;
 }
 
+/** 部屋で絞る (§4.5 カードの詳細から。null なら全部) */
+export function matchesRoom(m: MonitorMessage, roomId: string | null): boolean {
+  return roomId === null || m.room_id === roomId;
+}
+
 /** 声で、文字起こしがまだ済んでいない (済み・失敗でない) */
 export function isTranscribing(m: MonitorMessage): boolean {
   if (m.type !== 'voice') return false;

@@ -5,8 +5,9 @@
  */
 import { memo, useEffect, useState } from 'react';
 import { roomColor } from './monitorLogic';
+import { CARD_TITLE } from './CardDetail';
 import {
-  healthItems, visibleCards, abnormalFirst, isWatchAbnormal, isTeamAbnormal, CARD_ROWS_MAX, SUMMARY_POLL_MS, SUMMARY_STALE_MS,
+  healthItems, visibleCards, abnormalFirst, isWatchAbnormal, isTeamAbnormal, topRooms, CARD_ROWS_MAX, SUMMARY_POLL_MS, SUMMARY_STALE_MS,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
 
@@ -44,14 +45,25 @@ interface Props {
   stale?: boolean;
   aiRuns: ReadonlyMap<string, AgentRun>;
   roomName: (roomId: string) => string;
+  /** §4.5 カードを押すと詳細 (渡さなければ押せない) */
+  onOpen?: (k: CardKey) => void;
+  /** 詳細を開いているカード */
+  active?: CardKey | null;
 }
 
-export const StatusCards = memo(function StatusCards({ summary, stale = false, aiRuns, roomName }: Props) {
+export const StatusCards = memo(function StatusCards({ summary, stale = false, aiRuns, roomName, onOpen, active = null }: Props) {
   const keys = visibleCards(summary);
   if (!summary || keys.length === 0) return null;
   return (
     <section className={`panels${stale ? ' stale' : ''}`} style={{ gridTemplateColumns: `repeat(${keys.length}, minmax(0, 1fr))` }} title={stale ? '本体から取れていません (古い数です)' : undefined}>
-      {keys.map((k) => <Card key={k} k={k} s={summary} stale={stale} aiRuns={aiRuns} roomName={roomName} />)}
+      {keys.map((k) => (onOpen
+        ? (
+          <div key={k} className={`card-click${active === k ? ' on' : ''}`} role="button" tabIndex={0} aria-label={`${CARD_TITLE[k]}の詳細`} aria-pressed={active === k}
+            onClick={() => onOpen(k)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(k); } }}>
+            <Card k={k} s={summary} stale={stale} aiRuns={aiRuns} roomName={roomName} />
+          </div>
+        )
+        : <Card key={k} k={k} s={summary} stale={stale} aiRuns={aiRuns} roomName={roomName} />))}
     </section>
   );
 });
@@ -104,7 +116,9 @@ function Card({ k, s, stale, aiRuns, roomName }: { k: CardKey; s: MonitorSummary
     }
     case 'rooms': {
       const p = s.posts;
-      const rooms = p?.rooms_today;
+      const all = p?.rooms_today;
+      const top = all ? topRooms(all) : null;   // ★ §4.5 本体は全部を返す。カードは上位、詳細で全部
+      const rooms = top?.shown;
       const max = Math.max(1, ...(rooms ?? []).map((r) => r.count));
       return (
         <div className="card">
@@ -119,6 +133,7 @@ function Card({ k, s, stale, aiRuns, roomName }: { k: CardKey; s: MonitorSummary
                   <b>{r.count}</b>
                 </div>
               ))}
+          {top && top.rest > 0 && <div className="muted">ほか {top.rest} 部屋 ({top.restCount} 件)</div>}
         </div>
       );
     }
