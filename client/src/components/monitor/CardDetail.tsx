@@ -9,7 +9,7 @@ import { api } from '../../services/api';
 import type { Task } from '../../types';
 import { roomColor, displayText, type MonitorMessage } from './monitorLogic';
 import {
-  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue,
+  healthItems, isWatchAbnormal, isTeamAbnormal, voiceRowsByState, tasksByDue, tasksByRoom, teamState,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
 
@@ -91,7 +91,7 @@ function Body({ k, s, stale, aiRuns, rows, roomName, onRoom, onRow }: Omit<Props
           <div className="kv"><span>鼓動の時刻</span><b>{time(c.at)}</b></div>
           <div className="kv"><span>新着の合計</span><b>{c.pending}</b></div>
           {teams.map((t) => (
-            <div className="kv" key={t.name}><span>{t.name}</span><b className={isTeamAbnormal(t) ? 'warn-text' : ''}>{t.state}{t.pending > 0 ? ` · 新着 ${t.pending}` : ''}</b></div>
+            <div className="svc" key={t.name}><i className={`dot ${teamState(t.state).dot}`} /><span>{t.name}</span><span className={isTeamAbnormal(t) ? 'warn-text' : 'muted'}>{teamState(t.state).label}{t.state !== teamState(t.state).label ? ` (${t.state})` : ''}{t.pending > 0 ? ` · 新着 ${t.pending}` : ''}</span></div>
           ))}
           {c.problem && <div className="muted warn-text">{c.problem}</div>}
         </>
@@ -176,8 +176,13 @@ function TaskList() {
   if (tasks.length === 0) return <div className="muted">残りのタスクはありません</div>;
   return (
     <>
-      {tasks.map((t) => (
-        <div className="kv" key={t.id}><span>{t.title}</span><b className="muted">{t.due_date ?? '期限なし'}</b></div>
+      {tasksByRoom(tasks).map((g) => (
+        <div className="task-group" key={g.key || "none"}>
+          <h4 className="task-room">{g.room} <span className="muted">{g.tasks.length}</span></h4>
+          {g.tasks.map((t) => (
+            <div className="kv" key={t.id}><span>{t.title}</span><b className="muted">{t.due_date ?? '期限なし'}</b></div>
+          ))}
+        </div>
       ))}
     </>
   );

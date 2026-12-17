@@ -385,3 +385,30 @@ describe('/monitor', () => {
     });
   });
 });
+
+describe('★ 12-17 境界をずらせる (docs/19 §3)', () => {
+  beforeEach(() => localStorage.clear());
+  it('図が無ければ縦の境界だけ・あれば上下の境界も', async () => {
+    const { unmount } = renderPage();
+    await screen.findByText('本文 a');
+    expect(screen.getAllByRole('separator')).toHaveLength(1);
+    unmount();
+    api.getMonitorTerms.mockResolvedValue({ terms: [{ id: '本文', kind: 'role', aliases: [] }], links: [] });
+    renderPage();
+    await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(2));
+  });
+  it('しまった割合で開き、矢印で動かすとしまい直す・2 回押しで元に戻す', async () => {
+    localStorage.setItem('monitor.split.col', '0.4');
+    const { container } = renderPage();
+    await screen.findByText('本文 a');
+    const main = container.querySelector('.mon-main') as HTMLElement;
+    expect(main.style.gridTemplateColumns).toContain('(0,400fr)');
+    const sep = screen.getByRole('separator', { name: /流れと右/ });
+    fireEvent.keyDown(sep, { key: 'ArrowRight' });
+    expect(localStorage.getItem('monitor.split.col')).toBe('0.42');
+    expect(main.style.gridTemplateColumns).toContain('(0,420fr)');
+    fireEvent.doubleClick(sep);
+    expect(localStorage.getItem('monitor.split.col')).toBeNull();
+    expect(main.style.gridTemplateColumns).toBe('');
+  });
+});

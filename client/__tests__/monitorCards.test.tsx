@@ -122,7 +122,7 @@ describe('★ 監査 2: 異常を先に・入りきらない分は「ほか n �
     s.watchdogs = { at: s.watchdogs!.at, items: Array.from({ length: 12 }, (_, i) => ({ id: `w${i}`, state: i === 11 ? 'down' : 'ok' })) };
     render(<StatusCards summary={s} aiRuns={new Map()} roomName={() => ''} />);
     expect(screen.getByText('w11')).toBeTruthy();
-    expect(screen.getByText(/異常 1/)).toBeTruthy();
+    expect(screen.getByText('w11').closest('.card')!.querySelector('h3')!.textContent).toMatch(/異常 1/);   // 班の便の見出しにも「異常」が出るので、見張りのカードの中で見る
     expect(screen.getByText(/ほか \d+ 件/)).toBeTruthy();
   });
   it('★ 11 班の最後が blocked でも見える', () => {

@@ -43,7 +43,26 @@ export interface TeamItem { name: string; state: string; pending: number }
 /** 見張りの異常: ok と skip (稼働時間の外) 以外 */
 export const isWatchAbnormal = (w: WatchItem) => w.state !== 'ok' && w.state !== 'skip';
 /** 班の便の異常: ok でない・新着がある */
-export const isTeamAbnormal = (t: TeamItem) => t.state !== 'ok' || t.pending > 0;
+/**
+ * 班の便の状態 (配達役 courier/src/tick.mts の BridgeState) → 色の印と言葉 (12-17 小野さん「色の印もあったほうがよい」)。
+ * ★ 配達役は ok を送らない (idle・busy・delivered がふつう)。前は ok 以外を異常にしていたので、全部の班が異常に見えていた
+ */
+const TEAM_STATE: Record<string, { dot: 'ok' | 'busy' | 'warn' | 'bad' | 'off'; label: string }> = {
+  ok: { dot: 'ok', label: '○' },
+  idle: { dot: 'ok', label: '待機' },
+  delivered: { dot: 'ok', label: '届けた' },
+  busy: { dot: 'busy', label: '作業中' },
+  held: { dot: 'warn', label: '保留' },
+  missing: { dot: 'warn', label: '見当たらない' },
+  unknown: { dot: 'warn', label: '不明' },
+  blocked: { dot: 'bad', label: '止まっている' },
+  unreadable: { dot: 'bad', label: '読めない' },
+  failed: { dot: 'bad', label: '失敗' },
+};
+const TEAM_NORMAL = new Set(['ok', 'idle', 'delivered', 'busy']);
+export const teamState = (state: string) => (Object.hasOwn(TEAM_STATE, state) ? TEAM_STATE[state] : { dot: 'off' as const, label: state });   // ★ 見直し: constructor などで関数を返さない
+/** ★ 見直し 5: 作業中に次の便が来ている (busy + 新着) はふつうの順番待ち。異常は「ふつうでない状態」か「手が空いているのに新着が残っている」 */
+export const isTeamAbnormal = (t: TeamItem) => !TEAM_NORMAL.has(t.state) || (t.pending > 0 && t.state !== 'busy');
 
 /**
  * ★ 監査 2: 異常を先に並べ (元の順は保つ)、max を超えた分は数だけ返す。カードの下で切れて異常が見えなくならないように
@@ -141,4 +160,22 @@ export function voiceRowsByState(rows: readonly MonitorMessage[], now: Date): Re
 export function tasksByDue<T extends Pick<Task, 'status' | 'due_date'>>(tasks: readonly T[]): T[] {
   return tasks.filter((t) => t.status === 'open')
     .sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
+}
+
+/**
+ * 自分のタスクを部屋ごとに (12-17 小野さん)。部屋の名前は /api/tasks が返す room_name だけを使う (ほかの部屋を読みに行かない)。
+ * 部屋が無い・名前が見えない (入っていない部屋) ものは「部屋なし」で最後。中は期限の近い順
+ */
+export function tasksByRoom<T extends Pick<Task, 'status' | 'due_date' | 'room_name'> & { room_id?: string | null }>(tasks: readonly T[]): Array<{ key: string; room: string; tasks: T[] }> {
+  const NONE = '部屋なし';
+  // ★ 見直し: 鍵は部屋の ID (同じ名前の別の部屋・「部屋なし」という名前の部屋を混ぜない)。名前が見えない部屋は「部屋なし」へ
+  const groups = new Map<string, { room: string; tasks: T[] }>();
+  for (const t of tasksByDue(tasks)) {
+    const key = t.room_name ? (t.room_id || `name:${t.room_name}`) : '';   // ID が無い古い形は名前で
+    const g = groups.get(key) ?? groups.set(key, { room: key ? t.room_name! : NONE, tasks: [] }).get(key)!;
+    g.tasks.push(t);
+  }
+  return [...groups.entries()]
+    .sort(([ka, a], [kb, b]) => (ka === '' ? 1 : kb === '' ? -1 : a.room.localeCompare(b.room, 'ja')))
+    .map(([key, g]) => ({ key, room: g.room, tasks: g.tasks }));
 }

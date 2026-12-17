@@ -23,6 +23,8 @@ import { createFluid, type Fluid } from './fluid';
 import { StatusCards, useMonitorSummary } from './StatusCards';
 import { applyAgentStatus, pruneAgentRuns, type AgentRun, type CardKey, type MonitorSummary } from './cardsLogic';
 import { CardDetail } from './CardDetail';
+import { Splitter } from './Splitter';
+import { loadRatio, saveRatio, splitTemplate, SPLIT_COL, SPLIT_ROW } from './splitLogic';
 import './monitor.css';
 
 const FILTERS: Array<{ k: Filter; label: string }> = [
@@ -192,6 +194,16 @@ export default function MonitorPage() {
   const gcanvas = useRef<HTMLCanvasElement>(null);
   const gpanel = useRef<HTMLDivElement>(null);
   const greset = useRef<HTMLButtonElement>(null);
+  // ---- 境界 (12-17 小野さん「VS Code のようにスライド」、docs/19 §3)。割合は機械ごとに localStorage へ ----
+  const mainEl = useRef<HTMLElement>(null);
+  const sideEl = useRef<HTMLDivElement>(null);
+  const [colRatio, setColRatioState] = useState<number | null>(() => loadRatio(SPLIT_COL.key, SPLIT_COL.min, SPLIT_COL.max));
+  const [rowRatio, setRowRatioState] = useState<number | null>(() => loadRatio(SPLIT_ROW.key, SPLIT_ROW.min, SPLIT_ROW.max));
+  // ★ 見直し 4: 動いている間は画面の割合だけ。しまうのは離したとき (Splitter の onCommit)
+  const setColRatio = useCallback((r: number | null) => { setColRatioState(r); }, []);
+  const setRowRatio = useCallback((r: number | null) => { setRowRatioState(r); }, []);
+  const commitColRatio = useCallback((r: number | null) => { saveRatio(SPLIT_COL.key, r); }, []);
+  const commitRowRatio = useCallback((r: number | null) => { saveRatio(SPLIT_ROW.key, r); }, []);
   const rowsEl = useRef<HTMLDivElement>(null);
   const cvBody = useRef<HTMLDivElement>(null);
 
@@ -446,7 +458,8 @@ export default function MonitorPage() {
 
         <StatusCards summary={summary} stale={summaryStale} aiRuns={aiRuns} roomName={roomNameOf} onOpen={openDetail} active={detail} />
 
-        <main className={`mon-main${selId !== null || detail !== null ? ' open' : ''}${hasGraph ? '' : ' no-graph'}`}>
+        <main ref={mainEl} className={`mon-main${selId !== null || detail !== null ? ' open' : ''}${hasGraph ? '' : ' no-graph'}`}
+          style={colRatio !== null ? { gridTemplateColumns: splitTemplate(colRatio) } : undefined}>
           <section className="stream">
             <div className="stream-head">
               <span className={`live${paused || conn !== 'ok' ? ' paused' : ''}`}>{liveText}</span>
@@ -485,7 +498,11 @@ export default function MonitorPage() {
             </div>
           </section>
 
-          <div className="side" onMouseMove={touch} onWheel={touch}>
+          <Splitter orientation="vertical" containerRef={mainEl} value={colRatio} fallback={SPLIT_COL.fallback} min={SPLIT_COL.min} max={SPLIT_COL.max}
+            onChange={setColRatio} onCommit={commitColRatio} onActivity={touch} label="流れと右の境界" />
+
+          <div className="side" ref={sideEl} onMouseMove={touch} onWheel={touch}
+            style={hasGraph && rowRatio !== null ? { gridTemplateRows: splitTemplate(rowRatio), transition: 'none' } : undefined}>   {/* ★ 見直し 1: 人が決めた割合ではアニメーションしない (線が指に遅れる) */}
             <aside className="conv" style={rc ? { ['--rc' as string]: rc } : undefined}>
               {detail !== null && summary ? (
                 <CardDetail k={detail} summary={summary} stale={summaryStale} aiRuns={aiRuns} rows={rows} roomName={roomNameOf}
@@ -539,6 +556,10 @@ export default function MonitorPage() {
               )}
             </aside>
 
+            {hasGraph && (
+              <Splitter orientation="horizontal" containerRef={sideEl} value={rowRatio} fallback={SPLIT_ROW.fallback} min={SPLIT_ROW.min} max={SPLIT_ROW.max}
+                onChange={setRowRatio} onCommit={commitRowRatio} onActivity={touch} label="会話と言葉の図の境界" />
+            )}
             {hasGraph && (
               <section className="gpane">
                 <div className="gpane-head">

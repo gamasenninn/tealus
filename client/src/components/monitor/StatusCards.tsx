@@ -7,7 +7,7 @@ import { memo, useEffect, useState } from 'react';
 import { roomColor } from './monitorLogic';
 import { CARD_TITLE } from './CardDetail';
 import {
-  healthItems, visibleCards, abnormalFirst, isWatchAbnormal, isTeamAbnormal, topRooms, CARD_ROWS_MAX, SUMMARY_POLL_MS, SUMMARY_STALE_MS,
+  healthItems, visibleCards, abnormalFirst, isWatchAbnormal, isTeamAbnormal, teamState, topRooms, CARD_ROWS_MAX, SUMMARY_POLL_MS, SUMMARY_STALE_MS,
   type AgentRun, type CardKey, type MonitorSummary,
 } from './cardsLogic';
 
@@ -157,9 +157,9 @@ function Card({ k, s, stale, aiRuns, roomName }: { k: CardKey; s: MonitorSummary
       const o = c ? abnormalFirst(c.teams, isTeamAbnormal, CARD_ROWS_MAX) : null;
       return (
         <div className="card">
-          <h3>班の便 <span className="muted">{c ? `新着 ${c.pending}` : '鼓動なし'}</span></h3>
+          <h3>班の便 <span className="muted">{c ? `新着 ${c.pending}` : '鼓動なし'}</span>{o && o.abnormal > 0 && <span className="warn-text"> 異常 {o.abnormal}</span>}</h3>
           {o?.shown.map((t) => (
-            <div className="kv" key={t.name}><span>{t.name}</span><b className={t.state === 'ok' ? '' : 'warn-text'}>{t.pending > 0 ? `新着 ${t.pending}` : t.state === 'ok' ? '0' : t.state}</b></div>
+            <div className="svc" key={t.name}><i className={`dot ${teamState(t.state).dot}`} /><span>{t.name}</span><span className={isTeamAbnormal(t) ? 'warn-text' : 'muted'}>{teamState(t.state).label}{t.pending > 0 ? ` · 新着 ${t.pending}` : ''}</span></div>
           ))}
           {o && <More rest={o.rest} restAbnormal={o.restAbnormal} />}
           {c?.problem && <div className="muted warn-text" title={c.problem}>知らせあり</div>}

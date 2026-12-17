@@ -27,9 +27,9 @@
 .monitor-page .who-am-i { font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
 
 /* ── 下の段: 左 = 流れ、右 = 上に会話・下に言葉のつながり ── */
-.monitor-page .mon-main { grid-row: 3; display: grid; grid-template-columns: minmax(0,60fr) minmax(0,40fr); min-height: 0; }
-.monitor-page .side { display: grid; grid-template-rows: minmax(0,50fr) minmax(0,50fr); min-height: 0; min-width: 0; border-left: 1px solid var(--line); transition: grid-template-rows .5s cubic-bezier(.2,.8,.2,1); }
-.monitor-page .mon-main.open .side { grid-template-rows: minmax(0,55fr) minmax(0,45fr); }
+.monitor-page .mon-main { grid-row: 3; display: grid; grid-template-columns: minmax(0,60fr) 6px minmax(0,40fr); min-height: 0; }
+.monitor-page .side { display: grid; grid-template-rows: minmax(0,50fr) 6px minmax(0,50fr); min-height: 0; min-width: 0; transition: grid-template-rows .5s cubic-bezier(.2,.8,.2,1); }
+.monitor-page .mon-main.open .side { grid-template-rows: minmax(0,55fr) 6px minmax(0,45fr); }
 .monitor-page .mon-main.no-graph .side { grid-template-rows: minmax(0,1fr); }
 .monitor-page .btn, .monitor-page .keys { white-space: nowrap; }
 .monitor-page .row { cursor: pointer; position: relative; }
@@ -80,7 +80,7 @@
 .monitor-page .back { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin-bottom: 4px; }
 
 /* ── 言葉のつながり (右下) ── */
-.monitor-page .gpane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-top: 1px solid var(--line);
+.monitor-page .gpane { display: flex; flex-direction: column; min-height: 0; min-width: 0;
   background: #070c0e radial-gradient(ellipse at 50% 55%, #0e1a1d 0%, #070c0e 75%); }
 .monitor-page .gpane-head { display: flex; align-items: baseline; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--sub); white-space: nowrap; background: rgba(14,20,22,.7); }
 .monitor-page .gpane-head h3 { margin: 0; font-size: 14px; color: var(--text); font-weight: 700; flex: none; }
@@ -148,7 +148,8 @@
 @media (max-width: 1500px) { .monitor-page .who-am-i { display: none; } }
 @media (max-width: 1100px) {
   .monitor-page .pulse, .monitor-page .filters { display: none; }
-  .monitor-page .mon-main { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,42fr) minmax(0,58fr); }
+  .monitor-page .mon-main { grid-template-columns: minmax(0,1fr) !important; grid-template-rows: minmax(0,42fr) minmax(0,58fr); }   /* 縦に積むときは左右の境界の割合を使わない */
+  .monitor-page .splitter.v { display: none; }
   .monitor-page .side { border-left: 0; border-top: 1px solid var(--line); }
   .monitor-page .row { grid-template-columns: 44px 92px 64px minmax(0,1fr); gap: 6px; padding: 5px 10px; }
   .monitor-page .stream-head .exp, .monitor-page .keys { display: none; }
@@ -207,3 +208,17 @@
 .monitor-page button.bar-row.pick { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) auto; gap: 6px; align-items: center; }
 .monitor-page button.detail-row.pick { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .monitor-page button.pick:hover, .monitor-page button.pick:focus-visible { background: rgba(255,255,255,.06); }
+
+/* ── 境界の取っ手 (12-17、docs/19 §3)。VS Code の境界のように、乗せると線が光り、引っぱってずらす ── */
+.monitor-page .splitter { position: relative; background: transparent; touch-action: none; z-index: 2; outline: none; }
+.monitor-page .splitter::before { content: ""; position: absolute; background: var(--line); transition: background .15s; }
+.monitor-page .splitter.v { cursor: col-resize; }
+.monitor-page .splitter.v::before { top: 0; bottom: 0; left: 2px; width: 1px; }
+.monitor-page .splitter.h { cursor: row-resize; }
+.monitor-page .splitter.h::before { left: 0; right: 0; top: 2px; height: 1px; }
+.monitor-page .splitter:hover::before, .monitor-page .splitter:focus-visible::before, .monitor-page .splitter:active::before { background: var(--teal); }
+.monitor-page .splitter.v:hover::before, .monitor-page .splitter.v:focus-visible::before, .monitor-page .splitter.v:active::before { left: 1px; width: 3px; }
+.monitor-page .splitter.h:hover::before, .monitor-page .splitter.h:focus-visible::before, .monitor-page .splitter.h:active::before { top: 1px; height: 3px; }
+.monitor-page .dot.busy { background: var(--voice); color: var(--voice); }
+.monitor-page .task-room { margin: 10px 0 4px; font-size: 12px; color: var(--teal); font-weight: 600; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.monitor-page .task-group:first-child .task-room { margin-top: 0; }
