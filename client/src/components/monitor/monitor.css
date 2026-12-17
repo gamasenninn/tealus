@@ -264,3 +264,14 @@
 .monitor-page .team-tiles.mini .team-tile .team-name { font-weight: 500; }
 .monitor-page .team-tiles.mini .dot { width: 8px; height: 8px; flex: none; }
 .monitor-page .team-tiles.mini .dot::after { display: none; }
+
+/* ★ 12-17 23:55 スマホ (小野さん「下にスクロールできない」)。壁と PC は画面 1 枚に固定のまま、幅の狭い画面だけページを縦に流す。
+   上から カード → 流れ → 会話の窓 / 詳細 → 言葉の図。それぞれに高さを持たせ、境界 (割合) は使わない */
+@media (max-width: 700px) {
+  .monitor-page { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+  .monitor-page .mon-app { height: auto; min-height: 100vh; grid-template-rows: 52px auto auto; }
+  .monitor-page .mon-main { grid-template-columns: minmax(0,1fr) !important; grid-template-rows: 70vh auto !important; }
+  .monitor-page .side { grid-template-rows: 65vh 55vh !important; transition: none; }   /* 境界を隠すと格子から外れるので 2 段 */
+  .monitor-page .mon-main.no-graph .side { grid-template-rows: 65vh !important; }
+  .monitor-page .splitter { display: none; }
+}
