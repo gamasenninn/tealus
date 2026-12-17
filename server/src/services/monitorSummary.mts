@@ -171,7 +171,8 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
   const senders = heartbeatSenders();
   const beats = await item('heartbeats', () => runAsSystem(async () => (await pool.query<{ name: string; user_id: string; last_seen: Date; info: Record<string, unknown> }>(
     `SELECT name, user_id, last_seen, info FROM heartbeats WHERE name = ANY($1::text[]) ORDER BY last_seen DESC`, [[...BEAT_NAMES]])).rows));
-  const beat = (name: string) => beats?.find((b) => b.name === name && (senders[name]?.length ? senders[name].includes(b.user_id) : true));
+  const allowed = (b: { name: string; user_id: string }) => (senders[b.name]?.length ? senders[b.name].includes(b.user_id) : true);
+  const beat = (name: string) => beats?.find((b) => b.name === name && allowed(b));
 
   const summary: MonitorSummary = {
     viewer: admin ? 'admin' : 'general',
@@ -182,26 +183,33 @@ export async function buildMonitorSummary(userId: string, admin: boolean): Promi
     tasks,
   };
   if (admin) {
-    const c = beat('courier');
+    // ★ 12-17 18:12 配達役は 2 台ある (本機とバックアップマシン、班は重ならない)。いちばん新しい 1 行だけ取ると、
+    //   届いた順で班が 1 つ (dbbackup) に減ったり戻ったりした → 決まった送り主の鼓動を全部合わせる。
+    //   ○× は全部が新しいときだけ○、時刻は古い方 (どれかが止まれば分かるように)
+    const cs = (beats ?? []).filter((b) => b.name === 'courier' && allowed(b));
+    const oldest = cs.length ? cs.reduce((a, b) => (new Date(a.last_seen) < new Date(b.last_seen) ? a : b)) : undefined;
     summary.health.rtc = rtcReachable();
-    summary.health.courier = fresh(c?.last_seen, now);
-    summary.beats.courier = iso(c?.last_seen);
+    summary.health.courier = fresh(oldest?.last_seen, now);
+    summary.beats.courier = iso(oldest?.last_seen);
     summary.watchdogs = getLastWatchdogResults();
-    summary.courier = c ? courierCard(c.last_seen, c.info) : null;
+    summary.courier = oldest ? courierCard(oldest.last_seen, cs.map((c) => c.info)) : null;
   }
   return summary;
 }
 
 /** 配達役の鼓動 → 班ごとの状態と新着の数 (本文は載っていない。docs/12 §7) */
-function courierCard(lastSeen: Date, info: Record<string, unknown>): NonNullable<MonitorSummary['courier']> {
-  const bridges = (info?.bridges && typeof info.bridges === 'object' ? info.bridges : {}) as Record<string, { state?: unknown; pending?: unknown }>;
-  const teams = Object.entries(bridges).map(([name, b]) => ({
-    name, state: typeof b?.state === 'string' ? b.state : '?', pending: typeof b?.pending === 'number' ? b.pending : 0,
-  })).sort((a, b) => a.name.localeCompare(b.name));
+function courierCard(lastSeen: Date, infos: Array<Record<string, unknown>>): NonNullable<MonitorSummary['courier']> {
+  const teams = infos.flatMap((info) => {
+    const bridges = (info?.bridges && typeof info.bridges === 'object' ? info.bridges : {}) as Record<string, { state?: unknown; pending?: unknown }>;
+    return Object.entries(bridges).map(([name, b]) => ({
+      name, state: typeof b?.state === 'string' ? b.state : '?', pending: typeof b?.pending === 'number' ? b.pending : 0,
+    }));
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const problems = infos.map((i) => i?.problem).filter((p): p is string => typeof p === 'string' && p !== '');
   return {
     at: new Date(lastSeen).toISOString(),
     pending: teams.reduce((s, t) => s + t.pending, 0),
     teams,
-    ...(typeof info?.problem === 'string' ? { problem: info.problem } : {}),
+    ...(problems.length ? { problem: problems.join(' / ') } : {}),
   };
 }

@@ -125,6 +125,37 @@ describe('様子のカード /api/monitor/summary', () => {
     expect(res.body.health).toHaveProperty('courier', true);
   });
 
+  it('★ 12-17 18:12 配達役が 2 台 (本機とバックアップマシン) のとき、班は両方を合わせて出す (新しい方だけを取ると班が 1 つに減ったり戻ったりした)', async () => {
+    _setHeartbeatSendersForTest({ courier: [admin.user.id, other.user.id] });
+    try {
+      await getTestPool().query(
+        `INSERT INTO heartbeats (user_id, name, last_seen, info) VALUES ($1, 'courier', $3::timestamptz, $4), ($2, 'courier', $5::timestamptz, $6)`,
+        [admin.user.id, other.user.id,
+         new Date(NOW - 60_000).toISOString(), JSON.stringify({ bridges: { a: { state: 'idle', pending: 1 }, b: { state: 'busy', pending: 0 } } }),
+         new Date(NOW - 10_000).toISOString(), JSON.stringify({ bridges: { c: { state: 'idle', pending: 0 } }, problem: '確認待ち' })]);
+      const res = await get();
+      expect(res.body.courier.teams.map((t: { name: string }) => t.name)).toEqual(['a', 'b', 'c']);
+      expect(res.body.courier.pending).toBe(1);
+      expect(res.body.courier.problem).toBe('確認待ち');
+      expect(res.body.health.courier).toBe(true);
+      expect(res.body.beats.courier).toBe(new Date(NOW - 60_000).toISOString());   // 古い方 (どちらかが止まれば分かるように)
+    } finally { _setHeartbeatSendersForTest({}); }
+  });
+
+  it('★ 配達役が 2 台のうち 1 台が止まっていれば、配達役は × (止まった方の班も古いまま出す)', async () => {
+    _setHeartbeatSendersForTest({ courier: [admin.user.id, other.user.id] });
+    try {
+      await getTestPool().query(
+        `INSERT INTO heartbeats (user_id, name, last_seen, info) VALUES ($1, 'courier', $3::timestamptz, $4), ($2, 'courier', $5::timestamptz, $6)`,
+        [admin.user.id, other.user.id,
+         new Date(NOW - 30 * 60_000).toISOString(), JSON.stringify({ bridges: { a: { state: 'idle', pending: 0 } } }),
+         new Date(NOW - 10_000).toISOString(), JSON.stringify({ bridges: { c: { state: 'idle', pending: 0 } } })]);
+      const res = await get();
+      expect(res.body.health.courier).toBe(false);
+      expect(res.body.courier.teams.map((t: { name: string }) => t.name)).toEqual(['a', 'c']);
+    } finally { _setHeartbeatSendersForTest({}); }
+  });
+
   it('AI の○×は agent-server の鼓動で決める (3 分より古ければ ×、無ければ null)', async () => {
     expect((await get()).body.health.ai).toBeNull();
     await getTestPool().query(`INSERT INTO heartbeats (user_id, name, last_seen, info) VALUES ($1, 'agent-server', $2::timestamptz, '{}')`, [other.user.id, new Date(NOW - 30_000).toISOString()]);
