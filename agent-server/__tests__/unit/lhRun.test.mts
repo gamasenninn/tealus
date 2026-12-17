@@ -218,6 +218,35 @@ describe('runOnce', () => {
     expect(meta.stages.map((l: { stage: string }) => l.stage)).toEqual(['assess', 'run', 'check']);
   });
 
+  it('★ 12-17 (§7.0.1 の 2): ③ の道具の名前と成否を meta.json の tools に残す (何回目の ③ か付き)。段なしでも残す', async () => {
+    const { d } = deps({
+      processLight: async (a) => {
+        a.output!.onToolResult!({ kind: 'mcp', name: 'tealus.get_messages', ok: true });
+        a.output!.onToolResult!({ kind: 'mcp', name: 'dbhub.execute_sql', ok: false });
+        return '答えです';
+      },
+    });
+    const r = await runOnce(args, d);
+    const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+    expect(meta.tools).toEqual([
+      { run: 1, kind: 'mcp', name: 'tealus.get_messages', ok: true },
+      { run: 1, kind: 'mcp', name: 'dbhub.execute_sql', ok: false },
+    ]);
+  });
+
+  it('★ 12-17 --stages で ③ を作り直したら、2 回目の道具は run: 2 になる', async () => {
+    let checks = 0;
+    const { d } = deps({
+      ask: () => async (prompt) => prompt.includes('見立て')
+        ? { text: JSON.stringify({ reading: 'r', needs_clarification: false, clarification_reason: '', done_when: ['x'], steps: '1' }), usage: null }
+        : { text: JSON.stringify(++checks === 1 ? { done: false, missing: ['y'] } : { done: true, missing: [] }), usage: null },
+      processLight: async (a) => { a.output!.onToolResult!({ kind: 'mcp', name: 'tealus.search_messages', ok: true }); return '答え'; },
+    });
+    const r = await runOnce({ ...args, stages: true }, d);
+    const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+    expect(meta.tools.map((t: { run: number }) => t.run)).toEqual([1, 2]);
+  });
+
   it('--stages が無ければ ask を呼ばない (段階 0 の動きのまま)', async () => {
     const { d } = deps();
     const r = await runOnce(args, d);

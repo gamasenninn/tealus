@@ -24,7 +24,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runAsRequester } from '../lib/requesterContext.mts';
 import type { WebhookMessage } from '../types.mts';
-import type { ProcessLightV2Args } from '../agents/lightV2.mts';
+import type { ProcessLightV2Args, LightV2ToolResult } from '../agents/lightV2.mts';
 import { borrowTools } from './borrowTools.mts';
 import { runStaged, type Ask, type StageLine, type StagedLimits } from './stages.mts';
 
@@ -117,12 +117,16 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
 
   await d.warm();
   const posts: Post[] = [];
+  // ★ 12-17 (§7.0.1 の 2): ③ の道具の名前と成否 (何回目の ③ か付き)。前提が崩れる問いで「何を読んで何が失敗したか」を記録から追うため
+  const tools: Array<{ run: number } & LightV2ToolResult> = [];
+  let runNo = 0;
   const output = {
     pushStatus: async (_roomId: string, status: string, msg?: string) => { posts.push({ kind: 'status', status, ...(msg !== undefined ? { message: msg } : {}) }); },
     pushMessage: async (_roomId: string, content: string) => { posts.push({ kind: 'message', content }); },
+    onToolResult: (t: LightV2ToolResult) => { tools.push({ run: runNo, ...t }); },
   };
   const t0 = Date.now();
-  const runV2 = (prompt: string, suppressAutoPost: boolean) => runAsRequester(args.as, () => d.processLight({
+  const runV2 = (prompt: string, suppressAutoPost: boolean) => runAsRequester(args.as, () => (runNo++, d.processLight({
     roomId: args.room,
     prompt,
     workspacePath,
@@ -135,7 +139,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     tealusApiUrl: key.url,
     ...(borrowed ? { extraMcpServers: borrowed.servers as ProcessLightV2Args['extraMcpServers'] } : {}),
     ...(args.noApps ? { noApps: true } : {}),
-  }));
+  })));
   let answer: string | null;
   let stageLines: StageLine[] | undefined;
   if (args.stages) {
@@ -176,6 +180,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     prompt: args.prompt, at: started.toISOString(), seconds,
     knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, ...(args.noApps ? { noApps: true } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
+    tools,
     posts,
   }, null, 2));
   return { answer, recordDir, posts };

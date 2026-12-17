@@ -419,6 +419,36 @@ export interface ProcessLightV2Args {
 export interface LightV2Output {
   pushStatus: (roomId: string, status: string, message?: string) => Promise<unknown>;
   pushMessage: (roomId: string, content: string) => Promise<unknown>;
+  /**
+   * ★ 12-17 (docs/18 §7.0.1 の 2): 道具が終わるたびに名前と成否を受け取る口。LH のハーネスだけが渡す (本番は渡さない)。
+   *   途中表示 (pushStatus) は名前しか分からず成否が無いので、別の口にした。投げても便は止めない
+   */
+  onToolResult?: (r: LightV2ToolResult) => void;
+}
+
+/** 道具 1 回の名前と成否 (中身は渡さない。部屋の本文を試験の記録に写さないため) */
+export interface LightV2ToolResult {
+  kind: 'mcp' | 'command' | 'web_search' | 'file_change';
+  /** mcp は「server.tool」、command はシェルの文の頭 80 字 */
+  name: string;
+  ok: boolean;
+}
+
+/**
+ * 終わった道具の item を名前と成否にする。道具でない item は null。
+ * ★ mcp の成否は記録の行 (describeToolCall) と同じ決め方 (本文が「エラー」で始まるのも失敗、#567)
+ */
+export function toolResultOf(item: ThreadItem): LightV2ToolResult | null {
+  if (item.type === 'mcp_tool_call') {
+    const d = describeToolCall(item as ToolCallLike);
+    return { kind: 'mcp', name: `${item.server || '?'}.${item.tool || '?'}`, ok: d.level === 'info' };
+  }
+  if (item.type === 'command_execution') {
+    return { kind: 'command', name: (item.command || '').trim().slice(0, 80), ok: item.status === 'completed' && (item.exit_code ?? 0) === 0 };
+  }
+  if (item.type === 'web_search') return { kind: 'web_search', name: 'web_search', ok: true };
+  if (item.type === 'file_change') return { kind: 'file_change', name: 'file_change', ok: item.status === 'completed' };
+  return null;
 }
 
 /**
@@ -560,6 +590,10 @@ export async function processLightV2({ roomId, prompt, workspacePath, suppressAu
               logger.info(`[LightV2] tool start: ${event.item.type} (${(startedItem.tool || startedItem.command || '').slice(0, 120)})`);   // シェルの文は切っていなかった (最大 723 字。改善ループ 155)
             }
           } else if (event.type === 'item.completed') {
+            if (out.onToolResult) {
+              const tr = toolResultOf(event.item);
+              if (tr) { try { out.onToolResult(tr); } catch (e) { logger.warn(`[LightV2] onToolResult threw: ${(e as Error).message}`); } }
+            }
             if (event.item.type === 'agent_message') {
               // codex は agent_message を 1 turn で複数回 emit する (#260 dogfood で判明):
               //   - 最初/中間: 「これから X します」「次は Y を読みます」(thinking aloud、tool 呼び前後の narration)
