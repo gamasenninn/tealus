@@ -55,6 +55,8 @@ export interface LoopOptions {
    * gemma4:e4b は「確かめます」と書いて道具を呼ばずに止まる (温度 0 で 9 問中 0 回)。促すと 3/3 で検索を呼んだ
    */
   nudge?: string;
+  /** ★ 12-19: この道具を呼ばずに答えたら 1 回だけ促す (ほかの道具を使っていても) */
+  requiredTool?: { name: string; nudge: string };
   /** 促す回数の上限 (既定 1)。12-18 local 2 回目: 1 回目の促しに「検索します」と書くだけで呼ばない便が 10 問中 4 問 */
   maxNudges?: number;
   /**
@@ -90,6 +92,8 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const steps: LoopStep[] = [];
   let usedTool = false;
   let nudges = 0;
+  const calledNames = new Set<string>();
+  let requiredNudged = false;
   const called = new Set<string>();
 
   const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
@@ -122,6 +126,12 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     const s = record(n, r);
     const calls = r.message.tool_calls ?? [];
     if (!calls.length) {
+      if (o.requiredTool && !requiredNudged && !calledNames.has(o.requiredTool.name) && known.has(o.requiredTool.name)) {
+        requiredNudged = true;
+        s.nudged = true;
+        messages.push({ role: 'assistant', content: r.message.content ?? '' }, { role: 'user', content: o.requiredTool.nudge });
+        continue;
+      }
       if (o.nudge && !usedTool && nudges < (o.maxNudges ?? 1)) {
         nudges++;
         s.nudged = true;
@@ -138,6 +148,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     for (const c of calls) {
       const name = c.function?.name ?? '';
       const args = (c.function?.arguments ?? {}) as Record<string, unknown>;
+      calledNames.add(name);
       if (!known.has(name)) {
         s.tools.push({ name, ok: false, args });
         messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」はありません。使える道具: ${[...known].join(', ')}` });

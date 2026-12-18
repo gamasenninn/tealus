@@ -87,3 +87,52 @@ describe('makeOpenAiPort の画像', () => {
     ] });
   });
 });
+
+import { localSystemPrompt, imageRequirement } from '../../src/lh/localRun.mts';
+
+describe('画像を見せるときの指示と促し (12-19: 指示が「画像は見られない」のままで、目があっても取りに行かなかった)', () => {
+  it('既定の指示は今までどおり「画像の中身は見られない」', () => {
+    expect(localSystemPrompt(new Date('2026-12-18T03:00:00Z'), ['get_message_media'])).toMatch(/画像の中身は見られない/);
+  });
+  it('vision なら「get_message_media で取れば見られる」に替わる', () => {
+    const p = localSystemPrompt(new Date('2026-12-18T03:00:00Z'), ['get_message_media'], { vision: true });
+    expect(p).not.toMatch(/画像の中身は見られない/);
+    expect(p).toMatch(/get_message_media/);
+  });
+  it('vision で依頼に画像・写真があれば、get_message_media を必ず呼ぶ促しを返す。それ以外は無し', () => {
+    expect(imageRequirement('12月16日の画像投稿の文字おこし', true)).toMatchObject({ name: 'get_message_media' });
+    expect(imageRequirement('この写真の値段', true)?.nudge).toMatch(/get_message_media/);
+    expect(imageRequirement('12月16日の画像投稿の文字おこし', false)).toBeUndefined();
+    expect(imageRequirement('売上の予測', true)).toBeUndefined();
+  });
+});
+
+describe('runLocalLoop の requiredTool', () => {
+  function port(replies: ChatMessage[], seen: ChatMessage[][]): ModelPort {
+    let i = 0;
+    return { model: 'f', async chat(m) { seen.push(m.map((x) => ({ ...x }))); return { message: replies[Math.min(i++, replies.length - 1)], model: 'f', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+  }
+  const tools: LoopTools = {
+    specs: ['get_message_media', 'search_messages'].map((n) => ({ type: 'function' as const, function: { name: n, description: '', parameters: { type: 'object', properties: {} } } })),
+    async call() { return 'ok'; },
+  };
+  it('ほかの道具を使っていても、決めた道具を呼ばずに答えたら 1 回だけ促す', async () => {
+    const seen: ChatMessage[][] = [];
+    const r = await runLocalLoop({ system: 's', request: 'q', tools, now: () => 0, requiredTool: { name: 'get_message_media', nudge: '<<画像を取って>>' }, port: port([
+      { role: 'assistant', content: '', tool_calls: [{ function: { name: 'search_messages', arguments: {} } }] },
+      { role: 'assistant', content: '見えません' },
+      { role: 'assistant', content: '見えません2' },
+    ], seen) });
+    expect(seen[2].at(-1)).toMatchObject({ role: 'user', content: '<<画像を取って>>' });
+    expect(r.answer).toBe('見えません2');
+  });
+  it('決めた道具を呼んでいれば促さない', async () => {
+    const seen: ChatMessage[][] = [];
+    const r = await runLocalLoop({ system: 's', request: 'q', tools, now: () => 0, requiredTool: { name: 'get_message_media', nudge: '<<画像を取って>>' }, port: port([
+      { role: 'assistant', content: '', tool_calls: [{ function: { name: 'get_message_media', arguments: {} } }] },
+      { role: 'assistant', content: '読めました' },
+    ], seen) });
+    expect(r.answer).toBe('読めました');
+    expect(seen).toHaveLength(2);
+  });
+});

@@ -40,7 +40,8 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
     port,
     check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
     wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
-    inventory: env.LH_LOCAL_INVENTORY === '1',   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
+    inventory: env.LH_LOCAL_INVENTORY === '1',
+    vision: env.LH_LOCAL_VISION === '1',   // ★ 12-19 目 (測るまで既定 OFF)   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
     calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
     dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
     ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),

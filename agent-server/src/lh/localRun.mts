@@ -98,7 +98,13 @@ export function wordNote(request: string): (name: string, args: Record<string, u
   };
 }
 
-export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = []): string {
+/** ★ 12-19: 目 (LH_LOCAL_VISION) があるとき、画像の依頼で必ず呼ばせる道具と促し。指示を替えても呼ばない回があるので、ループでも 1 回促す */
+export function imageRequirement(request: string, vision: boolean): { name: string; nudge: string } | undefined {
+  if (!vision || !/画像|写真|スクショ|スクリーンショット/.test(request)) return undefined;
+  return { name: 'get_message_media', nudge: '依頼は画像のことです。まだ画像を取っていません。get_message_media で画像を取ってから答えてください (取った画像はこの AI が見られます)。' };
+}
+
+export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = [], opts: { vision?: boolean } = {}): string {
   return [
     'あなたは社内チャット Tealus のアシスタントです。依頼した人に、日本語で短く答えます。',
     todayLine(now),
@@ -106,7 +112,9 @@ export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = 
     '## 進め方',
     '- 部屋の投稿・添付・過去の話は、言う前に道具で確かめる',
     '- 投稿の全文や動画・音声の文字起こしは get_message_edit_history で読める (検索の結果は抜粋だけ)',
-    '- 画像の中身は見られない。画像を読む必要がある依頼は、見られないと書き、画像に添えられた文や文字起こしで分かることだけを言う',
+    opts.vision
+      ? '- 画像の中身は get_message_media で取れば見られる。画像を読む依頼は、まず get_message_media で取ってから答える (取る前に「見られない」と書かない)'
+      : '- 画像の中身は見られない。画像を読む必要がある依頼は、見られないと書き、画像に添えられた文や文字起こしで分かることだけを言う',
     ...FIXED_DONE_WHEN.map((c) => `- ${c}`),
     '- 道具の結果に無いことを作らない。数字・名前・日付は道具の結果か依頼に出てきたものだけを使う',
     '- 答えは結論から。長い説明・前置き・道具の使い方の説明は書かない',
@@ -301,6 +309,8 @@ export async function runLocalAnswer(o: {
   wordNote?: boolean;
   /** ★ 12-18: 部屋の目録を依頼の後ろに足す (roomInventory) */
   inventory?: boolean;
+  /** ★ 12-19: 目がある (画像を見せる)。指示を替え、画像の依頼では get_message_media を促す */
+  vision?: boolean;
   /** ★ 12-18: 社内 DB の表と列の一覧を依頼の後ろに足す (dbInventory) */
   dbInventory?: boolean;
   /** ★ 12-18: 計算の道具 (calculate) を足す */
@@ -331,7 +341,8 @@ export async function runLocalAnswer(o: {
       if (places.length) request += `\n\n## 依頼の言葉が DB のどこにあるか (ハーネスが数えた。値に含む件数)\n件数のある表・列から引くこと。どこにも無い言葉は、その名前の列や値が無いということ\n${places.join('\n')}`;
     }
     const loop = await runLocalLoop({
-      system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name)) + (o.knowledge ?? ''),
+      system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),
+      requiredTool: imageRequirement(o.request, o.vision === true),
       request,
       port: o.port,
       tools: bridge,
