@@ -104,3 +104,133 @@ export function makeOllamaPort(o: OllamaPortOptions): ModelPort {
     },
   };
 }
+
+/**
+ * ★ 12-18 夜 (小野さん A): もう 1 つの口 — OpenAI 互換の /v1/chat/completions (llama.cpp の llama-server)。
+ * Qwen4-35B-A3B は Ollama に無いので llama.cpp で動かす。返す形は Ollama の口と同じ (ModelPort)。
+ * - 道具の呼び出しは OpenAI の決まりに直して送る (id を振る・引数は JSON の文字列・結果は tool_call_id で結ぶ)
+ * - 考え (thinking) は既定で切る (Ollama の口の think:false と同じ条件で比べる)。think: true で残す
+ * - num_ctx は送れない (枠は llama-server の起動の -c で決まる)。張り付きの見方だけ同じにする
+ */
+export interface OpenAiPortOptions {
+  baseUrl: string;
+  model: string;
+  numCtx: number;
+  think?: boolean;
+  temperature?: number;
+  fetch?: typeof fetch;
+  now?: () => number;
+}
+
+type OaToolCall = { id?: string; type?: string; function: { name: string; arguments: string | Record<string, unknown> } };
+
+function toOpenAiMessages(messages: ChatMessage[]): Array<Record<string, unknown>> {
+  const pending: string[] = [];   // まだ結果の来ていない呼び出しの id (送った順)
+  return messages.map((m, i) => {
+    if (m.role === 'assistant' && m.tool_calls?.length) {
+      const calls = m.tool_calls.map((c, k) => {
+        const id = `call_${i}_${k}`;
+        pending.push(id);
+        return { id, type: 'function', function: { name: c.function.name, arguments: JSON.stringify(c.function.arguments ?? {}) } };
+      });
+      return { role: 'assistant', content: m.content ?? '', tool_calls: calls };
+    }
+    if (m.role === 'tool') {
+      return { role: 'tool', tool_call_id: pending.shift() ?? `call_orphan_${i}`, content: m.content };
+    }
+    return { role: m.role, content: m.content };
+  });
+}
+
+function fromOpenAiCalls(calls: OaToolCall[] | undefined): ToolCall[] {
+  return (calls ?? []).map((c) => {
+    let args: Record<string, unknown> = {};
+    if (typeof c.function.arguments === 'string') {
+      try { const v = JSON.parse(c.function.arguments || '{}'); if (v && typeof v === 'object') args = v; } catch { args = {}; }
+    } else if (c.function.arguments && typeof c.function.arguments === 'object') {
+      args = c.function.arguments;
+    }
+    return { function: { name: c.function.name, arguments: args } };
+  });
+}
+
+export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
+  const doFetch = o.fetch ?? fetch;
+  const now = o.now ?? (() => Date.now());
+  let tail: Promise<unknown> = Promise.resolve();
+
+  async function once(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number): Promise<ChatResult> {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    const t0 = now();
+    try {
+      const body = {
+        model: o.model,
+        messages: toOpenAiMessages(messages),
+        ...(tools.length ? { tools } : {}),
+        stream: false,
+        temperature: o.temperature ?? 0,
+        ...(o.think ? {} : { chat_template_kwargs: { enable_thinking: false } }),
+      };
+      let res: Response;
+      try {
+        res = await doFetch(`${o.baseUrl.replace(/\/$/, '')}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: ac.signal,
+        });
+      } catch (err) {
+        if (ac.signal.aborted) throw new Error(`モデルの口: 時間切れ (${Math.round(timeoutMs / 1000)} 秒、${o.model})`);
+        throw err;
+      }
+      if (!res.ok) throw new Error(`モデルの口: OpenAI 互換の口が ${res.status} を返した (${(await res.text()).slice(0, 300)})`);
+      const j = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string | null; tool_calls?: OaToolCall[] } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const msg = j.choices?.[0]?.message;
+      const calls = fromOpenAiCalls(msg?.tool_calls);
+      const promptTokens = j.usage?.prompt_tokens ?? 0;
+      return {
+        message: { role: 'assistant', content: msg?.content ?? '', ...(calls.length ? { tool_calls: calls } : {}) },
+        model: o.model,
+        promptTokens,
+        outputTokens: j.usage?.completion_tokens ?? 0,
+        seconds: Math.round((now() - t0) / 100) / 10,
+        truncatedSuspect: promptTokens >= o.numCtx,
+      };
+    } catch (err) {
+      if (ac.signal.aborted && !(err instanceof Error && /時間切れ/.test(err.message))) {
+        throw new Error(`モデルの口: 時間切れ (${Math.round(timeoutMs / 1000)} 秒、${o.model})`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    model: o.model,
+    chat(messages, tools, timeoutMs) {
+      const run = tail.then(() => once(messages, tools, timeoutMs));
+      tail = run.catch(() => undefined);
+      return run;
+    },
+  };
+}
+
+/** どちらの口で聞くかを env で選ぶ。既定は Ollama。LH_LOCAL_API=openai なら LH_LOCAL_URL の OpenAI 互換の口 */
+export function portFromEnv(
+  env: NodeJS.ProcessEnv,
+  o: { model: string; numCtx: number },
+): ModelPort & { kind: 'ollama' | 'openai'; baseUrl: string; think?: boolean } {
+  if (env.LH_LOCAL_API?.trim() === 'openai') {
+    const baseUrl = env.LH_LOCAL_URL?.trim();
+    if (!baseUrl) throw new Error('LH_LOCAL_API=openai には LH_LOCAL_URL (例 http://127.0.0.1:8090) が要ります');
+    const think = env.LH_LOCAL_THINK === '1';
+    return { kind: 'openai', baseUrl, think, ...makeOpenAiPort({ baseUrl, model: o.model, numCtx: o.numCtx, think }) };
+  }
+  const baseUrl = env.OLLAMA_URL || 'http://127.0.0.1:11434';
+  return { kind: 'ollama', baseUrl, ...makeOllamaPort({ baseUrl, model: o.model, numCtx: o.numCtx, keepAlive: '30m' }) };
+}

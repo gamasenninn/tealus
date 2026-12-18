@@ -25,12 +25,13 @@ export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Recor
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
 export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
   const config = await import('../config.mts');
-  const { makeOllamaPort } = await import('./modelPort.mts');
+  const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
   const { runLocalAnswer, localModel, localNumCtx } = await import('./localRun.mts');
   const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
   const { agentChildEnv } = await import('../lib/childEnv.mts');
-  const port = makeOllamaPort({ baseUrl: env.OLLAMA_URL || 'http://127.0.0.1:11434', model: localModel(env), numCtx: localNumCtx(env), keepAlive: '30m' });
+  // ★ 12-18 夜: LH_LOCAL_API=openai なら llama.cpp など OpenAI 互換の口 (既定は今までどおり Ollama)
+  const port = portFromEnv(env, { model: localModel(env), numCtx: localNumCtx(env) });
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
   const { partsFor } = await import('../lib/promptKnowledge.mts');
