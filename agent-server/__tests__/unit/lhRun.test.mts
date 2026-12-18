@@ -247,6 +247,23 @@ describe('runOnce', () => {
     expect(meta.tools.map((t: { run: number }) => t.run)).toEqual([1, 2]);
   });
 
+  it('★ 12-18 案 A: --no-assess は --stages を含み、① を呼ばない。meta.json に noAssess を残す', async () => {
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--no-assess', 'x'])).toMatchObject({ stages: true, noAssess: true, prompt: 'x' });
+    expect(parseRunArgs(['--room', ROOM, '--as', AS, '--stages', 'x'])).not.toHaveProperty('noAssess');
+    const asks: string[] = [];
+    const { d, calls } = deps({
+      ask: () => async (prompt) => { asks.push(prompt); return { text: JSON.stringify({ done: true, missing: [] }), usage: null }; },
+      processLight: async (a) => { calls.process = a; return '答えです'; },
+    });
+    const r = await runOnce({ ...args, stages: true, noAssess: true }, d);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).not.toContain('「見立て」係');
+    expect(calls.process.prompt.startsWith('<<依頼文>>')).toBe(true);
+    const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+    expect(meta.noAssess).toBe(true);
+    expect(meta.stages.map((l: { stage: string }) => l.stage)).toEqual(['run', 'check']);
+  });
+
   it('--stages が無ければ ask を呼ばない (段階 0 の動きのまま)', async () => {
     const { d } = deps();
     const r = await runOnce(args, d);

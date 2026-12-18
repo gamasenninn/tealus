@@ -3,7 +3,7 @@
  * ★ ① の結果は依頼の後ろに足す (前を変えない)・終わりの条件は ① で先に書く・④ は書き直さない
  * ★ ① / ④ が失敗しても便は止めない (① 無し = 今の v2 と同じ。④ 無し = 「確かめていない」)
  */
-import { runStaged, appendAssessment, buildCheckPrompt, buildAssessPrompt, budgetFor, DEFAULT_LIMITS, type Ask, type Assessment } from '../../src/lh/stages.mts';
+import { runStaged, appendAssessment, buildCheckPrompt, buildAssessPrompt, budgetFor, DEFAULT_LIMITS, appendPremise, FIXED_DONE_WHEN, type Ask, type Assessment } from '../../src/lh/stages.mts';
 
 const A: Assessment = { reading: 'URL を読んで要点', needs_clarification: false, clarification_reason: '', done_when: ['要点を 3 行で', 'できることを添える'], steps: '1' };
 const json = (o: unknown) => ({ text: JSON.stringify(o), usage: { input: 1, cached: 0, output: 1 } });
@@ -58,6 +58,41 @@ describe('組み立て', () => {
 
   it('★ 12-16 問い 2: 添付の中身は確かめから見えない → 中身の条件は満たしたとみなす (作り直しの空回りを防ぐ)', () => {
     expect(buildCheckPrompt('x', A, '7 枚のスライドを添付しました')).toMatch(/添付の中身はここには見えません/);
+  });
+});
+
+describe('★ 12-18 案 A: ① をやめ、前提の決まりを ③ の指示へ・④ は決まった条件で確かめる', () => {
+  it('① を呼ばない。③ は元の依頼で始まり、前提の決まりを後ろに足す', async () => {
+    const runs: string[] = [];
+    const asked: string[] = [];
+    const ask: Ask = async (p) => { asked.push(p); return json({ done: true, missing: [] }); };
+    const r = await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); return '答え1'; }, now: clock().now, assess: false });
+    expect(asked.some((p) => p.includes('「見立て」係'))).toBe(false);
+    expect(runs[0].startsWith('<<依頼>>')).toBe(true);
+    expect(runs[0]).toBe(appendPremise('<<依頼>>'));
+    expect(runs[0]).toMatch(/あるかを確かめ/);
+    expect(r.answer).toBe('答え1');
+    expect(r.assessment).toBeNull();
+    expect(r.lines.map((l) => `${l.stage}${l.attempt ?? ''}:${l.ok}`)).toEqual(['run1:true', 'check1:true']);
+  });
+
+  it('④ は決まった条件 (FIXED_DONE_WHEN) で確かめ、足りなければ ③ を 1 回やり直す', async () => {
+    const runs: string[] = [];
+    const asked: string[] = [];
+    const ask: Ask = async (p) => { asked.push(p); return json({ done: false, missing: ['根拠の無い言い切り'] }); };
+    const r = await runStaged('<<依頼>>', { ask, run: async (p) => { runs.push(p); return `答え${runs.length}`; }, now: clock().now, assess: false });
+    for (const c of FIXED_DONE_WHEN) expect(asked[0]).toContain(c);
+    expect(runs).toHaveLength(2);
+    expect(runs[1].startsWith(runs[0])).toBe(true);
+    expect(r.answer).toBe('答え2');
+    expect(r.lines.map((l) => `${l.stage}${l.attempt ?? ''}`)).toEqual(['run1', 'check1', 'run2', 'check2']);
+  });
+
+  it('枠は見立て無しの枠 (unknownMs) から ④ の分を引いた時間', async () => {
+    const budgets: number[] = [];
+    const ask: Ask = async () => json({ done: true, missing: [] });
+    await runStaged('<<依頼>>', { ask, run: async (_p, b) => { budgets.push(b); return '答え'; }, now: clock().now, assess: false });
+    expect(budgets).toEqual([DEFAULT_LIMITS.unknownMs - DEFAULT_LIMITS.checkMs]);
   });
 });
 

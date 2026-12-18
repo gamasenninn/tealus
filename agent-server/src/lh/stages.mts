@@ -96,6 +96,21 @@ export function appendAssessment(request: string, a: Assessment): string {
   ].join('\n');
 }
 
+/**
+ * ★ 12-18 案 A: ① をやめたときの決まった終わりの条件。① の指示 (buildAssessPrompt) で毎回書かせていた決まりを、そのまま条件にした
+ * (12-16〜17 の数え: ① は平均 9 秒・全体の 13%。短い問いほど効く)
+ */
+export const FIXED_DONE_WHEN: string[] = [
+  '依頼に答えている。聞き返しだけで終わらない (依頼と直近から読める解釈があればそれで進める)。分からないことは「分からない」で終わらず、確かめる場所か代わりの手を言う',
+  '依頼が名指しする日付・名前・物は、あるかを確かめてから扱う。無ければ「無い」と言い、近い物は別の物として示す (近い物をその名前で出さない)',
+  '確かめられない事実 (設定の値・相手の状態など) を言い切らない。確かめられなければそう言って、確かめる場所を言う',
+];
+
+/** 案 A の ③ に渡す依頼: 元の依頼の後ろに前提の決まりを足す (前は 1 字も変えない) */
+export function appendPremise(request: string): string {
+  return [request, '', '## 進め方 (ハーネスから)', ...FIXED_DONE_WHEN.map((c) => `- ${c}`)].join('\n');
+}
+
 export function appendRetry(stagedRequest: string, previous: string, missing: string[]): string {
   return [
     stagedRequest,
@@ -153,6 +168,8 @@ export interface StagedDeps {
   toolsOfLastRun?: () => string[];
   now: () => number;
   limits?: StagedLimits;
+  /** ★ 12-18 案 A: false なら ① を呼ばず、前提の決まりを ③ に足し、④ は FIXED_DONE_WHEN で確かめる */
+  assess?: boolean;
 }
 
 function asRunResult(r: string | null | RunResult): RunResult {
@@ -171,35 +188,43 @@ export async function runStaged(request: string, d: StagedDeps): Promise<{ answe
   const lines: StageLine[] = [];
   const secs = (t0: number) => Math.round((d.now() - t0) / 100) / 10;
 
-  // ① 見立て
+  const noAssess = d.assess === false;
+
+  // ① 見立て (案 A では呼ばない)
   let assessment: Assessment | null = null;
   let t = d.now();
-  try {
-    const r = await d.ask(buildAssessPrompt(request), ASSESS_SCHEMA, lim.stageMs);
-    assessment = parseJson<Assessment>(r.text);
-    if (assessment && !Array.isArray(assessment.done_when)) assessment = null;
-    lines.push({ stage: 'assess', seconds: secs(t), ok: !!assessment, usage: r.usage, ...(assessment ? { result: assessment } : { note: '形が読めない' }) });
-  } catch (err) {
-    lines.push({ stage: 'assess', seconds: secs(t), ok: false, note: `見立て無しで進める (${err instanceof Error ? err.message : String(err)})` });
+  if (!noAssess) {
+    try {
+      const r = await d.ask(buildAssessPrompt(request), ASSESS_SCHEMA, lim.stageMs);
+      assessment = parseJson<Assessment>(r.text);
+      if (assessment && !Array.isArray(assessment.done_when)) assessment = null;
+      lines.push({ stage: 'assess', seconds: secs(t), ok: !!assessment, usage: r.usage, ...(assessment ? { result: assessment } : { note: '形が読めない' }) });
+    } catch (err) {
+      lines.push({ stage: 'assess', seconds: secs(t), ok: false, note: `見立て無しで進める (${err instanceof Error ? err.message : String(err)})` });
+    }
   }
   const total = budgetFor(assessment, lim);
   const left = () => total - (d.now() - start);
+  // ④ が突き合わせる条件: ① の見立て、案 A なら決まった条件
+  const conditions: Assessment | null = noAssess
+    ? { reading: '', needs_clarification: false, clarification_reason: '', done_when: FIXED_DONE_WHEN, steps: 'many' }
+    : assessment;
 
   // ③ 進める
-  const staged = assessment ? appendAssessment(request, assessment) : request;
+  const staged = noAssess ? appendPremise(request) : assessment ? appendAssessment(request, assessment) : request;
   t = d.now();
   const first = asRunResult(await d.run(staged, Math.max(left() - lim.checkMs, 0)));
   let answer = first.answer;
   lines.push({ stage: 'run', attempt: 1, seconds: secs(t), ok: answer !== null, ...(first.timedOut ? { note: `時間切れで止めた (枠 ${total / 1000} 秒)` } : {}) });
   if (first.timedOut) return { answer: null, timedOut: true, lines, assessment, check: null };
-  if (!assessment || answer === null || assessment.done_when.length === 0) return { answer, timedOut: false, lines, assessment, check: null };
+  if (!conditions || answer === null || conditions.done_when.length === 0) return { answer, timedOut: false, lines, assessment, check: null };
 
   // ④ 確かめ (→ ③ を 1 回まで)
   let check: Check | null = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     t = d.now();
     try {
-      const r = await d.ask(buildCheckPrompt(request, assessment, answer as string, d.toolsOfLastRun?.()), CHECK_SCHEMA, lim.stageMs);
+      const r = await d.ask(buildCheckPrompt(request, conditions, answer as string, d.toolsOfLastRun?.()), CHECK_SCHEMA, lim.stageMs);
       check = parseJson<Check>(r.text);
       lines.push({ stage: 'check', attempt, seconds: secs(t), ok: !!check, usage: r.usage, ...(check ? { result: check } : { note: '形が読めない・確かめていない' }) });
     } catch (err) {

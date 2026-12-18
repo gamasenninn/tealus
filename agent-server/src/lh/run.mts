@@ -6,6 +6,7 @@
  *     区切りがあるときは、依頼の投稿を「★今回の依頼」として直近の先頭に足す (本番なら部屋にある行。12-16 1 回目の問い 1 で欠けていた)
  *   --tools-from: その部屋に足してある道具 (社内 DB など) を、その回だけ読むだけの形で借りる (lh/borrowTools)
  *   --stages: ① 見立て と ④ 確かめ を v2 の前後に足す (段階 2、lh/stages・docs/18 §7.0)。無ければ段階 0 の動き (v2 だけ)
+ *   --no-assess: 案 A (12-18)。① をやめ、前提の決まりを ③ の後ろに足し、④ は決まった条件で確かめる (--stages を含む)
  *   --no-apps: ChatGPT 口座の連携 (codex_apps) を切る (12-16 小野さん「試験で確かめるだけ」)。無ければ本番と同じ
  *   依頼文は投稿のまま書く (`@アシスタント …`)。本番と同じく AI の名前の mention を外したものが依頼になり、投稿の形は直近の行に使う
  *
@@ -28,10 +29,10 @@ import type { ProcessLightV2Args, LightV2ToolResult } from '../agents/lightV2.mt
 import { borrowTools } from './borrowTools.mts';
 import { runStaged, type Ask, type StageLine, type StagedLimits } from './stages.mts';
 
-export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noApps?: boolean; prompt: string }
+export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noAssess?: boolean; noApps?: boolean; prompt: string }
 
 export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
-  let room = '', as = '', asName = '', until: string | undefined, toolsFrom: string | undefined, stages = false, noApps = false;
+  let room = '', as = '', asName = '', until: string | undefined, toolsFrom: string | undefined, stages = false, noAssess = false, noApps = false;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -41,6 +42,7 @@ export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
     else if (a === '--until') until = argv[++i] ?? '';
     else if (a === '--tools-from') toolsFrom = argv[++i] ?? '';
     else if (a === '--stages') stages = true;
+    else if (a === '--no-assess') { stages = true; noAssess = true; }   // ★ 12-18 案 A: ① をやめる (--stages を含む)
     else if (a === '--no-apps') noApps = true;
     else rest.push(a);
   }
@@ -50,7 +52,7 @@ export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
   if (toolsFrom === '') return { error: '--tools-from <部屋の ID> の ID がありません' };
   const prompt = rest.join(' ').trim();
   if (!prompt) return { error: '依頼文が要ります' };
-  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), ...(toolsFrom ? { toolsFrom } : {}), ...(stages ? { stages } : {}), ...(noApps ? { noApps } : {}), prompt };
+  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), ...(toolsFrom ? { toolsFrom } : {}), ...(stages ? { stages } : {}), ...(noAssess ? { noAssess } : {}), ...(noApps ? { noApps } : {}), prompt };
 }
 
 type Post = { kind: 'status'; status: string; message?: string } | { kind: 'message'; content: string };
@@ -161,6 +163,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
       toolsOfLastRun: () => posts.slice(from).flatMap((p) => (p.kind === 'status' && p.status !== 'thinking' && p.status !== 'idle' ? [p.message ?? p.status] : [])),
       now: () => Date.now(),
       ...(d.stageLimits ? { limits: d.stageLimits } : {}),
+      ...(args.noAssess ? { assess: false } : {}),
     });
     answer = r.answer;
     stageLines = r.lines;
@@ -178,7 +181,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     room: args.room, as: args.as, asName: args.asName, ...(args.until ? { until: args.until } : {}),
     ...(borrowed ? { toolsFrom: { room: args.toolsFrom, borrowed: Object.keys(borrowed.servers), skipped: borrowed.skipped } } : {}),
     prompt: args.prompt, at: started.toISOString(), seconds,
-    knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, ...(args.noApps ? { noApps: true } : {}),
+    knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, ...(args.noApps ? { noApps: true } : {}), ...(args.noAssess ? { noAssess: true } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
     tools,
     posts,
@@ -232,7 +235,7 @@ export async function defaultDeps(): Promise<RunDeps> {
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd !== 'run') {
-    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] [--stages] [--no-apps] "依頼文"');
+    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] [--stages | --no-assess] [--no-apps] "依頼文"');
     return 2;
   }
   const a = parseRunArgs(rest);
