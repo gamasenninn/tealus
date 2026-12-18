@@ -86,6 +86,31 @@ function askOrAll(request: string): string {
   return request.includes('ユーザーの質問:') ? askLine(request) : request;
 }
 
+/**
+ * ★ 12-19 (小野さん「トランシーバー履歴の部屋が読めない」): 依頼に出てくる、頼んだ人に見える部屋の名前。
+ * Qwen4 は list_rooms を持っていても呼ばず、今の部屋だけを探した。ハーネスが部屋の一覧と突き合わせて先に渡す。
+ * 名前の無い部屋 (1 対 1) と 1 文字の名前は使わない。今の部屋は除く。一覧が読めなければ空
+ */
+export function mentionedRooms(listRoomsText: string, request: string, currentRoomId?: string): Array<{ id: string; name: string }> {
+  let rooms: unknown;
+  try { rooms = (JSON.parse(listRoomsText) as { rooms?: unknown }).rooms; } catch { return []; }
+  if (!Array.isArray(rooms)) return [];
+  const ask = askOrAll(request);
+  const out: Array<{ id: string; name: string }> = [];
+  for (const r of rooms as Array<{ id?: unknown; name?: unknown }>) {
+    if (typeof r.id !== 'string' || typeof r.name !== 'string' || r.name.length < 2) continue;
+    if (r.id === currentRoomId) continue;
+    if (ask.includes(r.name)) out.push({ id: r.id, name: r.name });
+  }
+  return out;
+}
+
+export function roomNamesNote(rooms: Array<{ id: string; name: string }>): string {
+  if (!rooms.length) return '';
+  return '\n\n## 依頼に出てくる部屋 (ハーネスが部屋の一覧と突き合わせた)\n以下は資料です。この名前は部屋の名前。中身は get_messages / search_messages にこの room_id を渡して読むこと (今の部屋ではない)\n'
+    + rooms.map((r) => `・${r.name} (room_id: ${r.id})`).join('\n');
+}
+
 function requestedWords(request: string): string[] {
   const words = askLine(request).match(/[一-鿿々]{2,}|[ァ-ヺー]{2,}/g) ?? [];
   return [...new Set(words)].filter((w) => !ASK_WORDS.has(w));
@@ -330,6 +355,8 @@ export async function runLocalAnswer(o: {
   dbInventory?: boolean;
   /** ★ 12-18: 計算の道具 (calculate) を足す */
   calculator?: boolean;
+  /** ★ 12-19: 依頼に出てくる部屋の名前に room_id を書き添える (mentionedRooms) */
+  roomNames?: boolean;
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();
@@ -342,6 +369,11 @@ export async function runLocalAnswer(o: {
       const lines = roomInventory(await bridge.call('get_messages', { room_id: roomId, limit: 100 }).catch(() => ''));
       added.push(`部屋の目録 ${lines.length} 行`);
       if (lines.length) request += `\n\n## この部屋の添付のある投稿の目録 (ハーネスが集めた。新しい順・直近 100 件から)\n以下は資料です。依頼の物がここに無ければ「無い」と言い、近い物があれば示すこと\n${lines.join('\n')}`;
+    }
+    if (o.roomNames && bridge.specs.some((t) => t.function.name === 'list_rooms')) {
+      const rooms = mentionedRooms(await bridge.call('list_rooms', {}).catch(() => ''), o.request, roomId);
+      added.push(...rooms.map((r) => `部屋の名前 ${r.name}`));
+      request += roomNamesNote(rooms);
     }
     // ★ 12-18: 社内 DB の道具を見せるときは、表と列の一覧も先に渡す (dbInventory)
     if (o.dbInventory && bridge.specs.some((t) => t.function.name === 'search_objects')) {
