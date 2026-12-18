@@ -13,6 +13,8 @@ import type { ChatMessage, ModelPort, ToolSpec } from './modelPort.mts';
 export interface LoopTools {
   specs: ToolSpec[];
   call: (name: string, args: Record<string, unknown>) => Promise<string>;
+  /** ★ 12-19: 直前の呼び出しで出た画像 (base64) を取り出す。見せない設定なら無い / 空 */
+  takeImages?: () => string[];
 }
 
 export interface LoopStep {
@@ -155,6 +157,8 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         const cut = out.length > maxToolChars ? `${out.slice(0, maxToolChars)}\n…(長いので ${maxToolChars} 字で切りました。全体は ${out.length} 字)` : out;
         s.tools.push({ name, ok: true, chars: out.length, args, head: out.slice(0, 300) });
         messages.push({ role: 'tool', tool_name: name, content: cut });
+        const imgs = o.tools.takeImages?.() ?? [];
+        if (imgs.length) messages.push({ role: 'user', content: `(ハーネスから: 道具「${name}」が返した画像 ${imgs.length} 枚を添えます。中身を読んで答えに使ってください)`, images: imgs });
       } catch (err) {
         s.tools.push({ name, ok: false, args });
         messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」が失敗しました: ${err instanceof Error ? err.message : String(err)}` });

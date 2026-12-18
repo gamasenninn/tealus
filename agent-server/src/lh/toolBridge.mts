@@ -19,7 +19,9 @@ export const LOCAL_DBHUB_TOOLS: readonly string[] = ['execute_sql', 'search_obje
 
 const GET_MESSAGES_MIN_LIMIT = 20;
 
-type Content = { type: string; text?: string; mimeType?: string };
+type Content = { type: string; text?: string; mimeType?: string; data?: string };
+/** ★ 12-19: 1 回の呼び出しで見せる画像の上限 (枠を埋めない) */
+export const VISION_MAX_IMAGES = 3;
 export interface McpLike {
   listTools(): Promise<{ tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }> }>;
   callTool(req: { name: string; arguments: Record<string, unknown> }): Promise<{ content?: Content[]; isError?: boolean }>;
@@ -37,10 +39,10 @@ function fixArgs(name: string, args: Record<string, unknown>): Record<string, un
   return args;
 }
 
-function toText(content: Content[] = []): string {
+function toText(content: Content[] = [], vision = false): string {
   return content.map((c) => {
     if (c.type === 'text') return c.text ?? '';
-    if (c.type === 'image') return `[画像 (${c.mimeType ?? '種類不明'})。中身はこの AI には見られません]`;
+    if (c.type === 'image') return vision && c.data ? `[画像 (${c.mimeType ?? '種類不明'})。下に添えます]` : `[画像 (${c.mimeType ?? '種類不明'})。中身はこの AI には見られません]`;
     return `[${c.type} (中身はこの AI には見られません)]`;
   }).join('\n');
 }
@@ -177,7 +179,7 @@ async function withFullText(reader: McpLike, out: string): Promise<string> {
   return `${out}\n\n(ハーネスから: 当たった ${parts.length} 件の全文を添えます。抜き出しでなく全文 (表の見出しなど) で読むこと)\n${parts.join('\n\n')}`;
 }
 
-export async function bridgeFromClients(entries: Array<{ client: McpLike; allow: readonly string[] }>, opts: { fullText?: boolean } = {}): Promise<Bridge> {
+export async function bridgeFromClients(entries: Array<{ client: McpLike; allow: readonly string[] }>, opts: { fullText?: boolean; vision?: boolean } = {}): Promise<Bridge> {
   const owner = new Map<string, McpLike>();
   const specs: ToolSpec[] = [];
   for (const { client, allow } of entries) {
@@ -189,9 +191,11 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
     }
   }
   const refused: string[] = [];
+  let images: string[] = [];
   return {
     specs,
     refused,
+    takeImages() { const out = images; images = []; return out; },
     async call(name, args) {
       const client = owner.get(name);
       if (!client) {
@@ -200,7 +204,8 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
       }
       const fixed = fixArgs(name, args);
       const r = await client.callTool({ name, arguments: fixed });
-      const text = toText(r.content);
+      const text = toText(r.content, opts.vision);
+      if (opts.vision) images = (r.content ?? []).filter((c) => c.type === 'image' && c.data).map((c) => c.data as string).slice(0, VISION_MAX_IMAGES);
       if (r.isError) return `エラー: ${text}`;
       if (name === 'search_messages') {
         const relaxed = await relaxSearch(client, fixed, text);

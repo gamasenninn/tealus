@@ -15,6 +15,8 @@ export interface ChatMessage {
   tool_calls?: ToolCall[];
   /** role: 'tool' のとき、どの道具の結果か */
   tool_name?: string;
+  /** ★ 12-19 (LH_LOCAL_VISION): 見せる画像 (base64、Ollama の形のまま)。OpenAI 互換の口では data URL に直して送る */
+  images?: string[];
 }
 export interface ToolSpec { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }
 
@@ -138,8 +140,22 @@ function toOpenAiMessages(messages: ChatMessage[]): Array<Record<string, unknown
     if (m.role === 'tool') {
       return { role: 'tool', tool_call_id: pending.shift() ?? `call_orphan_${i}`, content: m.content };
     }
+    if (m.images?.length) {
+      return { role: m.role, content: [
+        { type: 'text', text: m.content },
+        ...m.images.map((d) => ({ type: 'image_url', image_url: { url: `data:${imageMime(d)};base64,${d}` } })),
+      ] };
+    }
     return { role: m.role, content: m.content };
   });
+}
+
+/** base64 の頭で種類を見る (分からなければ jpeg。llama.cpp は中身で読むので種類は目安) */
+function imageMime(b64: string): string {
+  if (b64.startsWith('iVBOR')) return 'image/png';
+  if (b64.startsWith('R0lG')) return 'image/gif';
+  if (b64.startsWith('UklG')) return 'image/webp';
+  return 'image/jpeg';
 }
 
 function fromOpenAiCalls(calls: OaToolCall[] | undefined): ToolCall[] {
