@@ -182,6 +182,13 @@ async function fireWebhooks__inner(eventType: string, roomId: string | null, pay
           payload.room.type = roomResult.rows[0].type;
         }
       }
+      // ★ 12-18 LH「外に出さない」の札 (docs/18 §4.9)。受け手はこの部屋を手元の AI で答え、外の AI には渡さない。
+      //   to_jsonb で読むのは、列が無い (migration 058 の前) ときに SQL を落とさず null にするため
+      const flag = await pool.query<{ ai_local_only: boolean | null }>(
+        `SELECT (to_jsonb(r) ->> 'ai_local_only')::boolean AS ai_local_only FROM rooms r WHERE r.id = $1`,
+        [roomId]
+      );
+      payload.room.ai_local_only = flag.rows[0]?.ai_local_only === true;
       // DM ルームの場合、メンバー名をルーム名として設定
       if (!payload.room.name && payload.room.type === 'direct') {
         const label = await directRoomLabel(roomId);   // 「A ↔ B」(ccIntake と同じものを使う)

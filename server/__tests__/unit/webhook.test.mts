@@ -175,6 +175,37 @@ describe('fireWebhooks — 送り主の権限 (#491)', () => {
   });
 });
 
+// ★ 12-18 LH「外に出さない」の札 (docs/18 §4.9)。受け手 (agent-server) がその部屋は手元の AI で答えるため。
+//   列が無い (migration 前) ときは null が返る SQL にしてあるので、落ちずに false を載せる
+describe('fireWebhooks — 外に出さない部屋の札 (LH)', () => {
+  const { pool } = jest.requireMock('../../src/db/pool.mts') as { pool: { query: jest.Mock } };
+  function routeQueries(flag: boolean | null, found = true) {
+    pool.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM webhooks')) return { rows: [{ id: 'w1', url: 'http://hook.test/x', secret: null }] };
+      if (sql.includes('ai_local_only')) return { rows: found ? [{ ai_local_only: flag }] : [] };
+      return { rows: [] };
+    });
+  }
+  const sentBody = () => JSON.parse(((mockFetch.mock.calls[0] as unknown[])[1] as { body: string }).body);
+  beforeEach(() => { pool.query.mockReset(); });
+
+  it('札のある部屋は room.ai_local_only = true', async () => {
+    routeQueries(true);
+    mockFetchResponses = [{ ok: true, status: 200 }];
+    await fireWebhooks('message.created', 'r1', { message: { id: 'm1' }, room: { id: 'r1', name: '部屋', member_count: 2 } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sentBody().room.ai_local_only).toBe(true);
+  });
+
+  it('札の無い部屋・列が無い (null) ときは false', async () => {
+    routeQueries(null);
+    mockFetchResponses = [{ ok: true, status: 200 }];
+    await fireWebhooks('message.created', 'r1', { message: { id: 'm1' }, room: { id: 'r1', name: '部屋', member_count: 2 } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sentBody().room.ai_local_only).toBe(false);
+  });
+});
+
 describe('fireWebhooks — 届かなかったときの差し込み口 (改善ループ 30)', () => {
   const { pool } = jest.requireMock('../../src/db/pool.mts') as { pool: { query: jest.Mock } };
   const { setWebhookUndeliveredHandler } = jest.requireActual('../../src/services/webhook.mts') as typeof import('../../src/services/webhook.mts');
