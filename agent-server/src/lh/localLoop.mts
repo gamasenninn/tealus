@@ -32,6 +32,8 @@ export interface LoopResult {
   stopped: 'answer' | 'steps' | 'time' | 'error';
   steps: LoopStep[];
   error?: string;
+  /** ★ 12-18: 会話の全部 (localRun の確かめで、読んだ道具の結果を見るため) */
+  messages?: ChatMessage[];
 }
 
 export interface LoopOptions {
@@ -100,9 +102,9 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     try {
       const r = await o.port.chat(messages, [], Math.max(Math.min(stepTimeoutMs, left()), 1_000));
       record(steps.length + 1, r, true);
-      return { answer: text(r.message.content), stopped, steps };
+      return { answer: text(r.message.content), stopped, steps, messages };
     } catch (err) {
-      return { answer: null, stopped: 'error', steps, error: err instanceof Error ? err.message : String(err) };
+      return { answer: null, stopped: 'error', steps, messages, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -113,7 +115,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     try {
       r = await o.port.chat(messages, o.tools.specs, Math.max(Math.min(stepTimeoutMs, room), 1_000));
     } catch (err) {
-      return { answer: null, stopped: 'error', steps, error: err instanceof Error ? err.message : String(err) };
+      return { answer: null, stopped: 'error', steps, messages, error: err instanceof Error ? err.message : String(err) };
     }
     const s = record(n, r);
     const calls = r.message.tool_calls ?? [];
@@ -126,7 +128,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       }
       // ★ 12-18: 道具のあとに空の答え (gemma4:e4b で出た) → 「ここまでで答えて」を 1 回
       if (!text(r.message.content) && usedTool) return finalAnswer('answer');
-      return { answer: text(r.message.content), stopped: 'answer', steps };
+      return { answer: text(r.message.content), stopped: 'answer', steps, messages };
     }
     usedTool = true;
 

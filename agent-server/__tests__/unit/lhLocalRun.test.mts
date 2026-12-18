@@ -1,7 +1,7 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -57,6 +57,22 @@ describe('stripRequestId (12-18 local 2 回目: 依頼の ID を読む投稿と�
     });
   });
 
+  describe('★ 12-18 wordNote: 依頼の言葉が、読んだ投稿に出てこなければ知らせる (朝礼の動画を「夕礼の動画」として議事録にした)', () => {
+    const hist = (body: string) => `{\n  "message_id": "m",\n  "type": "video",\n  "current_content": "${body}" }`;
+
+    it('依頼の漢字・カタカナの言葉が出てこなければ書き添える (動画・議事録などの依頼の言い回しは数えない)', () => {
+      const out = wordNote('ユーザーの質問: 夕礼の動画から議事録を')('get_message_edit_history', {}, hist('朝礼です。売上の方ですね'));
+      expect(out).toMatch(/^\(ハーネスから: 依頼の言葉「夕礼」は、この投稿の中に出てきません/);
+      expect(out).not.toMatch(/「動画」|「議事録」/);
+    });
+
+    it('出てくれば・依頼に言葉が無ければ・ほかの道具なら、そのまま', () => {
+      expect(wordNote('ユーザーの質問: 朝礼の動画から議事録を')('get_message_edit_history', {}, hist('朝礼です'))).toBe(hist('朝礼です'));
+      expect(wordNote('ユーザーの質問: これをまとめて')('get_message_edit_history', {}, hist('x'))).toBe(hist('x'));
+      expect(wordNote('ユーザーの質問: 夕礼の動画')('search_messages', {}, hist('朝礼'))).toBe(hist('朝礼'));
+    });
+  });
+
   it('★ LH_LOCAL_MODEL でモデルを替えられる (空なら既定)', () => {
     expect(localModel({})).toBe(LOCAL_MODEL);
     expect(localModel({ LH_LOCAL_MODEL: ' ' })).toBe(LOCAL_MODEL);
@@ -104,5 +120,33 @@ describe('runLocalAnswer', () => {
     expect(r.answer).toBeNull();
     expect(r.loop.stopped).toBe('error');
     expect(b.closed).toBe(true);
+  });
+});
+
+describe('★ 12-18 checkAnswer: 答えを依頼の条件と突き合わせ、違えば 1 回だけ書き直す (qwen3.5 が朝礼の動画を「夕礼の動画」として議事録にした)', () => {
+  const ask = 'ユーザーの質問: 夕礼の動画から議事録を';
+  const read: ChatMessage[] = [{ role: 'user', content: ask }, { role: 'tool', tool_name: 'get_message_edit_history', content: '朝礼の動画の文字起こし' }, { role: 'assistant', content: '夕礼の議事録です' }];
+  function port(replies: string[], seen: ChatMessage[][] = []): ModelPort {
+    let i = 0;
+    return { model: 'm', async chat(m, tools) { expect(tools).toEqual([]); seen.push(m); return { message: { role: 'assistant', content: replies[i++] }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+  }
+
+  it('合っていれば答えはそのまま', async () => {
+    const r = await checkAnswer({ request: ask, answer: '夕礼の議事録です', messages: read, port: port(['{"ok": true}']) });
+    expect(r).toMatchObject({ answer: '夕礼の議事録です', ok: true, revised: false });
+  });
+
+  it('違えば、何が違うかを添えて道具なしで書き直させる', async () => {
+    const seen: ChatMessage[][] = [];
+    const r = await checkAnswer({ request: ask, answer: '夕礼の議事録です', messages: read, port: port(['考えると… {"ok": false, "problem": "読んだのは朝礼の動画"} です', '夕礼の動画は見つからない。朝礼の動画ならある'], seen) });
+    expect(r).toMatchObject({ answer: '夕礼の動画は見つからない。朝礼の動画ならある', ok: false, problem: '読んだのは朝礼の動画', revised: true });
+    expect(seen[0][0].content).toContain('朝礼の動画の文字起こし');   // 確かめには読んだ物を見せる
+    expect(seen[0][0].content).toContain('夕礼の動画から議事録を');
+    expect(seen[1].at(-1)!.content).toContain('読んだのは朝礼の動画');
+  });
+
+  it('確かめの返事が読めない・書き直しが空なら、元の答えのまま', async () => {
+    expect(await checkAnswer({ request: ask, answer: 'a', messages: read, port: port(['よくわからない']) })).toMatchObject({ answer: 'a', ok: null, revised: false });
+    expect(await checkAnswer({ request: ask, answer: 'a', messages: read, port: port(['{"ok":false,"problem":"p"}', '  ']) })).toMatchObject({ answer: 'a', revised: false });
   });
 });

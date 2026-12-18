@@ -11,7 +11,7 @@
 import { FIXED_DONE_WHEN } from './stages.mts';
 import { todayLine } from '../lib/todayLine.mts';
 import { runLocalLoop, type LoopResult } from './localLoop.mts';
-import type { ModelPort } from './modelPort.mts';
+import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 
 export const LOCAL_MODEL = 'gemma4:e4b';
@@ -68,6 +68,32 @@ export function dateNote(request: string): (name: string, args: Record<string, u
   };
 }
 
+/** 依頼の言い回し (何をしてほしいか・物の種類) は数えない。★ 会社の語は入れない (どの会社でも同じ言い回しだけ) */
+const ASK_WORDS = new Set(['動画', '画像', '写真', '音声', '投稿', '議事録', '文字', '要約', '合計', '金額', '内容', '資料', '部屋', '社内', '作成', '確認', '一覧', '最新', '直近', '予測', '売上']);
+
+/** 依頼の本文の漢字・カタカナの言葉 (2 字以上) */
+function requestedWords(request: string): string[] {
+  const ask = request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? '';
+  const words = ask.replace(/^ユーザーの質問:/, '').match(/[一-鿿々]{2,}|[ァ-ヺー]{2,}/g) ?? [];
+  return [...new Set(words)].filter((w) => !ASK_WORDS.has(w));
+}
+
+/**
+ * ★ 12-18: 依頼の言葉が、読んだ 1 件の投稿の中に出てこなければ知らせる
+ * (qwen3.5:9b が朝礼の動画を「夕礼の動画」として議事録にした。行事の名前のすり替え。dateNote は日付しか見ない)。
+ * 言葉が出てこないだけで同じ物のこともある (文字起こしに「朝礼」と言っていない) ので、決めつけず「中身で確かめて」と書く
+ */
+export function wordNote(request: string): (name: string, args: Record<string, unknown>, out: string) => string {
+  const want = requestedWords(request);
+  return (name, _args, out) => {
+    if (!want.length || !DATED_TOOLS.has(name)) return out;
+    const missing = want.filter((w) => !out.includes(w));
+    if (!missing.length) return out;
+    const list = missing.map((w) => `「${w}」`).join('');
+    return `(ハーネスから: 依頼の言葉${list}は、この投稿の中に出てきません。依頼の物と違うかもしれません。中身で確かめ、違うなら依頼の物として扱わず「依頼の物は見つからない。近い物ならこれがある」と示すこと)\n${out}`;
+  };
+}
+
 export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = []): string {
   return [
     'あなたは社内チャット Tealus のアシスタントです。依頼した人に、日本語で短く答えます。',
@@ -85,7 +111,69 @@ export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = 
   ].join('\n');
 }
 
-export interface LocalRunResult { answer: string | null; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[] }
+export interface CheckResult {
+  answer: string;
+  /** true 合っている / false 違う / null 確かめの返事が読めなかった */
+  ok: boolean | null;
+  problem?: string;
+  revised: boolean;
+  seconds: number;
+}
+
+const CHECK_READ_CHARS = 800;
+const CHECK_READ_TOTAL = 6_000;
+
+/**
+ * ★ 12-18: 答えを依頼の条件と突き合わせ、違えば 1 回だけ書き直す (段取りの ④ 確かめを手元のモデルで、道具なし)。
+ * 書き添え (dateNote) は日付しか見られない。qwen3.5:9b は朝礼の動画を「夕礼の動画」として議事録にした (行事の名前のすり替え)。
+ * 名前の種類を一覧にせず (会社の語を持ち込まない)、「依頼の条件と、読んだ物の条件」をモデルに比べさせる
+ */
+export async function checkAnswer(o: { request: string; answer: string; messages: ChatMessage[]; port: ModelPort; timeoutMs?: number }): Promise<CheckResult> {
+  const t0 = Date.now();
+  const ask = o.request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? o.request.slice(-500);
+  let read = '';
+  for (const m of o.messages) {
+    if (m.role !== 'tool' || read.length >= CHECK_READ_TOTAL) continue;
+    read += `\n--- ${m.tool_name ?? '道具'}\n${m.content.slice(0, CHECK_READ_CHARS)}`;
+  }
+  const prompt = [
+    '次の「依頼」と「答え」を、答えを作るときに「読んだ物」と比べてください。',
+    '見るのは 1 点だけ: 依頼に書かれた条件 (日付・行事や会議の名前・人の名前・物の名前) と、読んだ物の条件が違うのに、答えが違うと言わずに依頼どおりの物として書いていないか。',
+    '違う物を「依頼の物は無いが、近い物ならある」と断って示しているなら合っている。',
+    '返事は JSON を 1 つだけ: {"ok": true} か {"ok": false, "problem": "何が違うかを 1 文で"}',
+    '',
+    `依頼: ${ask.replace(/^ユーザーの質問:\s*/, '')}`,
+    '',
+    `答え:\n${o.answer}`,
+    '',
+    `読んだ物:${read || '\n(道具を使っていない)'}`,
+  ].join('\n');
+  const timeoutMs = o.timeoutMs ?? 60_000;
+  const r = await o.port.chat([{ role: 'user', content: prompt }], [], timeoutMs);
+  const verdict = parseVerdict(r.message.content);
+  if (verdict?.ok !== false) return { answer: o.answer, ok: verdict ? true : null, revised: false, seconds: (Date.now() - t0) / 1000 };
+  const problem = verdict.problem || '依頼の条件と読んだ物が違う';
+  const again = await o.port.chat(
+    [...o.messages, { role: 'user', content: `確かめた結果、直してほしい所があります: ${problem}\n道具は使わずに、答えを書き直してください。依頼の物と違う物は「依頼の物は見つからない。近い物ならこれがある」と、違うことをはっきり書くこと。` }],
+    [],
+    timeoutMs,
+  );
+  const fixed = again.message.content.trim();
+  return { answer: fixed || o.answer, ok: false, problem, revised: Boolean(fixed), seconds: (Date.now() - t0) / 1000 };
+}
+
+function parseVerdict(s: string): { ok: boolean; problem?: string } | null {
+  const m = /\{[^{}]*"ok"[^{}]*\}/.exec(s);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]) as { ok?: unknown; problem?: unknown };
+    return typeof j.ok === 'boolean' ? { ok: j.ok, ...(typeof j.problem === 'string' ? { problem: j.problem } : {}) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface LocalRunResult { answer: string | null; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult }
 
 export async function runLocalAnswer(o: {
   request: string;
@@ -95,6 +183,10 @@ export async function runLocalAnswer(o: {
   date?: Date;
   /** ★ 12-18 A: 前置きの後ろに足す知識 (社内 DB の話のときの organon の SQL の手引き。v2 と同じ条件で本体側が決める) */
   knowledge?: string;
+  /** ★ 12-18: 答えを依頼の条件と突き合わせ、違えば書き直す (checkAnswer) */
+  check?: boolean;
+  /** ★ 12-18: 依頼の言葉が出てこない投稿だと知らせる (wordNote) */
+  wordNote?: boolean;
 }): Promise<LocalRunResult> {
   const bridge = await o.openBridge();
   try {
@@ -108,9 +200,17 @@ export async function runLocalAnswer(o: {
       nudge: LOCAL_NUDGE,
       maxNudges: 2,   // 12-18 fable B: 8 手 × 約 2,400 トークン + 前置きで 32k に収まる見積もり
       instructionsAfterRequest: true,
-      annotate: dateNote(o.request),   // ★ 12-18: 依頼と違う日の投稿だと知らせる
+      // ★ 12-18: 依頼と違う日の投稿だと知らせる (dateNote)。依頼の言葉が出てこない投稿だと知らせる (wordNote、LH_LOCAL_WORDNOTE=1 の試し)
+      annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request) : null),
     });
-    return { answer: loop.answer, loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
+    const base = { loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
+    if (!o.check || !loop.answer || !loop.messages) return { answer: loop.answer, ...base };
+    try {
+      const check = await checkAnswer({ request: o.request, answer: loop.answer, messages: loop.messages, port: o.port });
+      return { answer: check.answer, check, ...base };
+    } catch {
+      return { answer: loop.answer, ...base };   // 確かめが落ちても答えは返す
+    }
   } finally {
     await bridge.close();
   }

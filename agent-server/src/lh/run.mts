@@ -199,6 +199,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
       maxPromptTokens: Math.max(0, ...local.loop.steps.map((s) => s.promptTokens)),
       truncatedSuspect: local.loop.steps.some((s) => s.truncatedSuspect),
       steps: local.loop.steps,
+      ...(local.check ? { check: local.check } : {}),
     } } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
     tools,
@@ -259,6 +260,8 @@ export async function defaultDeps(): Promise<RunDeps> {
       return runLocalAnswer({
         request,
         port,
+        check: process.env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
+        wordNote: process.env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
         ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
         openBridge: async () => {
           const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
