@@ -16,7 +16,7 @@ import { processDeep } from '../agents/deep.mts';
 import { processDeepCodex } from '../agents/deepCodex.mts';
 import { loadLightBackend } from '../agents/lightBackendLoader.mts';
 import { processLightLH } from '../lh/localBackend.mts';
-import { localOnlyRoute } from '../lh/localOnly.mts';
+import { lhCommand, localOnlyRoute } from '../lh/localOnly.mts';
 import { loadOrganonPolysemeForPrompt } from '../lib/organonContext.mts';
 import { partsFor, type RouteId } from '../lib/promptKnowledge.mts';
 import { loadVocabForPrompt } from '../lib/vocabContext.mts';
@@ -460,8 +460,11 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
 
   // ★ 12-18 LH「外に出さない」の札のある部屋 (docs/18 §4.9)。振り分け (外の小さいモデルに聞くことがある)・委譲・ディープより前で分ける。
   //   答えるのは手元の AI だけ。/deep と % (ほかの部屋への頼み) は断る。手元の AI が落ちたら processLightLH が断る (外に落とさない)
-  if (room.ai_local_only === true) {
-    const lo = localOnlyRoute(prompt);
+  //   ★ 12-19: 札が無い部屋でも、先頭に /lh を付けた 1 回だけ同じ道を通す (試すため、小野さん「/LH 今確かめてみたい」)
+  const lhPrompt = lhCommand(prompt);
+  if (room.ai_local_only === true || lhPrompt !== null) {
+    const lo = localOnlyRoute(lhPrompt ?? prompt);
+    if (lhPrompt !== null) logger.info(`[LH] /lh in room ${roomId}`);
     if (lo.kind === 'refuse') {
       logger.info(`[LH] local-only room ${roomId}: refused (${lo.message.slice(0, 30)})`);
       await botApi.pushMessage(roomId, lo.message).catch(() => {});

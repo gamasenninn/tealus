@@ -277,6 +277,31 @@ describe('Dispatcher', () => {
         expect(botApi.pushMessage).toHaveBeenCalledWith('roomN', expect.stringContaining('外に出さない'));
       });
 
+      // ★ 12-19 小野さん「/LH 今確かめてみたい」: 札が無い部屋でも、/lh を付けた 1 回だけ札の部屋と同じ道 (手元の AI だけ・外に落とさない)
+      test.each(['/lh 売上をまとめて', '/LH 売上をまとめて', '/Lh 売上をまとめて'])('★ 札が無くても %s は振り分けを通さず手元の AI へ (/lh は外す)', async (cmd) => {
+        await dispatch({ message: { id: 'm1', content: `@アシスタント ${cmd}`, sender: { id: 'user1' } }, room: { ...room, ai_local_only: false }, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(route).not.toHaveBeenCalled();
+        expect(processLight).not.toHaveBeenCalled();
+        expect(lh()).toHaveBeenCalledTimes(1);
+        expect(lh().mock.calls[0][0].prompt).toContain('売上をまとめて');
+        expect(lh().mock.calls[0][0].prompt).not.toMatch(/\/lh/i);
+      });
+
+      test('★ /lh の後に /deep や % があっても外へは出さない (断る)', async () => {
+        const botApi = require('../../src/lib/botApi');
+        await dispatch({ message: { id: 'm1', content: '@アシスタント /lh /deep 設計して', sender: { id: 'user1' } }, room: { ...room, ai_local_only: false }, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(route).not.toHaveBeenCalled();
+        expect(lh()).not.toHaveBeenCalled();
+        expect(botApi.pushMessage).toHaveBeenCalledWith('roomL', expect.stringContaining('/deep'));
+      });
+
+      test('/lhx のような別の語は /lh として扱わない', async () => {
+        route.mockResolvedValueOnce({ tier: 'light', prompt: '/lhx まとめて' });
+        await dispatch({ message: { id: 'm1', content: '@アシスタント /lhx まとめて', sender: { id: 'user1' } }, room: { ...room, ai_local_only: false }, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(route).toHaveBeenCalled();
+        expect(lh()).not.toHaveBeenCalled();
+      });
+
       test('札の無い部屋は今までどおり (振り分け → 差し替え口)', async () => {
         route.mockResolvedValueOnce({ tier: 'light', prompt: 'まとめて' });
         await dispatch({ message: { id: 'm1', content: '@アシスタント まとめて', sender: { id: 'user1' } }, room: { ...room, ai_local_only: false }, agentId: 'agent1', agentName: 'アシスタント' });

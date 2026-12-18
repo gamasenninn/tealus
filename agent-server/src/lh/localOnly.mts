@@ -21,3 +21,13 @@ export function localOnlyRoute(prompt: string): LocalOnlyRoute {
   if (trimmed.startsWith('/light ')) return { kind: 'lh', prompt: trimmed.slice(7).trim() };
   return { kind: 'lh', prompt: trimmed };
 }
+
+/**
+ * ★ 12-19 小野さん「/LH 今確かめてみたい」: 札が無い部屋でも、先頭の /lh (大小どちらも) を付けた 1 回だけ、
+ * 札の部屋と同じ道 (手元の AI だけ・外に落とさない) を通す。/lh を外した残りを返す。/lh でなければ null
+ */
+export function lhCommand(prompt: string): string | null {
+  const trimmed = prompt.trim().replace(/^(?:@\S+\s+)+/, '');
+  const m = /^\/lh(?:\s+|$)/i.exec(trimmed);
+  return m ? trimmed.slice(m[0].length).trim() : null;
+}
