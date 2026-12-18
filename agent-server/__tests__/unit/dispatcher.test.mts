@@ -17,6 +17,11 @@ jest.mock('../../src/router/index.mts', () => ({
   route: jest.fn(),
 }));
 
+// ★ 12-18 LH「外に出さない」の札のある部屋は手元の AI (docs/18 §4.9)
+jest.mock('../../src/lh/localBackend.mts', () => ({
+  processLightLH: jest.fn().mockResolvedValue('答え'),
+}));
+
 // ★ dotenv は実環境 .env を load して process.env を上書きするため、test 内で no-op 化
 // (= user .env の DEEP_AGENT_PROVIDER=codex 等の dogfood 設定が test 期待値と衝突する事を回避)
 jest.mock('dotenv', () => ({ config: jest.fn() }));
@@ -219,6 +224,66 @@ describe('Dispatcher', () => {
 
       expect(route).toHaveBeenCalled();
       expect(processLight).toHaveBeenCalled();
+    });
+
+    describe('★ 12-18 LH「外に出さない」の札のある部屋 (docs/18 §4.9)', () => {
+      const lh = () => require('../../src/lh/localBackend').processLightLH as jest.Mock;
+      const room = { id: 'roomL', name: '外に出さない部屋', member_count: 5, ai_local_only: true };
+
+      test('★★ 振り分け (外の小さいモデル) を通さず、手元の AI が答える。ライトの差し替え口も呼ばない', async () => {
+        await dispatch({ message: { id: 'm1', content: '@アシスタント 売上をまとめて', sender: { id: 'user1' } }, room, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(route).not.toHaveBeenCalled();
+        expect(processLight).not.toHaveBeenCalled();
+        expect(lh()).toHaveBeenCalledTimes(1);
+        expect(lh().mock.calls[0][0]).toMatchObject({ roomId: 'roomL' });
+        expect(lh().mock.calls[0][0].prompt).toContain('売上をまとめて');
+      });
+
+      test('★ /deep は断る (外の AI を呼ばない)', async () => {
+        const botApi = require('../../src/lib/botApi');
+        await dispatch({ message: { id: 'm1', content: '@アシスタント /deep 設計して', sender: { id: 'user1' } }, room, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(route).not.toHaveBeenCalled();
+        expect(lh()).not.toHaveBeenCalled();
+        expect(botApi.pushMessage).toHaveBeenCalledWith('roomL', expect.stringContaining('/deep'));
+      });
+
+      test('★ ほかの部屋への頼み (%) は委譲を有効にしていても断る', async () => {
+        const botApi = require('../../src/lib/botApi');
+        const before = process.env.ENABLE_CROSS_ROOM_DELEGATION;
+        process.env.ENABLE_CROSS_ROOM_DELEGATION = 'true';
+        try {
+          await dispatch({ message: { id: 'm1', content: '@アシスタント %営業 まとめて', sender: { id: 'user1' } }, room, agentId: 'agent1', agentName: 'アシスタント' });
+        } finally {
+          if (before === undefined) delete process.env.ENABLE_CROSS_ROOM_DELEGATION; else process.env.ENABLE_CROSS_ROOM_DELEGATION = before;
+        }
+        expect(botApi.getRooms).not.toHaveBeenCalled();
+        expect(lh()).not.toHaveBeenCalled();
+        expect(botApi.pushMessage).toHaveBeenCalledWith('roomL', expect.stringContaining('ほかの部屋'));
+      });
+
+      test('★ 札の無い部屋から、札のある部屋への頼み (%) は断る', async () => {
+        const botApi = require('../../src/lib/botApi');
+        botApi.getRooms.mockResolvedValueOnce({ rooms: [{ id: 'roomL', name: '給与', ai_local_only: true }, { id: 'roomN', name: '雑談', ai_local_only: false }] });
+        const before = process.env.ENABLE_CROSS_ROOM_DELEGATION;
+        process.env.ENABLE_CROSS_ROOM_DELEGATION = 'true';
+        try {
+          await dispatch({ message: { id: 'm1', content: '@アシスタント %給与 まとめて', sender: { id: 'user1' } }, room: { id: 'roomN', name: '雑談', member_count: 5 }, agentId: 'agent1', agentName: 'アシスタント' });
+        } finally {
+          if (before === undefined) delete process.env.ENABLE_CROSS_ROOM_DELEGATION; else process.env.ENABLE_CROSS_ROOM_DELEGATION = before;
+        }
+        const { handleDelegation, handleMultiDelegation } = require('../../src/webhook/delegator');
+        expect(handleDelegation).not.toHaveBeenCalled();
+        expect(handleMultiDelegation).not.toHaveBeenCalled();
+        expect(botApi.pushMessage).toHaveBeenCalledWith('roomN', expect.stringContaining('外に出さない'));
+      });
+
+      test('札の無い部屋は今までどおり (振り分け → 差し替え口)', async () => {
+        route.mockResolvedValueOnce({ tier: 'light', prompt: 'まとめて' });
+        await dispatch({ message: { id: 'm1', content: '@アシスタント まとめて', sender: { id: 'user1' } }, room: { ...room, ai_local_only: false }, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(route).toHaveBeenCalled();
+        expect(processLight).toHaveBeenCalled();
+        expect(lh()).not.toHaveBeenCalled();
+      });
     });
 
     // ★ #492 ゲストの便には応答しない (閉じた経路ができるまでの守り)。アシスタントは部屋の外にも届く作りなので

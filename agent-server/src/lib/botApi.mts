@@ -248,8 +248,8 @@ export async function getMessages(roomId: string, limit: number = 20): Promise<u
 /**
  * 参加中のルーム一覧
  */
-export async function getRooms(): Promise<{ rooms?: Array<{ id: string; name: string }> }> {
-  return request('GET', '/bot/rooms') as Promise<{ rooms?: Array<{ id: string; name: string }> }>;
+export async function getRooms(): Promise<{ rooms?: Array<{ id: string; name: string; ai_local_only?: boolean | null }> }> {
+  return request('GET', '/bot/rooms') as Promise<{ rooms?: Array<{ id: string; name: string; ai_local_only?: boolean | null }> }>;
 }
 
 /**

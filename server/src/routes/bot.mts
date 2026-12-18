@@ -1338,6 +1338,8 @@ interface BotRoomRow {
   member_count: number;
   partner_display_name: string | null;
   partner_avatar_url: string | null;
+  /** ★ 12-18 LH「外に出さない」の札 (列が無い間は null) */
+  ai_local_only: boolean | null;
 }
 
 /**
@@ -1351,6 +1353,7 @@ router.get('/rooms', async (req, res) => {
     const result = await pool.query<BotRoomRow>(
       `SELECT r.id, r.type, r.name, r.icon_url, r.created_at,
               (SELECT COUNT(*)::int FROM room_members WHERE room_id = r.id) AS member_count,
+              (to_jsonb(r) ->> 'ai_local_only')::boolean AS ai_local_only,   -- ★ 12-18 LH (docs/18 §4.9)。委譲先が札つきなら断るため。to_jsonb は列が無い間 null にするため
               partner.display_name AS partner_display_name,
               partner.avatar_url AS partner_avatar_url
        FROM rooms r

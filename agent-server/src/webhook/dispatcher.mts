@@ -15,6 +15,8 @@ import { processLightV2 } from '../agents/lightV2.mts';
 import { processDeep } from '../agents/deep.mts';
 import { processDeepCodex } from '../agents/deepCodex.mts';
 import { loadLightBackend } from '../agents/lightBackendLoader.mts';
+import { processLightLH } from '../lh/localBackend.mts';
+import { localOnlyRoute } from '../lh/localOnly.mts';
 import { loadOrganonPolysemeForPrompt } from '../lib/organonContext.mts';
 import { partsFor, type RouteId } from '../lib/promptKnowledge.mts';
 import { loadVocabForPrompt } from '../lib/vocabContext.mts';
@@ -456,11 +458,30 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
   // 名指しがあると判定された時点で agentName は非 null (invariant)
   if (decision.stripMention) prompt = extractPrompt(prompt, agentName!);
 
+  // ★ 12-18 LH「外に出さない」の札のある部屋 (docs/18 §4.9)。振り分け (外の小さいモデルに聞くことがある)・委譲・ディープより前で分ける。
+  //   答えるのは手元の AI だけ。/deep と % (ほかの部屋への頼み) は断る。手元の AI が落ちたら processLightLH が断る (外に落とさない)
+  if (room.ai_local_only === true) {
+    const lo = localOnlyRoute(prompt);
+    if (lo.kind === 'refuse') {
+      logger.info(`[LH] local-only room ${roomId}: refused (${lo.message.slice(0, 30)})`);
+      await botApi.pushMessage(roomId, lo.message).catch(() => {});
+      return;
+    }
+    await updateStatus(agentId, roomId, 'processing');
+    try {
+      const lightReq = await assembleLightRequest({ roomId, message, userPrompt: lo.prompt, workspacePath: context.workspace_path });
+      await processLightLH({ roomId, prompt: lightReq.prompt, workspacePath: context.workspace_path, agentId, knowledge: lightReq.knowledge, dbKnowledge: lightReq.dbKnowledge });
+    } finally {
+      await updateStatus(agentId, roomId, 'idle');
+    }
+    return;
+  }
+
   // #295: `%<room> <task>` 委譲検出 (mention 処理後・route 前)。
   // ENABLE_CROSS_ROOM_DELEGATION フラグ配下、先頭 `%` のメッセージのみ getRooms を引く。
   const delegationEnabled = process.env.ENABLE_CROSS_ROOM_DELEGATION === 'true';
   if (delegationEnabled && prompt.trimStart().startsWith('%')) {
-    let rooms: Array<{ id: string; name: string }> = [];
+    let rooms: Array<{ id: string; name: string; ai_local_only?: boolean | null }> = [];
     try {
       const roomData = await botApi.getRooms();
       rooms = roomData.rooms || [];
@@ -473,6 +494,14 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
       if (!parsed.ok) {
         logger.info(`[delegator] parse failed: reason=${parsed.reason} room ${roomId}`);
         await botApi.pushMessage(roomId, parseErrorMessage(parsed.reason)).catch(() => {});
+        return;
+      }
+
+      // ★ 12-18 LH (docs/18 §4.9): 「外に出さない」の札のある部屋は委譲の先にしない (先で外の AI が中身を読むため)。1 つでも入っていたら全部断る
+      const localOnlyTargets = parsed.targets.filter((t) => rooms.find((r) => r.id === t.id)?.ai_local_only === true);
+      if (localOnlyTargets.length > 0) {
+        logger.info(`[delegator] local-only target refused: ${localOnlyTargets.map((t) => t.id).join(',')} from ${roomId}`);
+        await botApi.pushMessage(roomId, `⚠️ 「${localOnlyTargets.map((t) => t.name).join('・')}」は「外に出さない」部屋なので、ほかの部屋から頼むことはできません。その部屋で直接頼んでください。`).catch(() => {});
         return;
       }
 

@@ -35,6 +35,8 @@ export interface WebhookRoom {
   id: string;
   name?: string | null;
   member_count?: number;
+  /** ★ 12-18 LH「外に出さない」の札 (本体の webhook が載せる、docs/18 §4.9)。true なら手元の AI だけが答える */
+  ai_local_only?: boolean;
 }
 
 export interface WebhookTranscription {
