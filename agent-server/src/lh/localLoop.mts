@@ -1,0 +1,137 @@
+/**
+ * LH 段階 4 (docs/18 §2・§4.3・§7) — 自前のループ。ローカルのモデルで ③ を回す。
+ *
+ * モデル → (道具を呼ぶなら) 道具 → 結果を role:tool で返す → モデル … を、ハーネスが回す。
+ * - 手数 (maxSteps) と秒数 (budgetMs) に上限。尽きたら道具なしで「ここまでで分かったことで答えて」を 1 回だけ
+ *   (小さいモデルは道具を呼び続けることがある。答えなしで終わらせない)
+ * - 知らない道具は呼ばずに「ありません」と返す (許可リストの外を呼ばせない)。道具の失敗は文で返し、便は止めない
+ * - 道具の結果は maxToolChars で切る (8B・32k の枠を道具 1 つで食わない)
+ * ★ モデルの口・道具はこのファイルの外から渡す (どのモデルか・どの道具かを知らない、§6.8)
+ */
+import type { ChatMessage, ModelPort, ToolSpec } from './modelPort.mts';
+
+export interface LoopTools {
+  specs: ToolSpec[];
+  call: (name: string, args: Record<string, unknown>) => Promise<string>;
+}
+
+export interface LoopStep {
+  step: number;
+  seconds: number;
+  promptTokens: number;
+  outputTokens: number;
+  truncatedSuspect: boolean;
+  final?: boolean;
+  /** この手の答えを使わず、道具を呼ぶよう促した */
+  nudged?: boolean;
+  tools: Array<{ name: string; ok: boolean; chars?: number; args?: Record<string, unknown>; /** 結果の頭 300 字 (記録を読むため) */ head?: string }>;
+}
+
+export interface LoopResult {
+  answer: string | null;
+  stopped: 'answer' | 'steps' | 'time' | 'error';
+  steps: LoopStep[];
+  error?: string;
+}
+
+export interface LoopOptions {
+  system: string;
+  request: string;
+  port: ModelPort;
+  tools: LoopTools;
+  now: () => number;
+  maxSteps?: number;
+  budgetMs?: number;
+  /** 最後の (道具なしの) 1 回のために残す分 */
+  finalReserveMs?: number;
+  stepTimeoutMs?: number;
+  maxToolChars?: number;
+  /**
+   * ★ 12-18: まだ道具を 1 つも使っていないのに答えたら、1 回だけこの文で促す (無ければ促さない)。
+   * gemma4:e4b は「確かめます」と書いて道具を呼ばずに止まる (温度 0 で 9 問中 0 回)。促すと 3/3 で検索を呼んだ
+   */
+  nudge?: string;
+  /** 促す回数の上限 (既定 1)。12-18 local 2 回目: 1 回目の促しに「検索します」と書くだけで呼ばない便が 10 問中 4 問 */
+  maxNudges?: number;
+}
+
+const FINAL_ASK = 'ここまでで道具を使うのは終わりです。ここまでに分かったことだけで、依頼への答えを書いてください。確かめられなかったことは、そう書いてください。';
+
+export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
+  const maxSteps = o.maxSteps ?? 8;
+  const budgetMs = o.budgetMs ?? 240_000;
+  const finalReserveMs = o.finalReserveMs ?? 30_000;
+  const stepTimeoutMs = o.stepTimeoutMs ?? 90_000;
+  const maxToolChars = o.maxToolChars ?? 6_000;
+  const start = o.now();
+  const left = () => budgetMs - (o.now() - start);
+  const known = new Set(o.tools.specs.map((s) => s.function.name));
+  const messages: ChatMessage[] = [{ role: 'system', content: o.system }, { role: 'user', content: o.request }];
+  const steps: LoopStep[] = [];
+  let usedTool = false;
+  let nudges = 0;
+
+  const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
+    const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), tools: [] };
+    steps.push(s);
+    return s;
+  };
+  const text = (s: string) => (s.trim() ? s.trim() : null);
+
+  async function finalAnswer(stopped: 'answer' | 'steps' | 'time'): Promise<LoopResult> {
+    messages.push({ role: 'user', content: FINAL_ASK });
+    try {
+      const r = await o.port.chat(messages, [], Math.max(Math.min(stepTimeoutMs, left()), 1_000));
+      record(steps.length + 1, r, true);
+      return { answer: text(r.message.content), stopped, steps };
+    } catch (err) {
+      return { answer: null, stopped: 'error', steps, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  for (let n = 1; n <= maxSteps; n++) {
+    const room = left() - finalReserveMs;
+    if (n > 1 && room <= 0) return finalAnswer('time');
+    let r;
+    try {
+      r = await o.port.chat(messages, o.tools.specs, Math.max(Math.min(stepTimeoutMs, room), 1_000));
+    } catch (err) {
+      return { answer: null, stopped: 'error', steps, error: err instanceof Error ? err.message : String(err) };
+    }
+    const s = record(n, r);
+    const calls = r.message.tool_calls ?? [];
+    if (!calls.length) {
+      if (o.nudge && !usedTool && nudges < (o.maxNudges ?? 1)) {
+        nudges++;
+        s.nudged = true;
+        messages.push({ role: 'assistant', content: r.message.content ?? '' }, { role: 'user', content: o.nudge });
+        continue;
+      }
+      // ★ 12-18: 道具のあとに空の答え (gemma4:e4b で出た) → 「ここまでで答えて」を 1 回
+      if (!text(r.message.content) && usedTool) return finalAnswer('answer');
+      return { answer: text(r.message.content), stopped: 'answer', steps };
+    }
+    usedTool = true;
+
+    messages.push({ role: 'assistant', content: r.message.content ?? '', tool_calls: calls });
+    for (const c of calls) {
+      const name = c.function?.name ?? '';
+      const args = (c.function?.arguments ?? {}) as Record<string, unknown>;
+      if (!known.has(name)) {
+        s.tools.push({ name, ok: false, args });
+        messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」はありません。使える道具: ${[...known].join(', ')}` });
+        continue;
+      }
+      try {
+        const out = await o.tools.call(name, args);
+        const cut = out.length > maxToolChars ? `${out.slice(0, maxToolChars)}\n…(長いので ${maxToolChars} 字で切りました。全体は ${out.length} 字)` : out;
+        s.tools.push({ name, ok: true, chars: out.length, args, head: out.slice(0, 300) });
+        messages.push({ role: 'tool', tool_name: name, content: cut });
+      } catch (err) {
+        s.tools.push({ name, ok: false, args });
+        messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」が失敗しました: ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+  }
+  return finalAnswer('steps');
+}

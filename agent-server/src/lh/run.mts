@@ -28,11 +28,12 @@ import type { WebhookMessage } from '../types.mts';
 import type { ProcessLightV2Args, LightV2ToolResult } from '../agents/lightV2.mts';
 import { borrowTools } from './borrowTools.mts';
 import { runStaged, type Ask, type StageLine, type StagedLimits } from './stages.mts';
+import type { LocalRunResult } from './localRun.mts';
 
-export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noAssess?: boolean; noApps?: boolean; prompt: string }
+export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noAssess?: boolean; local?: boolean; noApps?: boolean; prompt: string }
 
 export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
-  let room = '', as = '', asName = '', until: string | undefined, toolsFrom: string | undefined, stages = false, noAssess = false, noApps = false;
+  let room = '', as = '', asName = '', until: string | undefined, toolsFrom: string | undefined, stages = false, noAssess = false, local = false, noApps = false;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -44,15 +45,17 @@ export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
     else if (a === '--stages') stages = true;
     else if (a === '--no-assess') { stages = true; noAssess = true; }   // ★ 12-18 案 A: ① をやめる (--stages を含む)
     else if (a === '--no-apps') noApps = true;
+    else if (a === '--local') local = true;   // ★ 12-18 段階 4 1 周目: ③ を手元の Ollama で (lh/localRun)
     else rest.push(a);
   }
   if (!room) return { error: '--room <部屋の ID> が要ります' };
   if (!as) return { error: '--as <利用者の ID> が要ります (頼んだ人に絞らないと走らせません)' };
   if (until === '') return { error: '--until <投稿 ID> の ID がありません' };
   if (toolsFrom === '') return { error: '--tools-from <部屋の ID> の ID がありません' };
+  if (local && stages) return { error: '--local は --stages / --no-assess と一緒には使えません (段階 4 の 1 周目は ③ だけ)' };
   const prompt = rest.join(' ').trim();
   if (!prompt) return { error: '依頼文が要ります' };
-  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), ...(toolsFrom ? { toolsFrom } : {}), ...(stages ? { stages } : {}), ...(noAssess ? { noAssess } : {}), ...(noApps ? { noApps } : {}), prompt };
+  return { room, as, asName: asName || '試験', ...(until ? { until } : {}), ...(toolsFrom ? { toolsFrom } : {}), ...(stages ? { stages } : {}), ...(noAssess ? { noAssess } : {}), ...(local ? { local } : {}), ...(noApps ? { noApps } : {}), prompt };
 }
 
 type Post = { kind: 'status'; status: string; message?: string } | { kind: 'message'; content: string };
@@ -72,6 +75,8 @@ export interface RunDeps {
   cancelRun: (roomId: string) => void;
   /** 試験用: 枠を差し替える */
   stageLimits?: StagedLimits;
+  /** ★ 12-18 --local: ③ を手元のモデルで。鍵の URL (中継) と借りた道具 (読むだけの dbhub) を渡す */
+  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>> }) => Promise<LocalRunResult>;
   /** ① ④ のモデルの口 (道具なし)。--stages のときだけ使う */
   ask: (workingDirectory: string) => Ask;
   recordRoot: string;
@@ -120,7 +125,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   await d.warm();
   const posts: Post[] = [];
   // ★ 12-17 (§7.0.1 の 2): ③ の道具の名前と成否 (何回目の ③ か付き)。前提が崩れる問いで「何を読んで何が失敗したか」を記録から追うため
-  const tools: Array<{ run: number } & LightV2ToolResult> = [];
+  const tools: Array<{ run: number } & (LightV2ToolResult | { kind: 'local'; name: string; ok: boolean })> = [];
   let runNo = 0;
   const output = {
     pushStatus: async (_roomId: string, status: string, msg?: string) => { posts.push({ kind: 'status', status, ...(msg !== undefined ? { message: msg } : {}) }); },
@@ -144,7 +149,14 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   })));
   let answer: string | null;
   let stageLines: StageLine[] | undefined;
-  if (args.stages) {
+  let local: LocalRunResult | undefined;
+  if (args.local) {
+    if (!d.runLocal) throw new Error('--local の口がありません');
+    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>> });
+    answer = local.answer;
+    for (const s of local.loop.steps) for (const t of s.tools) tools.push({ run: 1, kind: 'local', name: t.name, ok: t.ok });
+    if (answer) await output.pushMessage(args.room, answer);
+  } else if (args.stages) {
     // ★ ④ は道具の結果を見られないので、③ が道具を使ったか (途中表示の「考え中」「空に戻す」以外) を渡す (12-16 2 回目: 道具で読んだ答えを「根拠の無い言い切り」にしていた)
     let from = 0;
     const r = await runStaged(req.prompt, {
@@ -182,6 +194,12 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
     ...(borrowed ? { toolsFrom: { room: args.toolsFrom, borrowed: Object.keys(borrowed.servers), skipped: borrowed.skipped } } : {}),
     prompt: args.prompt, at: started.toISOString(), seconds,
     knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, ...(args.noApps ? { noApps: true } : {}), ...(args.noAssess ? { noAssess: true } : {}),
+    ...(local ? { local: {
+      model: local.model, stopped: local.loop.stopped, ...(local.loop.error ? { error: local.loop.error } : {}), refused: local.refused, shown: local.shown ?? [],
+      maxPromptTokens: Math.max(0, ...local.loop.steps.map((s) => s.promptTokens)),
+      truncatedSuspect: local.loop.steps.some((s) => s.truncatedSuspect),
+      steps: local.loop.steps,
+    } } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
     tools,
     posts,
@@ -227,6 +245,38 @@ export async function defaultDeps(): Promise<RunDeps> {
     },
     cancelRun: (roomId) => { lightRegistry.cancel(roomId); },
     ask: (workingDirectory) => (prompt, schema, timeoutMs) => askCodexNoTools(prompt, schema, timeoutMs, { workingDirectory }),
+    // ★ 12-18 段階 4 1 周目 (docs/18 §7 の段階 4): ③ を手元の Ollama で。CLI から直接呼ぶ (agent-server の口に並ぶのは段階 5、§4.7)
+    runLocal: async ({ request, keyUrl, borrowed }) => {
+      const { makeOllamaPort } = await import('./modelPort.mts');
+      const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
+      const { runLocalAnswer, LOCAL_MODEL, LOCAL_NUM_CTX } = await import('./localRun.mts');
+      const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
+      const { agentChildEnv } = await import('../lib/childEnv.mts');
+      const port = makeOllamaPort({ baseUrl: process.env.OLLAMA_URL || 'http://127.0.0.1:11434', model: LOCAL_MODEL, numCtx: LOCAL_NUM_CTX, keepAlive: '30m' });
+      return runLocalAnswer({
+        request,
+        port,
+        openBridge: async () => {
+          const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
+          try {
+            // ★ tealusMcpToolEnv() (画像生成・PDF の vision の外の鍵) は渡さない = 外へ出る道を閉じる (fable A4)。TEALUS_FILE_ROOT も渡さない (send_file を出さない)
+            if (!config.TEALUS_BOT_ID || !config.TEALUS_BOT_PASS) throw new Error('TEALUS_BOT_ID / TEALUS_BOT_PASS が無いので tealus の道具を起こせません');
+            const launch = tealusMcpLaunch();
+            opened.push({ client: await connectStdio('tealus', { ...launch, env: { ...agentChildEnv(), TEALUS_API_URL: keyUrl, TEALUS_USER_ID: config.TEALUS_BOT_ID ?? '', TEALUS_PASSWORD: config.TEALUS_BOT_PASS ?? '' } }), allow: LOCAL_TEALUS_TOOLS });
+            for (const [name, def] of Object.entries(borrowed)) {
+              const command = String(def.command ?? '');
+              const dargs = Array.isArray(def.args) ? def.args.map(String) : [];
+              const env = (def.env ?? {}) as Record<string, string>;
+              opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...env } }), allow: LOCAL_DBHUB_TOOLS });
+            }
+            return await bridgeFromClients(opened);
+          } catch (err) {
+            await Promise.allSettled(opened.map((o) => o.client.close()));
+            throw err;
+          }
+        },
+      });
+    },
     recordRoot: path.join(os.homedir(), '.tealus', 'local-harness'),
     now: () => new Date(),
   };
@@ -235,7 +285,7 @@ export async function defaultDeps(): Promise<RunDeps> {
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd !== 'run') {
-    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] [--stages | --no-assess] [--no-apps] "依頼文"');
+    console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] [--stages | --no-assess | --local] [--no-apps] "依頼文"');
     return 2;
   }
   const a = parseRunArgs(rest);

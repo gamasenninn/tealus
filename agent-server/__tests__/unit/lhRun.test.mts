@@ -264,6 +264,45 @@ describe('runOnce', () => {
     expect(meta.stages.map((l: { stage: string }) => l.stage)).toEqual(['run', 'check']);
   });
 
+  describe('★ 12-18 段階 4 1 周目: --local (③ をローカルのモデルで)', () => {
+    it('--local を読む。--stages / --no-assess とは一緒に使えない', () => {
+      expect(parseRunArgs(['--room', ROOM, '--as', AS, '--local', 'x'])).toMatchObject({ local: true, prompt: 'x' });
+      expect(parseRunArgs(['--room', ROOM, '--as', AS, '--local', '--stages', 'x'])).toEqual({ error: expect.stringMatching(/--local/) });
+      expect(parseRunArgs(['--room', ROOM, '--as', AS, '--no-assess', '--local', 'x'])).toEqual({ error: expect.stringMatching(/--local/) });
+    });
+
+    it('v2 (processLight) を呼ばず runLocal に、鍵の URL・組み立てた依頼・借りた道具を渡す。答えは出口へ・meta.json に local', async () => {
+      const got: Array<Record<string, unknown>> = [];
+      let v2 = false;
+      const { d } = deps({
+        processLight: async () => { v2 = true; return 'v2'; },
+        runLocal: async (a) => {
+          got.push(a as unknown as Record<string, unknown>);
+          return {
+            answer: 'ローカルの答え', model: 'gemma4:e4b', refused: ['send_message'],
+            loop: { answer: 'ローカルの答え', stopped: 'answer', steps: [{ step: 1, seconds: 1.5, promptTokens: 900, outputTokens: 30, truncatedSuspect: false, tools: [{ name: 'list_rooms', ok: true, chars: 10, args: {} }] }] },
+          };
+        },
+      });
+      const r = await runOnce({ ...args, local: true }, d);
+      expect(v2).toBe(false);
+      expect(got[0]).toMatchObject({ request: '<<依頼文>>', keyUrl: 'http://127.0.0.1:4000/tealus-scoped/KEY', borrowed: {} });
+      expect(r.answer).toBe('ローカルの答え');
+      expect(r.posts).toEqual([{ kind: 'message', content: 'ローカルの答え' }]);
+      const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
+      expect(meta.local).toMatchObject({ model: 'gemma4:e4b', stopped: 'answer', refused: ['send_message'], maxPromptTokens: 900, truncatedSuspect: false });
+      expect(meta.local.steps).toHaveLength(1);
+      expect(meta.tools).toEqual([{ run: 1, kind: 'local', name: 'list_rooms', ok: true }]);
+    });
+
+    it('★ 鍵の取得とメンバーの確かめは --local でも先 (別の入口を作らない、fable A7)', async () => {
+      let called = false;
+      const { d } = deps({ isRoomMember: async () => false, runLocal: async () => { called = true; throw new Error('呼ばれない'); } });
+      await expect(runOnce({ ...args, local: true }, d)).rejects.toThrow(/メンバーではない/);
+      expect(called).toBe(false);
+    });
+  });
+
   it('--stages が無ければ ask を呼ばない (段階 0 の動きのまま)', async () => {
     const { d } = deps();
     const r = await runOnce(args, d);
