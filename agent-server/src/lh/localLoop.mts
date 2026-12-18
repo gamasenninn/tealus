@@ -58,6 +58,14 @@ export interface LoopOptions {
    * (12-18 の調べ: 指示を依頼の後ろに置くと 3/3 呼んだ。system の役では 0〜2/3。DB の手引き 1 万トークンを載せると促しても呼ばなかった)
    */
   instructionsAfterRequest?: boolean;
+  /** ★ 12-18: 道具の結果にハーネスの書き添えを足す (例: 依頼と違う日の投稿だと知らせる。localRun の dateNote) */
+  annotate?: (name: string, args: Record<string, unknown>, out: string) => string;
+}
+
+/** 引数の並びによらない呼び出しの鍵 (同じ呼び出しのくり返しを見分ける) */
+function callKey(name: string, args: Record<string, unknown>): string {
+  const sorted = Object.keys(args).sort().map((k) => [k, args[k]]);
+  return `${name}:${JSON.stringify(sorted)}`;
 }
 
 const SEP = '\n\n---\n\n';
@@ -78,6 +86,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const steps: LoopStep[] = [];
   let usedTool = false;
   let nudges = 0;
+  const called = new Set<string>();
 
   const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
     const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), tools: [] };
@@ -130,8 +139,17 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」はありません。使える道具: ${[...known].join(', ')}` });
         continue;
       }
+      // ★ 12-18: まったく同じ呼び出しは呼ばない (qwen3.5:9b が同じ検索を 6 回くり返して手数切れ)
+      const key = callKey(name, args);
+      if (called.has(key)) {
+        s.tools.push({ name, ok: false, args, head: 'repeat' });
+        messages.push({ role: 'tool', tool_name: name, content: `(ハーネスから: さっきと同じ呼び出しです。結果は変わりません。別の言葉・別の道具で探すか、ここまでで分かったことで答えてください)` });
+        continue;
+      }
+      called.add(key);
       try {
-        const out = await o.tools.call(name, args);
+        const raw = await o.tools.call(name, args);
+        const out = o.annotate ? o.annotate(name, args, raw) : raw;
         const cut = out.length > maxToolChars ? `${out.slice(0, maxToolChars)}\n…(長いので ${maxToolChars} 字で切りました。全体は ${out.length} 字)` : out;
         s.tools.push({ name, ok: true, chars: out.length, args, head: out.slice(0, 300) });
         messages.push({ role: 'tool', tool_name: name, content: cut });

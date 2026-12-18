@@ -77,6 +77,26 @@ describe('runLocalLoop', () => {
     expect(r.answer).toBe('おわり');
   });
 
+  it('★ 12-18 まったく同じ呼び出しのくり返しは呼ばずに「さっきと同じ」と返す (qwen3.5 が同じ検索を 6 回)', async () => {
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+    const call = { function: { name: 'list_rooms', arguments: { q: 'a', limit: 5 } } };
+    const same = { function: { name: 'list_rooms', arguments: { limit: 5, q: 'a' } } };
+    await runLocalLoop({ system: 's', request: 'r', port: scripted([{ content: '', tool_calls: [call] }, { content: '', tool_calls: [same] }, { content: '答え' }], seen), tools: tools(undefined, calls), now: clock().now });
+    expect(calls).toHaveLength(1);
+    expect(seen[2].messages.at(-1)!.content).toMatch(/ハーネスから.*さっきと同じ呼び出し/);
+  });
+
+  it('★ 12-18 annotate: 道具の結果にハーネスの書き添えを足せる', async () => {
+    const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+    await runLocalLoop({
+      system: 's', request: 'r', now: clock().now, tools: tools(),
+      port: scripted([{ content: '', tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] }, { content: '答え' }], seen),
+      annotate: (name, _args, out) => `(注: ${name})\n${out}`,
+    });
+    expect(seen[1].messages.at(-1)!.content).toBe('(注: list_rooms)\n部屋A, 部屋B');
+  });
+
   it('★ 道具の結果が長ければ切って、切ったと書く', async () => {
     const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
     await runLocalLoop({

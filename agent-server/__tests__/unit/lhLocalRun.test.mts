@@ -1,7 +1,7 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, LOCAL_MODEL } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -36,10 +36,38 @@ describe('stripRequestId (12-18 local 2 回目: 依頼の ID を読む投稿と�
     expect(stripRequestId(req)).toBe('- [12-18 12:46 G ★今回の依頼] @アシスタント 依頼\n- [12-16 11:21 C id=8d2e4967-0eaf] 前の投稿');
   });
 
+  describe('★ 12-18 dateNote: 依頼の日付と違う日の投稿を読んだら知らせる (qwen3.5 が 12/16 の動画を 12/10 として議事録にした)', () => {
+    const req = '- [12-16 11:12 C id=x] 前の投稿\n\nユーザーの質問: 12月10日の朝礼の動画から議事録を作って';
+    const hist = (d: string) => `{\n  "message_id": "m",\n  "created_at_local": "${d} 11:12 (Asia/Tokyo)",\n  "current_content": "..." }`;
+
+    it('依頼の日付と違えば書き添える', () => {
+      const out = dateNote(req)('get_message_edit_history', {}, hist('2026-12-16'));
+      expect(out).toMatch(/^\(ハーネスから: この投稿は 12月16日 の物です。依頼の日付 \(12月10日\) とは違います/);
+      expect(out.endsWith(hist('2026-12-16'))).toBe(true);
+    });
+
+    it('同じ日なら・依頼に日付が無ければ・ほかの道具なら、そのまま', () => {
+      expect(dateNote(req)('get_message_edit_history', {}, hist('2026-12-10'))).toBe(hist('2026-12-10'));
+      expect(dateNote('ユーザーの質問: 朝礼の議事録')('get_message_edit_history', {}, hist('2026-12-16'))).toBe(hist('2026-12-16'));
+      expect(dateNote(req)('search_messages', {}, hist('2026-12-16'))).toBe(hist('2026-12-16'));
+    });
+
+    it('依頼の日付は「ユーザーの質問」の行から取る (直近の一覧の日付は数えない)・M/D の形も読む', () => {
+      expect(dateNote('- [12-16 11:12 C id=x] 12/16 の朝礼\n\nユーザーの質問: 12/9 の納品機')('get_message_edit_history', {}, hist('2026-12-16'))).toMatch(/依頼の日付 \(12月9日\)/);
+    });
+  });
+
   it('★ LH_LOCAL_MODEL でモデルを替えられる (空なら既定)', () => {
     expect(localModel({})).toBe(LOCAL_MODEL);
     expect(localModel({ LH_LOCAL_MODEL: ' ' })).toBe(LOCAL_MODEL);
     expect(localModel({ LH_LOCAL_MODEL: 'qwen3.5:9b' })).toBe('qwen3.5:9b');
+  });
+
+  it('★ LH_LOCAL_NUM_CTX で枠を替えられる (読めない・小さすぎるなら既定)', () => {
+    expect(localNumCtx({})).toBe(32768);
+    expect(localNumCtx({ LH_LOCAL_NUM_CTX: '16384' })).toBe(16384);
+    expect(localNumCtx({ LH_LOCAL_NUM_CTX: 'x' })).toBe(32768);
+    expect(localNumCtx({ LH_LOCAL_NUM_CTX: '100' })).toBe(32768);
   });
 
   it('依頼の投稿 ID だけを外し、ほかは変えない', () => {
