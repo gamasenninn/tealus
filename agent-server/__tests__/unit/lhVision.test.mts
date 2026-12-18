@@ -88,7 +88,7 @@ describe('makeOpenAiPort の画像', () => {
   });
 });
 
-import { localSystemPrompt, imageRequirement } from '../../src/lh/localRun.mts';
+import { localSystemPrompt, imageRequirement, calcRequirement } from '../../src/lh/localRun.mts';
 
 describe('画像を見せるときの指示と促し (12-19: 指示が「画像は見られない」のままで、目があっても取りに行かなかった)', () => {
   it('既定の指示は今までどおり「画像の中身は見られない」', () => {
@@ -118,7 +118,7 @@ describe('runLocalLoop の requiredTool', () => {
   };
   it('ほかの道具を使っていても、決めた道具を呼ばずに答えたら 1 回だけ促す', async () => {
     const seen: ChatMessage[][] = [];
-    const r = await runLocalLoop({ system: 's', request: 'q', tools, now: () => 0, requiredTool: { name: 'get_message_media', nudge: '<<画像を取って>>' }, port: port([
+    const r = await runLocalLoop({ system: 's', request: 'q', tools, now: () => 0, requiredTools: [{ name: 'get_message_media', nudge: '<<画像を取って>>' }], port: port([
       { role: 'assistant', content: '', tool_calls: [{ function: { name: 'search_messages', arguments: {} } }] },
       { role: 'assistant', content: '見えません' },
       { role: 'assistant', content: '見えません2' },
@@ -128,11 +128,45 @@ describe('runLocalLoop の requiredTool', () => {
   });
   it('決めた道具を呼んでいれば促さない', async () => {
     const seen: ChatMessage[][] = [];
-    const r = await runLocalLoop({ system: 's', request: 'q', tools, now: () => 0, requiredTool: { name: 'get_message_media', nudge: '<<画像を取って>>' }, port: port([
+    const r = await runLocalLoop({ system: 's', request: 'q', tools, now: () => 0, requiredTools: [{ name: 'get_message_media', nudge: '<<画像を取って>>' }], port: port([
       { role: 'assistant', content: '', tool_calls: [{ function: { name: 'get_message_media', arguments: {} } }] },
       { role: 'assistant', content: '読めました' },
     ], seen) });
     expect(r.answer).toBe('読めました');
     expect(seen).toHaveLength(2);
+  });
+});
+
+describe('合計の計算を calculate に (12-19: 画像から読んだ 6 つの数を暗算で足して外した)', () => {
+  it('計算の道具があって、依頼が合計・総額・合わせて・計算なら calculate を促す。それ以外は無し', () => {
+    expect(calcRequirement('12月9日の納品機詳細の画像の合計金額', true)).toMatchObject({ name: 'calculate' });
+    expect(calcRequirement('見積を合わせていくら', true)?.nudge).toMatch(/calculate/);
+    expect(calcRequirement('12月9日の納品機詳細の画像の合計金額', false)).toBeUndefined();
+    expect(calcRequirement('目標っていくらに変えたっけ', true)).toBeUndefined();
+  });
+  it('見るのは「ユーザーの質問:」の行だけ (部屋の直近に画像や合計の投稿があっても促さない)', () => {
+    const full = ['## この部屋の直近', '- [12-16 Claude image] 画像の合計', '', 'ユーザーの質問: 1人2,000円を27万人に配るといくら'].join('\n');
+    expect(imageRequirement(full, true)).toBeUndefined();
+    expect(calcRequirement(full, true)).toBeUndefined();
+    expect(imageRequirement(['## 直近', '- 売上', '', 'ユーザーの質問: この写真の値段'].join('\n'), true)).toMatchObject({ name: 'get_message_media' });
+  });
+  it('決めた道具が 2 つなら、呼んでいない方を順に 1 回ずつ促す', async () => {
+    const seen: ChatMessage[][] = [];
+    let i = 0;
+    const replies: ChatMessage[] = [
+      { role: 'assistant', content: 'a' },
+      { role: 'assistant', content: '', tool_calls: [{ function: { name: 'get_message_media', arguments: {} } }] },
+      { role: 'assistant', content: 'b' },
+      { role: 'assistant', content: 'c' },
+    ];
+    const port: ModelPort = { model: 'f', async chat(m) { seen.push(m.map((x) => ({ ...x }))); return { message: replies[Math.min(i++, replies.length - 1)], model: 'f', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+    const tools: LoopTools = {
+      specs: ['get_message_media', 'calculate'].map((n) => ({ type: 'function' as const, function: { name: n, description: '', parameters: { type: 'object', properties: {} } } })),
+      async call() { return 'ok'; },
+    };
+    const r = await runLocalLoop({ system: 's', request: 'q', tools, port, now: () => 0, requiredTools: [{ name: 'get_message_media', nudge: '<<画像>>' }, { name: 'calculate', nudge: '<<計算>>' }] });
+    expect(seen[1].at(-1)).toMatchObject({ content: '<<画像>>' });
+    expect(seen[3].at(-1)).toMatchObject({ content: '<<計算>>' });
+    expect(r.answer).toBe('c');
   });
 });

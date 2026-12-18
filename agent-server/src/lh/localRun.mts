@@ -76,9 +76,18 @@ const ASK_WORDS = new Set(['動画', '画像', '写真', '音声', '投稿', '�
 const DB_ASK_WORDS = new Set(['社内', '在庫', '教']);
 
 /** 依頼の本文の漢字・カタカナの言葉 (2 字以上) */
+/** 依頼した人の言葉 (「ユーザーの質問:」の行)。部屋の直近などの資料は含めない */
+function askLine(request: string): string {
+  return (request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? '').replace(/^ユーザーの質問:/, '');
+}
+
+/** 「ユーザーの質問:」の行があればそこだけ、無ければ全体 (CLI の素の依頼) */
+function askOrAll(request: string): string {
+  return request.includes('ユーザーの質問:') ? askLine(request) : request;
+}
+
 function requestedWords(request: string): string[] {
-  const ask = request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? '';
-  const words = ask.replace(/^ユーザーの質問:/, '').match(/[一-鿿々]{2,}|[ァ-ヺー]{2,}/g) ?? [];
+  const words = askLine(request).match(/[一-鿿々]{2,}|[ァ-ヺー]{2,}/g) ?? [];
   return [...new Set(words)].filter((w) => !ASK_WORDS.has(w));
 }
 
@@ -100,8 +109,14 @@ export function wordNote(request: string): (name: string, args: Record<string, u
 
 /** ★ 12-19: 目 (LH_LOCAL_VISION) があるとき、画像の依頼で必ず呼ばせる道具と促し。指示を替えても呼ばない回があるので、ループでも 1 回促す */
 export function imageRequirement(request: string, vision: boolean): { name: string; nudge: string } | undefined {
-  if (!vision || !/画像|写真|スクショ|スクリーンショット/.test(request)) return undefined;
+  if (!vision || !/画像|写真|スクショ|スクリーンショット/.test(askOrAll(request))) return undefined;
   return { name: 'get_message_media', nudge: '依頼は画像のことです。まだ画像を取っていません。get_message_media で画像を取ってから答えてください (取った画像はこの AI が見られます)。' };
+}
+
+/** ★ 12-19: 合計などの計算の依頼で calculate を促す (画像から読んだ 6 つの数を暗算で足して外した)。「いくら」だけでは促さない (目標の額を聞く問いがある) */
+export function calcRequirement(request: string, calculator: boolean): { name: string; nudge: string } | undefined {
+  if (!calculator || !/合計|総額|合わせて|足す|足し|計算/.test(askOrAll(request))) return undefined;
+  return { name: 'calculate', nudge: '依頼は数の計算です。まだ calculate を使っていません。答えに出す合計や計算は、道具の結果で読んだ数を calculate に渡して出してください (暗算しない)。' };
 }
 
 export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = [], opts: { vision?: boolean } = {}): string {
@@ -342,7 +357,7 @@ export async function runLocalAnswer(o: {
     }
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),
-      requiredTool: imageRequirement(o.request, o.vision === true),
+      requiredTools: [imageRequirement(o.request, o.vision === true), calcRequirement(o.request, o.calculator === true)].filter((t): t is { name: string; nudge: string } => !!t),
       request,
       port: o.port,
       tools: bridge,
