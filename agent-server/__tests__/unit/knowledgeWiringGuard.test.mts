@@ -48,7 +48,7 @@ describe('#439 Step 4 ① — 知識 loader を直接 import してよい file',
   const ALLOWED = [
     'agents/light.mts', // 経路 lightV1 (★ partsFor 経由で使う)
     'agents/lightV2.mts', // 経路 lightV2
-    'lh/run.mts', // 経路 lhLocal (12-18 LH 段階 4 の CLI。試験だけ)
+    'lh/localBackend.mts', // 経路 lhLocal (12-18 LH の手元の AI。CLI と差し替え口 'lh' の両方)
     'lib/organonContext.mts', // loader 本体
     'lib/systemPrompt.mts', // loader 本体 (★ #439 Step 5 で 2 か所の重複を 1 本に)
     'lib/vocabContext.mts', // loader 本体
@@ -97,6 +97,7 @@ describe('#439 Step 4 ② — agent を起動する入口', () => {
     'agents/light.mts',
     'agents/lightCustomExample.mts', // ★ 自作 backend の見本 (知識配線は契約外)
     'agents/lightV2.mts',
+    'lh/localBackend.mts', // ★ 12-18 差し替え口 'lh' (手元の AI)。知識は partsFor('lhLocal') で ① にも載っている
   ];
 
   it('process* の入口が凍結したリストと一致する', () => {

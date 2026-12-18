@@ -248,47 +248,8 @@ export async function defaultDeps(): Promise<RunDeps> {
     cancelRun: (roomId) => { lightRegistry.cancel(roomId); },
     ask: (workingDirectory) => (prompt, schema, timeoutMs) => askCodexNoTools(prompt, schema, timeoutMs, { workingDirectory }),
     // ★ 12-18 段階 4 1 周目 (docs/18 §7 の段階 4): ③ を手元の Ollama で。CLI から直接呼ぶ (agent-server の口に並ぶのは段階 5、§4.7)
-    runLocal: async ({ request, keyUrl, borrowed, dbKnowledge }) => {
-      const { makeOllamaPort } = await import('./modelPort.mts');
-      const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
-      const { runLocalAnswer, localModel, localNumCtx } = await import('./localRun.mts');
-      const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
-      const { agentChildEnv } = await import('../lib/childEnv.mts');
-      const port = makeOllamaPort({ baseUrl: process.env.OLLAMA_URL || 'http://127.0.0.1:11434', model: localModel(), numCtx: localNumCtx(), keepAlive: '30m' });
-      // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
-      const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
-      const { partsFor } = await import('../lib/promptKnowledge.mts');
-      return runLocalAnswer({
-        request,
-        port,
-        check: process.env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
-        wordNote: process.env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
-        inventory: process.env.LH_LOCAL_INVENTORY === '1',   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
-        calculator: process.env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
-        dbInventory: process.env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
-        ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
-        openBridge: async () => {
-          const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
-          try {
-            // ★ tealusMcpToolEnv() (画像生成・PDF の vision の外の鍵) は渡さない = 外へ出る道を閉じる (fable A4)。TEALUS_FILE_ROOT も渡さない (send_file を出さない)
-            if (!config.TEALUS_BOT_ID || !config.TEALUS_BOT_PASS) throw new Error('TEALUS_BOT_ID / TEALUS_BOT_PASS が無いので tealus の道具を起こせません');
-            const launch = tealusMcpLaunch();
-            opened.push({ client: await connectStdio('tealus', { ...launch, env: { ...agentChildEnv(), TEALUS_API_URL: keyUrl, TEALUS_USER_ID: config.TEALUS_BOT_ID ?? '', TEALUS_PASSWORD: config.TEALUS_BOT_PASS ?? '' } }), allow: LOCAL_TEALUS_TOOLS });
-            for (const [name, def] of Object.entries(borrowed)) {
-              const command = String(def.command ?? '');
-              const dargs = Array.isArray(def.args) ? def.args.map(String) : [];
-              const env = (def.env ?? {}) as Record<string, string>;
-              opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...env } }), allow: LOCAL_DBHUB_TOOLS });
-            }
-            // ★ 12-18: 検索で当たった投稿が少なければ全文を添える (LH_LOCAL_FULLTEXT=1 の試し、測るまで既定 OFF)
-            return await bridgeFromClients(opened, { fullText: process.env.LH_LOCAL_FULLTEXT === '1' });
-          } catch (err) {
-            await Promise.allSettled(opened.map((o) => o.client.close()));
-            throw err;
-          }
-        },
-      });
-    },
+    // ★ 12-18 段階 4: ③ を手元の Ollama で。本物の部品のつなぎは localBackend.mts (本番の差し替え口 'lh' と同じもの、docs/18 §7.3 ①)
+    runLocal: async (a) => (await import('./localBackend.mts')).runLocalReal(a),
     recordRoot: path.join(os.homedir(), '.tealus', 'local-harness'),
     now: () => new Date(),
   };

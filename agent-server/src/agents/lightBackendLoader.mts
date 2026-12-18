@@ -27,12 +27,16 @@ const require = createRequire(import.meta.url);
 export const KNOWN_BACKENDS: Record<string, string> = {
   v1: '../agents/light',
   v2: '../agents/lightV2',
+  // ★ 12-18 LH の手元の AI (docs/18 §7.3 ①)。256GB の Mac が届くまで本番では使わない (既定は v2 のまま)
+  lh: '../lh/localBackend',
 };
 
 /** 既知 alias → static import 済み処理関数 の解決 table (require の代わりに直接参照) */
 const KNOWN_BACKEND_IMPLS: Record<string, LightProcessFn> = {
   v1: processLightV1,
   v2: processLightV2,
+  // 重い部品を起動時に読まないよう、呼ばれたときに読む
+  lh: async (args) => (await import('../lh/localBackend.mts')).processLightLH(args),
 };
 
 /**

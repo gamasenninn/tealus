@@ -1,0 +1,138 @@
+/**
+ * ★ 12-18 LH (docs/18 §7.3 ①): 手元の AI で答える口を、CLI と本番の差し替え口の両方から使える形にする。
+ *
+ * - runLocalReal: 本物の部品 (Ollama の口・tealus の道具・部屋の読むだけの dbhub) をつないで runLocalAnswer を呼ぶ。
+ *   CLI (`lh run --local`) はこれを直に呼ぶ。本番は processLightLH から呼ぶ
+ * - processLightLH: 差し替え口 (lightBackendLoader の 'lh') の形。出口の決まりは v2 と同じ
+ *   (4,000 字で分ける・答えが空なら「応答が取得できませんでした」・途中表示は最後に空へ・委譲は部屋に出さず失敗は投げる)
+ *
+ * ★ 守り (§4.9):
+ *   - 手元の AI が落ちても外 (Codex) に落とさず断る
+ *   - 頼んだ人が分からないときは走らせない (tealusApiUrlForCurrentRequester は頼んだ人がいないと全権の口に落ちるため、使わない)
+ *   - 道具は読むだけ (tealus は LOCAL_TEALUS_TOOLS、部屋の道具は dbhub を読むだけにした物だけ)。外の AI へ出る道具の鍵は渡さない
+ * ★ 届くまでは本番で ON にしない (AGENT_LIGHT_BACKEND の既定は v2 のまま)。試すのは試験の部屋だけ
+ */
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import type { LocalRunResult } from './localRun.mts';
+import { splitMessage } from '../lib/splitMessage.mts';
+import { logger } from '../lib/logger.mts';
+import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
+
+export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean }
+
+/** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
+export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+  const config = await import('../config.mts');
+  const { makeOllamaPort } = await import('./modelPort.mts');
+  const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
+  const { runLocalAnswer, localModel, localNumCtx } = await import('./localRun.mts');
+  const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
+  const { agentChildEnv } = await import('../lib/childEnv.mts');
+  const port = makeOllamaPort({ baseUrl: env.OLLAMA_URL || 'http://127.0.0.1:11434', model: localModel(env), numCtx: localNumCtx(env), keepAlive: '30m' });
+  // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
+  const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
+  const { partsFor } = await import('../lib/promptKnowledge.mts');
+  return runLocalAnswer({
+    request,
+    port,
+    check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
+    wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
+    inventory: env.LH_LOCAL_INVENTORY === '1',   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
+    calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
+    dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
+    ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
+    openBridge: async () => {
+      const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
+      try {
+        // ★ tealusMcpToolEnv() (画像生成・PDF の vision の外の鍵) は渡さない = 外へ出る道を閉じる (fable A4)。TEALUS_FILE_ROOT も渡さない (send_file を出さない)
+        if (!config.TEALUS_BOT_ID || !config.TEALUS_BOT_PASS) throw new Error('TEALUS_BOT_ID / TEALUS_BOT_PASS が無いので tealus の道具を起こせません');
+        const launch = tealusMcpLaunch();
+        opened.push({ client: await connectStdio('tealus', { ...launch, env: { ...agentChildEnv(), TEALUS_API_URL: keyUrl, TEALUS_USER_ID: config.TEALUS_BOT_ID ?? '', TEALUS_PASSWORD: config.TEALUS_BOT_PASS ?? '' } }), allow: LOCAL_TEALUS_TOOLS });
+        for (const [name, def] of Object.entries(borrowed)) {
+          const command = String(def.command ?? '');
+          const dargs = Array.isArray(def.args) ? def.args.map(String) : [];
+          const denv = (def.env ?? {}) as Record<string, string>;
+          opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...denv } }), allow: LOCAL_DBHUB_TOOLS });
+        }
+        // ★ 12-18: 検索で当たった投稿が少なければ全文を添える (LH_LOCAL_FULLTEXT=1 の試し、測るまで既定 OFF)
+        return await bridgeFromClients(opened, { fullText: env.LH_LOCAL_FULLTEXT === '1' });
+      } catch (err) {
+        await Promise.allSettled(opened.map((o) => o.client.close()));
+        throw err;
+      }
+    },
+  });
+}
+
+export const LH_UNAVAILABLE_MESSAGE = 'いま手元の AI (ローカル) が使えないので、答えられませんでした。この部屋の中身は外の AI には渡していません。少し待ってからもう一度頼んでください。';
+const NO_ANSWER_MESSAGE = '応答が取得できませんでした。再度お試しください。';
+
+export interface LhOutput {
+  pushStatus: (roomId: string, status: string, msg?: string) => Promise<unknown>;
+  pushMessage: (roomId: string, content: string) => Promise<unknown>;
+}
+
+export interface LhBackendDeps {
+  /** 頼んだ人 (requesterContext の currentRequester) */
+  requester: () => string | null;
+  /** 頼んだ人の「その人の見える物だけ」の鍵の URL (/tealus-scoped) */
+  keyUrlFor: (requesterId: string) => string;
+  /** 部屋に足してある道具のうち、読むだけにできる物 (dbhub) */
+  roomTools: (workspacePath: string | undefined, roomId: string) => Record<string, Record<string, unknown>>;
+  runLocal: (a: RunLocalArgs) => Promise<LocalRunResult>;
+}
+
+/** 本物の依存 (呼ぶときだけ読む) */
+async function realDeps(): Promise<LhBackendDeps> {
+  const config = await import('../config.mts');
+  const { currentRequester, issueScopedToken } = await import('../lib/requesterContext.mts');
+  const { loadRoomMcpServers } = await import('../lib/roomMcpConfig.mts');
+  const { borrowTools } = await import('./borrowTools.mts');
+  return {
+    requester: currentRequester,
+    keyUrlFor: (id) => `http://127.0.0.1:${config.PORT}/tealus-scoped/${issueScopedToken(id)}`,
+    roomTools: (workspacePath, roomId) => {
+      if (!workspacePath) return {};
+      const dir = path.join(os.homedir(), '.tealus', 'local-harness', 'prod', roomId.slice(0, 8));
+      fs.mkdirSync(dir, { recursive: true });
+      return borrowTools(loadRoomMcpServers<Record<string, unknown>>(workspacePath, { tag: 'LH' }), dir).servers as Record<string, Record<string, unknown>>;
+    },
+    runLocal: (a) => runLocalReal(a),
+  };
+}
+
+/** 差し替え口 'lh' の形 (LightBackendArgs + 出口) */
+export async function processLightLH(args: LightBackendArgs & { output?: LhOutput }, deps?: LhBackendDeps): Promise<string | null> {
+  const { roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true } = args;
+  let out: LhOutput;
+  if (args.output) out = args.output;
+  else {
+    const botApi = await import('../lib/botApi.mts');
+    out = { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
+  }
+  await out.pushStatus(roomId, 'thinking').catch(() => {});
+  try {
+    const d = deps ?? await realDeps();
+    const requesterId = d.requester();
+    if (!requesterId) throw new Error('頼んだ人が分からないので走らせません');
+    const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge });
+    const answer = r.answer?.trim() ? r.answer : null;
+    logger.info(`[LH] room=${roomId} model=${r.model} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars`);
+    if (suppressAutoPost) return answer;
+    if (!answer) {
+      await out.pushMessage(roomId, NO_ANSWER_MESSAGE);
+      return null;
+    }
+    for (const chunk of answer.length > 4000 ? splitMessage(answer, 4000) : [answer]) await out.pushMessage(roomId, chunk);
+    return answer;
+  } catch (err) {
+    logger.error(`[LH] room=${roomId} failed: ${err instanceof Error ? err.message : String(err)}`);
+    if (suppressAutoPost) throw err;
+    await out.pushMessage(roomId, LH_UNAVAILABLE_MESSAGE).catch(() => {});
+    return null;
+  } finally {
+    await out.pushStatus(roomId, 'idle').catch(() => {});
+  }
+}
