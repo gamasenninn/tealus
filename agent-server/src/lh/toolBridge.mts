@@ -148,7 +148,36 @@ function withRowCounts(text: string): string {
   return `(ハーネスから: 結果は ${list}。数を答えるときはこの行数を使うこと)\n${text}`;
 }
 
-export async function bridgeFromClients(entries: Array<{ client: McpLike; allow: readonly string[] }>): Promise<Bridge> {
+const FULLTEXT_MAX_HITS = 3;
+const FULLTEXT_CHARS = 2_500;
+
+/**
+ * ★ 12-18: 検索で当たった投稿が 3 件までなら、全文 (get_message_edit_history の current_content) を後ろに添える。
+ * 手元のモデルは検索の抜き出し (約 200 字) だけで答え、全文を読みに行かない。抜き出しでは表の見出しが切れ、
+ * 「| 11月 | 1,923万円 | 5,473万円 |」(過去の 14 日時点と 28〜29 日時点の実績) を「11 月の売上予測」と読んだ
+ */
+async function withFullText(reader: McpLike, out: string): Promise<string> {
+  const json = out.replace(/^(\(ハーネスから:[^\n]*\n)+/, '');
+  const hits = parseResults(json)?.results ?? [];
+  if (!hits.length || hits.length > FULLTEXT_MAX_HITS) return out;
+  const parts: string[] = [];
+  for (const h of hits) {
+    const id = String(h.message_id ?? h.id ?? '');
+    if (!id) continue;
+    const r = await reader.callTool({ name: 'get_message_edit_history', arguments: { message_id: id } }).catch(() => null);
+    if (!r || r.isError) continue;
+    let body = toText(r.content);
+    try {
+      const j = JSON.parse(body) as { current_content?: unknown; created_at_local?: unknown };
+      if (typeof j.current_content === 'string') body = `(${String(j.created_at_local ?? '')})\n${j.current_content}`;
+    } catch { /* そのまま */ }
+    parts.push(`--- 全文 id=${id}\n${body.length > FULLTEXT_CHARS ? `${body.slice(0, FULLTEXT_CHARS)}…(長いので切りました)` : body}`);
+  }
+  if (!parts.length) return out;
+  return `${out}\n\n(ハーネスから: 当たった ${parts.length} 件の全文を添えます。抜き出しでなく全文 (表の見出しなど) で読むこと)\n${parts.join('\n\n')}`;
+}
+
+export async function bridgeFromClients(entries: Array<{ client: McpLike; allow: readonly string[] }>, opts: { fullText?: boolean } = {}): Promise<Bridge> {
   const owner = new Map<string, McpLike>();
   const specs: ToolSpec[] = [];
   for (const { client, allow } of entries) {
@@ -173,7 +202,11 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
       const r = await client.callTool({ name, arguments: fixed });
       const text = toText(r.content);
       if (r.isError) return `エラー: ${text}`;
-      if (name === 'search_messages') return relaxSearch(client, fixed, text);
+      if (name === 'search_messages') {
+        const relaxed = await relaxSearch(client, fixed, text);
+        const reader = owner.get('get_message_edit_history');
+        return opts.fullText && reader ? withFullText(reader, relaxed) : relaxed;
+      }
       if (name === 'execute_sql') return withRowCounts(text);
       return text;
     },

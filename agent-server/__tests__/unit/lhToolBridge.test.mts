@@ -150,6 +150,32 @@ describe('bridgeFromClients', () => {
     expect(await b2.call('execute_sql', { sql: 'x' })).toBe('エラーではない文');
   });
 
+  describe('★ 12-18 fullText: 検索で当たった投稿が 3 件までなら、全文を添える (抜き出しだけで表の見出しが見えず、実績を予測と読んだ)', () => {
+    const hits = (n: number) => JSON.stringify({ results: Array.from({ length: n }, (_, i) => ({ message_id: `m${i}`, snippet: '…| 11月 | 1,923万円 |…' })) });
+    const reply = (n: number) => (name: string, a: Record<string, unknown>) =>
+      name === 'search_messages' ? { content: [{ type: 'text', text: hits(n) }] }
+        : { content: [{ type: 'text', text: JSON.stringify({ message_id: a.message_id, created_at_local: '2026-12-16 11:12', current_content: `| 月 | 14日時点 | 28〜29日時点 |\n全文 ${String(a.message_id)}` }) }] };
+
+    it('3 件までなら get_message_edit_history で全文を取り、結果の後ろに足す', async () => {
+      const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const b = await bridgeFromClients([{ client: fakeClient(['search_messages', 'get_message_edit_history'], reply(2), calls), allow: ['search_messages', 'get_message_edit_history'] }], { fullText: true });
+      const out = await b.call('search_messages', { q: '11月' });
+      expect(calls.filter((c) => c.name === 'get_message_edit_history').map((c) => c.args.message_id)).toEqual(['m0', 'm1']);
+      expect(out).toMatch(/ハーネスから: 当たった 2 件の全文を添えます/);
+      expect(out).toContain('14日時点 | 28〜29日時点');
+      expect(out).toContain('全文 m1');
+    });
+
+    it('4 件以上・0 件・fullText なしなら足さない', async () => {
+      for (const [n, opts] of [[4, { fullText: true }], [0, { fullText: true }], [2, {}]] as const) {
+        const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+        const b = await bridgeFromClients([{ client: fakeClient(['search_messages', 'get_message_edit_history'], reply(n), calls), allow: ['search_messages', 'get_message_edit_history'] }], opts);
+        await b.call('search_messages', { q: 'x' });
+        expect(calls.filter((c) => c.name === 'get_message_edit_history')).toEqual([]);
+      }
+    });
+  });
+
   it('道具の名前で持ち主の MCP に振り分け、close で全部閉じる', async () => {
     const a = fakeClient(['list_rooms']);
     const d = fakeClient(['execute_sql']);

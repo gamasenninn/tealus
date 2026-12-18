@@ -279,7 +279,8 @@ export async function defaultDeps(): Promise<RunDeps> {
               const env = (def.env ?? {}) as Record<string, string>;
               opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...env } }), allow: LOCAL_DBHUB_TOOLS });
             }
-            return await bridgeFromClients(opened);
+            // ★ 12-18: 検索で当たった投稿が少なければ全文を添える (LH_LOCAL_FULLTEXT=1 の試し、測るまで既定 OFF)
+            return await bridgeFromClients(opened, { fullText: process.env.LH_LOCAL_FULLTEXT === '1' });
           } catch (err) {
             await Promise.allSettled(opened.map((o) => o.client.close()));
             throw err;
