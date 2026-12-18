@@ -670,6 +670,8 @@ router.put('/:id', requireMemberOrSystemAdmin, requireGroup, requireRoomAdmin, a
     announceRoomUpdated(result.rows[0].id);   // ★ #489 開いている人の画面に反映する
     // ★ #693 「モニターに出さない」を切り替えたら、つないでいるモニターの socket の出入りを合わせる (docs/19 §4.3)
     if (req.body?.hide_from_monitor !== undefined) await syncMonitorSocketsForRoom(getIo(), String(id));
+    // ★ 12-18 LH「外に出さない」の札は付け外しをログに残す (外すと中身が外の AI に出るようになるため、docs/18 §4.9)
+    if (req.body?.ai_local_only !== undefined) logger.info(`[rooms] ai_local_only=${req.body.ai_local_only} room=${id} by=${req.user?.id}`);
     res.json({ room: result.rows[0] });
   } catch (err) {
     logger.error('Update room error:', err);

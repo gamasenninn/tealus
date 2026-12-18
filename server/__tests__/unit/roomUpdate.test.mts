@@ -89,3 +89,18 @@ describe('isValidRoomName', () => {
     expect(isValidRoomName(v)).toBe(ok);
   });
 });
+
+// ★ 12-18 LH の「外に出さない」の札 (docs/18 §4.9、小野さん「A でよい」)。付け外しはシステム管理者だけ
+describe('ai_local_only (外に出さない)', () => {
+  it('システム管理者は付け外しできる', () => {
+    expect(buildRoomUpdate({ ai_local_only: true }, { isSystemAdmin: true })).toEqual({ ok: true, sets: [['ai_local_only', true]] });
+    expect(buildRoomUpdate({ ai_local_only: false }, { isSystemAdmin: true })).toEqual({ ok: true, sets: [['ai_local_only', false]] });
+  });
+  it('部屋の管理者 (システム管理者でない) は 403', () => {
+    const r = buildRoomUpdate({ ai_local_only: true }, { isSystemAdmin: false });
+    expect(r).toMatchObject({ ok: false, status: 403 });
+  });
+  it('true / false 以外は 400', () => {
+    expect(buildRoomUpdate({ ai_local_only: 'yes' }, { isSystemAdmin: true })).toMatchObject({ ok: false, status: 400 });
+  });
+});

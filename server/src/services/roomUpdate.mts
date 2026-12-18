@@ -32,13 +32,17 @@ export function buildRoomUpdate(
 ): RoomUpdateResult {
   const {
     name, allow_member_transcription_edit, is_announcement, app_urls, message_edit_policy,
-    voice_conversation_enabled, voice_conversation_tools, voice_conversation_denied_tools, push_machine_posts, hide_from_monitor,
+    voice_conversation_enabled, voice_conversation_tools, voice_conversation_denied_tools, push_machine_posts, hide_from_monitor, ai_local_only,
   } = body;
 
   // ★ #540 お知らせの切り替えはシステム管理者だけ (画面もシステム管理者にだけ出している)。
   //   以前は部屋の管理者でも通り、画面と本体で決まりが食い違っていた
   if (is_announcement !== undefined && !isSystemAdmin) {
     return { ok: false, status: 403, error: 'お知らせの切り替えはシステム管理者だけができます' };
+  }
+  // ★ 12-18 LH の「外に出さない」の札 (docs/18 §4.9)。付け外しはシステム管理者だけ (外すと中身が外の AI に出るようになるため)
+  if (ai_local_only !== undefined && !isSystemAdmin) {
+    return { ok: false, status: 403, error: '「外に出さない」の切り替えはシステム管理者だけができます' };
   }
 
   const sets: Array<[string, unknown]> = [];
@@ -77,6 +81,12 @@ export function buildRoomUpdate(
   if (hide_from_monitor !== undefined) {
     if (typeof hide_from_monitor !== 'boolean') return { ok: false, status: 400, error: 'hide_from_monitor は true / false で指定してください' };
     sets.push(['hide_from_monitor', hide_from_monitor]);
+  }
+
+  // ★ 12-18 LH「外に出さない」の札 (docs/18 §4.9)。付いた部屋はアシスタントが手元の AI で答え、外の AI には渡さない
+  if (ai_local_only !== undefined) {
+    if (typeof ai_local_only !== 'boolean') return { ok: false, status: 400, error: 'ai_local_only は true / false で指定してください' };
+    sets.push(['ai_local_only', ai_local_only]);
   }
 
   if (sets.length === 0) return { ok: false, status: 400, error: '更新する項目がありません' };
