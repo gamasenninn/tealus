@@ -108,6 +108,38 @@ describe('bridgeFromClients', () => {
     });
   });
 
+  describe('★ 12-18 B: 日付で絞った検索が 0 件なら、前後 7 日に広げて探し直す (「10 日は無いが 16 日ならある」と言えるように)', () => {
+    const reply = (_n: string, a: Record<string, unknown>) => {
+      const wide = a.since === '2026-12-03T00:00:00' && a.until === '2026-12-18T00:00:00';
+      return { content: [{ type: 'text', text: JSON.stringify({ results: wide && a.q === '朝礼' ? [{ message_id: 'v16', created_at: '2026-12-16T02:00:00Z', snippet: '朝礼の動画' }] : [] }) }] };
+    };
+
+    it('since / until を前後 7 日に広げ、別の日の物だと書き添える', async () => {
+      const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const b = await bridgeFromClients([{ client: fakeClient(['search_messages'], reply, calls), allow: ['search_messages'] }]);
+      const out = await b.call('search_messages', { q: '朝礼', since: '2026-12-10T00:00:00', until: '2026-12-11T00:00:00' });
+      expect(calls.at(-1)!.args).toEqual({ q: '朝礼', since: '2026-12-03T00:00:00', until: '2026-12-18T00:00:00' });
+      expect(out).toMatch(/ハーネスから.*指定の日付では 0 件.*前後 7 日.*別の日の物/);
+      expect(out).toContain('v16');
+    });
+
+    it('日付の指定が無ければ広げない・広げても 0 件ならそう書く', async () => {
+      const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const b = await bridgeFromClients([{ client: fakeClient(['search_messages'], reply, calls), allow: ['search_messages'] }]);
+      await b.call('search_messages', { q: '朝礼' });
+      expect(calls).toHaveLength(1);
+      const out = await b.call('search_messages', { q: 'なし', since: '2026-12-10T00:00:00' });
+      expect(out).toMatch(/前後 7 日に広げても 0 件/);
+    });
+
+    it('日付の形が読めなければ広げない', async () => {
+      const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const b = await bridgeFromClients([{ client: fakeClient(['search_messages'], reply, calls), allow: ['search_messages'] }]);
+      await b.call('search_messages', { q: '朝礼', since: 'きのう' });
+      expect(calls).toHaveLength(1);
+    });
+  });
+
   it('道具の名前で持ち主の MCP に振り分け、close で全部閉じる', async () => {
     const a = fakeClient(['list_rooms']);
     const d = fakeClient(['execute_sql']);

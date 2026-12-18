@@ -48,6 +48,7 @@ describe('#439 Step 4 ① — 知識 loader を直接 import してよい file',
   const ALLOWED = [
     'agents/light.mts', // 経路 lightV1 (★ partsFor 経由で使う)
     'agents/lightV2.mts', // 経路 lightV2
+    'lh/run.mts', // 経路 lhLocal (12-18 LH 段階 4 の CLI。試験だけ)
     'lib/organonContext.mts', // loader 本体
     'lib/systemPrompt.mts', // loader 本体 (★ #439 Step 5 で 2 か所の重複を 1 本に)
     'lib/vocabContext.mts', // loader 本体

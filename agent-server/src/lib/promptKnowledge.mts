@@ -45,7 +45,9 @@ export type RouteId =
   | 'delegateLightV2'
   | 'delegateDeep'
   | 'synthesize'
-  | 'conversation';
+  | 'conversation'
+  // ★ 12-18 LH 段階 4 (docs/18 §7.0.2): CLI の --local。③ を手元の Ollama で。本番の入口ではない (試験だけ)
+  | 'lhLocal';
 
 /**
  * 使うか / 使わないか。★ **外すなら理由が要る。**
@@ -99,6 +101,18 @@ const CONVERSATION: Profile = {
   vocab: { use: true },
 };
 
+/**
+ * ★ 12-18 LH 段階 4 の 1 周目 (docs/18 §7.0.2)。手元の 8B (gemma4:e4b・枠 32k) に渡す分。
+ *   段階 5 (本番の 1 部屋) の前に、部屋の指示・記憶・語彙を足すかを測って決め直す。
+ */
+const LH_LOCAL: Profile = {
+  system: { use: false, reason: 'Light の指示文 (CORE_RULES) は Codex の道具の呼び方で書かれていて Ollama の道具の欄と食い違う。lh/localRun の短い専用の前置きを使う (段階 5 の前に CORE_RULES を切り分ける)' },
+  roomPrompt: { use: false, reason: '段階 4 の 1 周目は試験の部屋だけで流す (部屋の指示が無い)。段階 5 の前に入れる' },
+  memory: { use: false, reason: '依頼に直近 10 件が載っている。記憶は枠 (32k) を食うので、効くかを測ってから入れる' },
+  organon: { use: true },
+  vocab: { use: false, reason: '1 周目は社内 DB の手引き (organon) の効きだけを見る。語彙は枠を食うので測ってから入れる' },
+};
+
 export const PROFILES: Record<RouteId, Profile> = {
   lightV1: LIGHT_V2, // ★ v1 と v2 で配線は同じ (実装が別なだけ)
   lightV2: LIGHT_V2,
@@ -108,6 +122,7 @@ export const PROFILES: Record<RouteId, Profile> = {
   delegateDeep: DEEP,
   synthesize: SYNTHESIZE,
   conversation: CONVERSATION,
+  lhLocal: LH_LOCAL,
 };
 
 /** その経路で実際に渡す部品。 */

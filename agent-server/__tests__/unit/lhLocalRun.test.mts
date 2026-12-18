@@ -31,6 +31,11 @@ describe('localSystemPrompt と DB の道具 (12-18 local 3 回目)', () => {
 });
 
 describe('stripRequestId (12-18 local 2 回目: 依頼の ID を読む投稿と取り違えた)', () => {
+  it('直近の一覧の「★今回の依頼」の行からも依頼の ID を外す (ほかの行の ID は残す)', () => {
+    const req = '- [12-18 12:46 G id=lh-run-1 ★今回の依頼] @アシスタント 依頼\n- [12-16 11:21 C id=8d2e4967-0eaf] 前の投稿';
+    expect(stripRequestId(req)).toBe('- [12-18 12:46 G ★今回の依頼] @アシスタント 依頼\n- [12-16 11:21 C id=8d2e4967-0eaf] 前の投稿');
+  });
+
   it('依頼の投稿 ID だけを外し、ほかは変えない', () => {
     const req = '現在のルーム ID: r1\n依頼した人: 「G」、依頼の投稿 ID: lh-run-20261218-122157、投稿時刻: 2026-12-18 12:21 (日本時間)。「私」はこの人\n本文';
     expect(stripRequestId(req)).toBe('現在のルーム ID: r1\n依頼した人: 「G」、投稿時刻: 2026-12-18 12:21 (日本時間)。「私」はこの人\n本文');
@@ -44,9 +49,18 @@ describe('runLocalAnswer', () => {
     const b = bridge();
     const r = await runLocalAnswer({ request: '<<依頼>>', port, openBridge: async () => b, date: new Date('2026-12-18T03:00:00Z') });
     expect(r).toMatchObject({ answer: '答え', model: 'gemma4:e4b', refused: [] });
+    // ★ 12-18: 指示は依頼の後ろ (同じ user の文)。system の役は使わない
+    expect(seen[0][0].role).toBe('user');
+    expect(seen[0][0].content.startsWith('<<依頼>>')).toBe(true);
     expect(seen[0][0].content).toContain('2026-12-18');
-    expect(seen[0][1]).toEqual({ role: 'user', content: '<<依頼>>' });
     expect(b.closed).toBe(true);
+  });
+
+  it('★ 12-18 A: knowledge を前置きの後ろに足す', async () => {
+    const seen: ChatMessage[][] = [];
+    const port: ModelPort = { model: 'm', async chat(m) { seen.push(m); return { message: { role: 'assistant', content: 'a' }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+    await runLocalAnswer({ request: 'q', port, openBridge: async () => bridge(), knowledge: '\n\n## 業務 DB の手引き' });
+    expect(seen[0][0].content.endsWith('## 業務 DB の手引き')).toBe(true);
   });
 
   it('★ モデルの口が投げても道具の子は閉じる', async () => {

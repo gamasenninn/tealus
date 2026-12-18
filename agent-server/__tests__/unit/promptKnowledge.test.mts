@@ -38,12 +38,17 @@ function gapViolations(gap: KnownGap): string[] {
 }
 
 describe('#439 Step 1 — 宣言表', () => {
-  it('経路を 7 本とも持つ', () => {
+  it('経路を 8 本とも持つ', () => {
     // ★ docs/07 と #439 の地図に載っている入口をすべて並べる。
     //   「表に無い経路」は取り残しの温床なので、数を固定する。
+    // ★ 12-18 lhLocal (LH 段階 4、CLI の --local。本番の入口ではない) を足した
     expect(Object.keys(PROFILES).sort()).toEqual(
-      ['conversation', 'deep', 'delegateDeep', 'delegateLightV2', 'lightV1', 'lightV2', 'synthesize'].sort(),
+      ['conversation', 'deep', 'delegateDeep', 'delegateLightV2', 'lhLocal', 'lightV1', 'lightV2', 'synthesize'].sort(),
     );
+  });
+
+  it('★ 12-18 lhLocal は organon だけ (ほかは理由つきで外す)', () => {
+    expect(partsFor('lhLocal')).toEqual(['organon']);
   });
 
   it('★ 部品を足したら全経路が埋まっていないとコンパイルが通らない形になっている', () => {

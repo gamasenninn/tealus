@@ -76,7 +76,7 @@ export interface RunDeps {
   /** 試験用: 枠を差し替える */
   stageLimits?: StagedLimits;
   /** ★ 12-18 --local: ③ を手元のモデルで。鍵の URL (中継) と借りた道具 (読むだけの dbhub) を渡す */
-  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>> }) => Promise<LocalRunResult>;
+  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean }) => Promise<LocalRunResult>;
   /** ① ④ のモデルの口 (道具なし)。--stages のときだけ使う */
   ask: (workingDirectory: string) => Ask;
   recordRoot: string;
@@ -152,7 +152,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   let local: LocalRunResult | undefined;
   if (args.local) {
     if (!d.runLocal) throw new Error('--local の口がありません');
-    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>> });
+    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge });
     answer = local.answer;
     for (const s of local.loop.steps) for (const t of s.tools) tools.push({ run: 1, kind: 'local', name: t.name, ok: t.ok });
     if (answer) await output.pushMessage(args.room, answer);
@@ -246,16 +246,20 @@ export async function defaultDeps(): Promise<RunDeps> {
     cancelRun: (roomId) => { lightRegistry.cancel(roomId); },
     ask: (workingDirectory) => (prompt, schema, timeoutMs) => askCodexNoTools(prompt, schema, timeoutMs, { workingDirectory }),
     // ★ 12-18 段階 4 1 周目 (docs/18 §7 の段階 4): ③ を手元の Ollama で。CLI から直接呼ぶ (agent-server の口に並ぶのは段階 5、§4.7)
-    runLocal: async ({ request, keyUrl, borrowed }) => {
+    runLocal: async ({ request, keyUrl, borrowed, dbKnowledge }) => {
       const { makeOllamaPort } = await import('./modelPort.mts');
       const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
       const { runLocalAnswer, LOCAL_MODEL, LOCAL_NUM_CTX } = await import('./localRun.mts');
       const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
       const { agentChildEnv } = await import('../lib/childEnv.mts');
       const port = makeOllamaPort({ baseUrl: process.env.OLLAMA_URL || 'http://127.0.0.1:11434', model: LOCAL_MODEL, numCtx: LOCAL_NUM_CTX, keepAlive: '30m' });
+      // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
+      const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
+      const { partsFor } = await import('../lib/promptKnowledge.mts');
       return runLocalAnswer({
         request,
         port,
+        ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
         openBridge: async () => {
           const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
           try {

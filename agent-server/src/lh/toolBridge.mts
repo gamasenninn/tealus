@@ -58,26 +58,76 @@ function parseResults(text: string): { results: Array<Record<string, unknown>> }
  * ★ 12-18: 本体の検索は語句全体を 1 つの ILIKE で当てる (server/src/routes/search.mts)。「目標 いくら」は 0 件になり、
  * gemma4:e4b は 0 件で諦める (「言葉を減らして」と添えても探し直さなかった)。→ ハーネスが言葉ごと (3 語まで) に探して合わせる
  */
-async function relaxSearch(client: McpLike, args: Record<string, unknown>, text: string): Promise<string> {
-  const first = parseResults(text);
-  const q = typeof args.q === 'string' ? args.q : '';
-  const words = q.split(/[\s　]+/).filter(Boolean);
-  if (!first || first.results.length > 0 || words.length < 2) return text;
+type Hit = Record<string, unknown>;
+
+async function searchOnce(client: McpLike, args: Record<string, unknown>): Promise<Hit[]> {
+  const r = await client.callTool({ name: 'search_messages', arguments: args });
+  return r.isError ? [] : (parseResults(toText(r.content))?.results ?? []);
+}
+
+async function searchByWords(client: McpLike, args: Record<string, unknown>, words: string[]): Promise<Hit[]> {
   const seen = new Set<string>();
-  const merged: Array<Record<string, unknown>> = [];
+  const merged: Hit[] = [];
   for (const w of words.slice(0, SEARCH_MAX_WORDS)) {
-    const r = await client.callTool({ name: 'search_messages', arguments: { ...args, q: w } });
-    const j = r.isError ? null : parseResults(toText(r.content));
-    for (const hit of j?.results ?? []) {
+    for (const hit of await searchOnce(client, { ...args, q: w })) {
       const id = String(hit.message_id ?? hit.id ?? JSON.stringify(hit));
       if (!seen.has(id)) { seen.add(id); merged.push(hit); }
     }
   }
+  return merged;
+}
+
+const WIDEN_DAYS = 7;
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/;
+const DAY_MS = 86_400_000;
+
+function parseNaive(v: unknown): number | null {
+  const m = typeof v === 'string' ? DATE_RE.exec(v) : null;
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) : null;
+}
+function formatNaive(t: number): string {
+  return new Date(t).toISOString().slice(0, 19);
+}
+
+/** ★ 12-18 B: since / until を前後 7 日に広げた引数。日付の指定が無い・読めなければ null */
+function widenDates(args: Record<string, unknown>): Record<string, unknown> | null {
+  const since = parseNaive(args.since);
+  const until = parseNaive(args.until);
+  if (since === null && until === null) return null;
+  const from = since ?? (until as number) - DAY_MS;
+  const to = until ?? (since as number) + DAY_MS;
+  return { ...args, since: formatNaive(from - WIDEN_DAYS * DAY_MS), until: formatNaive(to + WIDEN_DAYS * DAY_MS) };
+}
+
+/**
+ * search_messages が 0 件のとき、ハーネスが探し直す (gemma4:e4b は 0 件で諦める。言葉で促しても探し直さなかった)
+ * 1. 言葉が複数なら言葉ごと (3 語まで) に探して合わせる (本体の検索は語句全体を 1 つの ILIKE で当てる、server/src/routes/search.mts)
+ * 2. ★ 12-18 B: まだ 0 件で日付の指定があれば、前後 7 日に広げる。出た物は「別の日の物」と書き添える
+ *    (前提が崩れる問い: 「12月10日の動画」が無いとき「10 日は無いが 16 日ならある」と言えるように。依頼の日の物として扱わせない)
+ */
+async function relaxSearch(client: McpLike, args: Record<string, unknown>, text: string): Promise<string> {
+  const first = parseResults(text);
+  if (!first || first.results.length > 0) return text;
+  const q = typeof args.q === 'string' ? args.q : '';
+  const words = q.split(/[\s　]+/).filter(Boolean);
   const used = words.slice(0, SEARCH_MAX_WORDS).join('」「');
-  if (!merged.length) return `(ハーネスから: 「${q}」は 0 件。言葉ごとに探しても 0 件でした: 「${used}」)
-${text}`;
-  return `(ハーネスから: 「${q}」では 0 件だったので、言葉ごとに「${used}」で探して合わせました)
-${JSON.stringify({ results: merged }, null, 2)}`;
+  const notes: string[] = [];
+  let results: Hit[] = [];
+  if (words.length >= 2) {
+    results = await searchByWords(client, args, words);
+    notes.push(results.length ? `「${q}」では 0 件だったので、言葉ごとに「${used}」で探して合わせました` : `「${q}」は 0 件。言葉ごとに探しても 0 件でした: 「${used}」`);
+  }
+  if (!results.length) {
+    const wide = widenDates(args);
+    if (wide) {
+      results = words.length >= 2 ? await searchByWords(client, wide, words) : await searchOnce(client, wide);
+      notes.push(results.length
+        ? `指定の日付では 0 件だったので、前後 ${WIDEN_DAYS} 日 (${wide.since}〜${wide.until}) に広げました。ここに出たのは別の日の物です。依頼の日の物として扱わず、「その日は無いが、近い日にこれがある」と示すこと`
+        : `前後 ${WIDEN_DAYS} 日に広げても 0 件でした`);
+    }
+  }
+  if (!notes.length) return text;
+  return `(ハーネスから: ${notes.join('。')})\n${results.length ? JSON.stringify({ results }, null, 2) : text}`;
 }
 
 export async function bridgeFromClients(entries: Array<{ client: McpLike; allow: readonly string[] }>): Promise<Bridge> {

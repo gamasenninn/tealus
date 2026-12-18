@@ -53,8 +53,14 @@ export interface LoopOptions {
   nudge?: string;
   /** 促す回数の上限 (既定 1)。12-18 local 2 回目: 1 回目の促しに「検索します」と書くだけで呼ばない便が 10 問中 4 問 */
   maxNudges?: number;
+  /**
+   * ★ 12-18: 指示を system の役でなく、依頼の後ろ (同じ user の文) に置く。gemma4:e4b は system の役の文があると道具を呼びにくい
+   * (12-18 の調べ: 指示を依頼の後ろに置くと 3/3 呼んだ。system の役では 0〜2/3。DB の手引き 1 万トークンを載せると促しても呼ばなかった)
+   */
+  instructionsAfterRequest?: boolean;
 }
 
+const SEP = '\n\n---\n\n';
 const FINAL_ASK = 'ここまでで道具を使うのは終わりです。ここまでに分かったことだけで、依頼への答えを書いてください。確かめられなかったことは、そう書いてください。';
 
 export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
@@ -66,7 +72,9 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const start = o.now();
   const left = () => budgetMs - (o.now() - start);
   const known = new Set(o.tools.specs.map((s) => s.function.name));
-  const messages: ChatMessage[] = [{ role: 'system', content: o.system }, { role: 'user', content: o.request }];
+  const messages: ChatMessage[] = o.instructionsAfterRequest
+    ? [{ role: 'user', content: `${o.request}${SEP}${o.system}` }]
+    : [{ role: 'system', content: o.system }, { role: 'user', content: o.request }];
   const steps: LoopStep[] = [];
   let usedTool = false;
   let nudges = 0;

@@ -161,6 +161,12 @@ describe('runLocalLoop', () => {
     expect(r.steps.at(-1)!.final).toBe(true);
   });
 
+  it('★ instructionsAfterRequest: 指示を system の役でなく、依頼の後ろ (同じ user の文) に置く', async () => {
+    const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+    await runLocalLoop({ system: '<<指示>>', request: '<<依頼>>', instructionsAfterRequest: true, port: scripted([{ content: 'a' }], seen), tools: tools(), now: clock().now });
+    expect(seen[0].messages).toEqual([{ role: 'user', content: '<<依頼>>\n\n---\n\n<<指示>>' }]);
+  });
+
   it('空の答え (道具も無い) は null', async () => {
     const r = await runLocalLoop({ system: 's', request: 'q', port: scripted([{ content: '  ' }]), tools: tools(), now: clock().now });
     expect(r.answer).toBeNull();

@@ -16,15 +16,16 @@ import type { Bridge } from './toolBridge.mts';
 
 export const LOCAL_MODEL = 'gemma4:e4b';
 export const LOCAL_NUM_CTX = 32_768;
-/** 12-18: 道具を呼ばずに答えたときの 1 回だけの促し (localLoop の nudge) */
-export const LOCAL_NUDGE = 'まだ道具で確かめていません。答える前に、道具 (search_messages など) を呼んで確かめてください。確かめる必要が本当に無いときだけ、そのまま答えを書いてください。';
+/** 12-18: 道具を呼ばずに答えたときの促し (localLoop の nudge)。★ 5 回目: 例に search_messages だけを挙げていたら、社内 DB の問いでも投稿を検索した → 両方を挙げる */
+export const LOCAL_NUDGE = 'まだ道具で確かめていません。答える前に、依頼に合う道具を呼んで確かめてください (投稿なら search_messages、社内 DB なら execute_sql)。確かめる必要が本当に無いときだけ、そのまま答えを書いてください。';
 
 /**
  * ★ 12-18 local 2 回目: gemma4:e4b は「依頼の投稿 ID」を読むべき投稿と取り違え、get_message_edit_history に渡す (10 問中 4 問)。
  * 依頼そのものは前置きに全文あるので、ローカルに渡す文からはこの ID だけを外す (v2 に渡す文は変えない)
  */
 export function stripRequestId(request: string): string {
-  return request.replace(/、依頼の投稿 ID: [^、\n]+/, '');
+  // ★ 6 回目: 直近の一覧の「id=<依頼の ID> ★今回の依頼」も読みに行った → こちらも外す
+  return request.replace(/、依頼の投稿 ID: [^、\n]+/, '').replace(/ id=\S+ (★今回の依頼)/, ' $1');
 }
 
 export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = []): string {
@@ -52,18 +53,21 @@ export async function runLocalAnswer(o: {
   openBridge: () => Promise<Bridge>;
   now?: () => number;
   date?: Date;
+  /** ★ 12-18 A: 前置きの後ろに足す知識 (社内 DB の話のときの organon の SQL の手引き。v2 と同じ条件で本体側が決める) */
+  knowledge?: string;
 }): Promise<LocalRunResult> {
   const bridge = await o.openBridge();
   try {
     const loop = await runLocalLoop({
-      system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name)),
+      system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name)) + (o.knowledge ?? ''),
       request: stripRequestId(o.request),
       port: o.port,
       tools: bridge,
       now: o.now ?? (() => Date.now()),
       maxToolChars: 4_000,
       nudge: LOCAL_NUDGE,
-      maxNudges: 2,   // 12-18 fable B: 8 手 × 約 2,400 トークン + 前置きで 32k に収まる見積もり
+      maxNudges: 2,
+      instructionsAfterRequest: true,   // 12-18 fable B: 8 手 × 約 2,400 トークン + 前置きで 32k に収まる見積もり
     });
     return { answer: loop.answer, loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
   } finally {

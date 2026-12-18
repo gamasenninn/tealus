@@ -286,7 +286,7 @@ describe('runOnce', () => {
       });
       const r = await runOnce({ ...args, local: true }, d);
       expect(v2).toBe(false);
-      expect(got[0]).toMatchObject({ request: '<<依頼文>>', keyUrl: 'http://127.0.0.1:4000/tealus-scoped/KEY', borrowed: {} });
+      expect(got[0]).toMatchObject({ request: '<<依頼文>>', keyUrl: 'http://127.0.0.1:4000/tealus-scoped/KEY', borrowed: {}, dbKnowledge: false });
       expect(r.answer).toBe('ローカルの答え');
       expect(r.posts).toEqual([{ kind: 'message', content: 'ローカルの答え' }]);
       const meta = JSON.parse(fs.readFileSync(path.join(r.recordDir, 'meta.json'), 'utf8'));
