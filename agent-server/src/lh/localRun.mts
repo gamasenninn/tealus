@@ -267,7 +267,9 @@ export async function dbWordPlaces(call: ToolCall, objects: DbObject[], words: s
       const raw = await call('execute_sql', { sql: `SELECT ${sums} FROM ${quoteIdent(o.schema)}.${quoteIdent(o.name)}` }).catch(() => '');
       let row: Record<string, unknown> | undefined;
       try {
-        row = (JSON.parse(raw) as { data?: { statements?: Array<{ rows?: Array<Record<string, unknown>> }> } }).data?.statements?.[0]?.rows?.[0];
+        // ★ 12-18: 橋が execute_sql の結果の頭に「(ハーネスから: 結果は N 行…)」を足すので、その行を外してから読む
+        //   (外さずに読んでいた間 (q9・q10) は、言葉の場所が黙って 1 つも渡っていなかった)
+        row = (JSON.parse(raw.replace(/^\(ハーネスから:[^\n]*\n/, '')) as { data?: { statements?: Array<{ rows?: Array<Record<string, unknown>> }> } }).data?.statements?.[0]?.rows?.[0];
       } catch {
         continue;
       }
@@ -281,7 +283,7 @@ export async function dbWordPlaces(call: ToolCall, objects: DbObject[], words: s
   return words.map((w) => (found.get(w)!.length ? `- 「${w}」: ${found.get(w)!.join(', ')}` : `- 「${w}」: どの表の値にも出てこない`));
 }
 
-export interface LocalRunResult { answer: string | null; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult }
+export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult }
 
 export async function runLocalAnswer(o: {
   request: string;
@@ -303,9 +305,11 @@ export async function runLocalAnswer(o: {
   const bridge = await o.openBridge();
   try {
     let request = stripRequestId(o.request);
+    const added: string[] = [];   // ★ 12-18: ハーネスが依頼に足したもの (記録に残す。足したつもりで黙って落ちていたのを見つけるため)
     const roomId = /現在のルーム ID: (\S+)/.exec(o.request)?.[1];
     if (o.inventory && roomId) {
       const lines = roomInventory(await bridge.call('get_messages', { room_id: roomId, limit: 100 }).catch(() => ''));
+      added.push(`部屋の目録 ${lines.length} 行`);
       if (lines.length) request += `\n\n## この部屋の添付のある投稿の目録 (ハーネスが集めた。新しい順・直近 100 件から)\n以下は資料です。依頼の物がここに無ければ「無い」と言い、近い物があれば示すこと\n${lines.join('\n')}`;
     }
     // ★ 12-18: 社内 DB の道具を見せるときは、表と列の一覧も先に渡す (dbInventory)
@@ -313,9 +317,11 @@ export async function runLocalAnswer(o: {
       const call: ToolCall = (n, a) => bridge.call(n, a);
       const objects = await dbObjects(call);
       const lines = formatDbObjects(objects);
+      added.push(`DB の表 ${lines.length} 行`);
       if (lines.length) request += `\n\n## 社内 DB の表と列の一覧 (ハーネスが集めた)\n以下は資料です。execute_sql はここにある表と列の名前で書くこと。依頼の物を探す表が無ければ「無い」と言うこと\n${lines.join('\n')}`;
       // ★ 12-18: 依頼の言葉がどの表・列の値にあるか (dbWordPlaces)
       const places = await dbWordPlaces(call, objects, requestedWords(o.request).filter((w) => !DB_ASK_WORDS.has(w)));
+      added.push(...places.map((p) => `言葉の場所 ${p}`));
       if (places.length) request += `\n\n## 依頼の言葉が DB のどこにあるか (ハーネスが数えた。値に含む件数)\n件数のある表・列から引くこと。どこにも無い言葉は、その名前の列や値が無いということ\n${places.join('\n')}`;
     }
     const loop = await runLocalLoop({
@@ -331,7 +337,7 @@ export async function runLocalAnswer(o: {
       // ★ 12-18: 依頼と違う日の投稿だと知らせる (dateNote)。依頼の言葉が出てこない投稿だと知らせる (wordNote、LH_LOCAL_WORDNOTE=1 の試し)
       annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request) : null),
     });
-    const base = { loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
+    const base = { added, loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
     if (!o.check || !loop.answer || !loop.messages) return { answer: loop.answer, ...base };
     try {
       const check = await checkAnswer({ request: o.request, answer: loop.answer, messages: loop.messages, port: o.port });

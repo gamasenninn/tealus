@@ -200,6 +200,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
       truncatedSuspect: local.loop.steps.some((s) => s.truncatedSuspect),
       steps: local.loop.steps,
       ...(local.check ? { check: local.check } : {}),
+      ...(local.added ? { added: local.added } : {}),
     } } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
     tools,

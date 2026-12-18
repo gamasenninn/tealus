@@ -227,6 +227,13 @@ describe('★ 12-18 dbWordPlaces: 依頼の言葉が、DB のどの表・列に�
     expect(sqls[0]).toBe("SELECT SUM(CAST(`商品名` AS CHAR) LIKE '%シバウラ%') AS c0, SUM(CAST(`日付` AS CHAR) LIKE '%シバウラ%') AS c1 FROM `s`.`M`");
   });
 
+  it('★ 橋が結果の頭に足す「(ハーネスから: 結果は N 行…)」があっても読める (q9・q10 はこれで黙って 0 件だった)', async () => {
+    const inner = fakeSql([]);
+    const prefixed = async (n: string, a: Record<string, unknown>) => `(ハーネスから: 結果は 1 行。数を答えるときはこの行数を使うこと)
+${await inner(n, a)}`;
+    expect(await dbWordPlaces(prefixed, objects, ['シバウラ'])).toEqual(['- 「シバウラ」: s.M.商品名 (535 件)']);
+  });
+
   it('言葉が無ければ呼ばない・SQL が失敗した表は飛ばす', async () => {
     const sqls: string[] = [];
     expect(await dbWordPlaces(fakeSql(sqls), objects, [])).toEqual([]);
