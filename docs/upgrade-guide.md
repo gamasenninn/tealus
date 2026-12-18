@@ -145,7 +145,7 @@ migration `053_rls.sql` は決まりを張るだけで、**今までどおり 1 
 部屋に入っていない人に DB でも行を見せないようにするなら、次の順で (★ 順を間違えると本体が動かなくなります。先に写しの DB で試してください):
 
 1. コードを更新して migrate を流す (いつもの手順。053 が入る)
-2. 口座を 2 つ作る。表の持ち主の口座で:
+2. 口座を 3 つ作る (本体用の 2 つと agent-server 用の 1 つ)。表の持ち主の口座で:
    ```bash
    psql -h localhost -U <持ち主> -d <DB> -v app_password='…' -v system_password='…' -v agent_password='…' -f server/scripts/rls-roles.sql
    ```
@@ -161,7 +161,7 @@ migration `053_rls.sql` は決まりを張るだけで、**今までどおり 1 
    DB_AGENT_USER=tealus_agent          # agent-server 用の口座に権限を渡すため (migrate が読む)
    RLS_CONTEXT=1
    ```
-4. **migrate をもう一度流す** (ここで 2 つの口座に表の権限が渡る。`DB_OWNER_USER` が無いと渡らない)
+4. **migrate をもう一度流す** (ここで本体用の 2 つと agent-server 用の口座に表の権限が渡る。`DB_OWNER_USER` が無いと渡らない)
 5. 本体を再起動。プッシュ・webhook・AI への知らせ・文字起こしが前日どおり出ているかを見る
 
 **戻し方**: `RLS_CONTEXT=0` と `DB_USER` / `DB_PASSWORD` を元に戻して再起動 (決まりは張ったままでよい)。
@@ -171,16 +171,20 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
 
 ### → 次の版 (未リリース、main の先頭)
 
-> **★ 影響範囲**: **全員に作業があります。** DB migration が **3 本** (`053`〜`055`、RLS の決まり) — **再起動の前に `npm run migrate`**。client の再ビルド、agent-server の再起動。
-> ★ **口座が 1 つのまま (今までどおり) なら、流しても動きは何も変わりません。RLS を効かせるのは任意**です (下の「RLS を効かせる (任意)」の節)。
+(まだありません)
+
+### → v0.15.0（RLS / モニター画面 / 通話の歯止め / 構造の見直し）
+
+> **★ 影響範囲**: **全員に作業があります。** DB migration が **5 本** (`053`〜`057`) — **再起動の前に `npm run migrate`**。server・agent-server・rtc-server の `npm install` のし直し (★ server は `heic-decode` が増えた = 飛ばすと本体が起動しない・agent-server は codex-sdk 0.177.4)、client の再ビルド、agent-server・rtc-server の再起動 (使っていれば courier の起こし直し・dashboard の作り直しも)。★ パッケージごとにフォルダを写して動かしている所は repo 直下の `shared/` も写す。
+> ★ **口座が 1 つのまま (今までどおり) なら、流しても動きは何も変わりません。RLS を効かせるのは任意**です (上の「RLS を効かせる (任意)」の節)。
 
 #### 1. ★★ migrate は再起動の前に (忘れると本体が起動しない)
 
 ```bash
-cd server && npm run migrate      # 053〜055 の 3 本が流れる
+cd server && npm run migrate      # 053〜057 の 5 本が流れる (v0.14.0 は 052 まで)
 ```
 
-- 出力に `Running migration: 053_rls.sql`・`054_rls_side_tables_fast.sql`・`055_rls_nobody_sees_nothing.sql` と `3 件の migration を適用しました。` が出れば成功。2026-12-03 に、v0.14.0 の migrate で作った DB (052 まで) に main の migrate を流し、この 3 行と件数がそのまま出ることを確かめた。2 回目は「適用済みです (未適用の migration はありません)」。口座 1 つ (DB の持ち主) で流したので、上の NOTICE は出なかった
+- 出力に `Running migration: 053_rls.sql`・`054_rls_side_tables_fast.sql`・`055_rls_nobody_sees_nothing.sql`・`056_password_changed_at.sql`・`057_rooms_hide_from_monitor.sql` と `5 件の migration を適用しました。` が出れば成功。2 回目は「適用済みです (未適用の migration はありません)」。(2026-12-18 に `npm run upgrade-walk` で、v0.14.0 の migrate で作った DB (052 まで・行あり) に流して 5 行と件数が出ること・行が残ることを確かめた。口座 1 つ (DB の持ち主) で流したので、下の NOTICE は出なかった)
 - 流す前に新しい本体を起動すると、未適用の名前を出して起動しません
 - DB の持ち主でない口座で流すと `REVOKE TEMPORARY できませんでした (DB の持ち主で流してください)` の NOTICE が出ます。止まりはしません (RLS を効かせないなら影響なし)
 
@@ -189,11 +193,25 @@ cd server && npm run migrate      # 053〜055 の 3 本が流れる
 | 053 | RLS の決まり (20 表) と決まりの中で使う関数。★ 表の持ち主・全権の口座には効かないので、1 つの口座で動かしている所では何も変わらない。001 の古い決まりは外して張り直す |
 | 054 | 投稿にぶら下がる表 (文字起こし・リアクションなど) の書き込みの決まりを速い形に |
 | 055 | 利用者なし (ログインの前の口) には、公開済みのお知らせも見せない |
+| 056 | `users.password_changed_at` (NULL 可の列を足すだけ)。管理者がパスワードを入れ直したら、それより前にログインした端末は入り直しになる。入れ直したことのない利用者は NULL = 今までどおり |
+| 057 | `rooms.hide_from_monitor` (既定 false = 出す)。true の部屋だけモニター画面 (`/monitor`) に出さない。チャットは変わらない。この版では切り替えの画面は無く、部屋の設定の口 `PUT /api/rooms/:id` で切り替える |
+
+- ★ 056 の効き方: 入れ直したあと、**古い端末は次の通信で入り直しになります**。まとめて入れ直させたいときは役に立ちますが、入れ直しを案内せずに管理者がパスワードを替えると「急にログアウトされた」と聞かれます
 
 - ★ **本体のほかに、持ち主でない DB の口座 (集計・バックアップなど) を自分で作っている所だけ注意**: 053 のあと、その口座からは 20 表の行が見えなくなります (pg_dump も断られます)。持ち主の口座を使うか、その口座に BYPASSRLS を付けてください (実際に別の口座で流した記録はまだありません)
 
-#### 2. ★ client を本番ビルドし直す / agent-server を再起動
+#### 2. ★ 依存の入れ直し・client の再ビルド・再起動
 
+- client は基本の手順 4 (`cd client && npm run build`) で作り直す
+- ★ **agent-server の `@openai/codex-sdk` が 0.162.1 → 0.177.4 に上がりました。`cd agent-server && npm install` をしてから再起動してください。** Deep に新しいモデル (`gpt-6.3-astra`) を使うには、`agent-server/.env` に `AGENT_DEEP_CODEX_MODEL=gpt-6.3-astra` (既定の `gpt-5.6-sol` のままなら変更不要。`gpt-6.3` / `gpt-6.3-sol` / `gpt-6.3-luna` は使えません)
+- ★ **rtc-server・agent-server・server とも `npm install` のし直し** (ws などの既知の弱点を直した版に上がります)
+- ★ **rtc-server (通話・トランシーバー) は再起動してください。** 通り道は 1 人 4 本まで・通話の開始は 1 人 1 分 6 回まで・通話中も 30 秒ごとに部屋にいてよいかを本体に聞き直します (本体に届かないときは切りません)。Ctrl+C で必ず終わるようになり、口 3100 が使用中のときは記録に理由が残ります。★ 古い rtc-server が口 3100 を持ったまま残っていないか (`netstat` などで) 確かめてから起動し直す
+- ★★ **`shared/` (repo 直下の新しいフォルダ)**: 敬称・BOM 除去・Android の案内・役職語の表を、server・client・agent-server・rtc-server・courier が共有します。`git pull` / タグの取得ならそのままです。**パッケージごとにフォルダを写して動かしている所 (自前の Dockerfile・コピーのスクリプト) は `shared/` も写してください。無いと `ERR_MODULE_NOT_FOUND` で起動しません。** 同梱の Dockerfile (server・agent-server・rtc-server) は直してあります。rtc-server の Dockerfile は、以前の順では `npm ci` が落ちてイメージが作れなかったので、ソースと `shared/` を先に写す順に替えました
+- agent-server は webhook の署名を、届いた生の本文で確かめるようになりました。本体の便は同じ文字列なので変わりません。自作の送り手が署名を付けているときは、送る文字列そのものに署名してください
+- モニター画面 `/monitor` ができました (docs/19)。見えるのはチャットと同じ範囲で、書くことはできません。使わなければ何も変わりません。言葉の図は `MONITOR_TERMS_DIR` を設定したときだけ出ます
+- 部屋の AI の設定 (`room_settings.json`) は書いてよい 6 項目と型だけ受けます。お客様は部屋の AI 設定に触れなくなりました。自作の連携で `room_settings.json` に別の項目を書いていると断られます
+- 実験の LH (`npm run lh`、agent-server) と `ai_local_only` のコードが入っていますが、**この版では何も起きません** (本番の振り分けは今までの v2 のまま。`ai_local_only` の列と画面はあとの版)。★ この版で `PUT /api/rooms/:id` に `ai_local_only` を送ると、列が無いので 500 になります。送らないでください
+- `doctor` が、本体と agent-server の `.env` で同じはずの値 (`JWT_SECRET`・`LOCAL_TTL_PATH`・`CC_QUEUE_DIR`) の食い違いと、消した部屋に残った AI 設定の数を出します (値は出さず、直さない)
 - ★ **server に依存が 1 つ増えました (`heic-decode`)。`cd server && npm install` を飛ばすと本体が起動しません。** HEIC / HEIF の写真は受け取るときに JPEG に変え、元の .heic は残しません (すでにある .heic はそのまま)
 - 配達役 (courier) を使っていれば起こし直す (編集で宛名を付け直した便のあとを飛ばしえた直し)。管理画面 (dashboard) も作り直す (`cd dashboard && npm install`。期限切れでログイン画面に戻る直し)
 - アシスタントの直し (共通の決まり・部屋の直近を先に載せる・言葉の表は要る依頼にだけ・作ったファイルを部屋に渡す) は agent-server の再起動で入ります。言葉の表を全部の依頼に載せる以前の動きに戻すなら `agent-server/.env` に `AGENT_KNOWLEDGE_ALWAYS=1`
@@ -206,10 +224,13 @@ cd server && npm run migrate      # 053〜055 の 3 本が流れる
 - ★ **agent-server の古い CC ブリッジの受け付けを消しました** (docs/14 §12 の 5)。`@cc-{班}` の受け付けと `/agent-api/cc-queue/*`・`/agent-api/agent/cc-projects` は**設定によらず本体が答えます**。`CC_INTAKE` は要りません (書いてあっても害はありません)
 - ★ **本体と agent-server を同じ版で上げてください。** 古い agent-server は `CC_INTAKE=server` が無いと受け箱に書きます (本体は札で書き合いを止め、起動ログに `agent-server がまだ CC ブリッジを受け付けているようです` の warn を出します)
 - 別名 (`cc-aliases.json`) と `CC_*` の設定は本体の側 (`server/config/`・`server/.env`) に置きます。別名は agent-server 側に残っていると本体の起動ログに warn が出ます。★ **`agent-server/.env` の `CC_*` (特に `CC_QUEUE_DIR`・`CC_SKIP_SENDER_IDS`) は warn が出ません。** 書いていた所は `server/.env` へ手で写してください (写さないと本体は既定の値で受け付け、受け箱の場所が変わった班には何も届かないまま静かになります)
+- 古い互換の `CLAUDE_DEFAULT_PROJECT` は本体では読みません。宛先の別名は `cc-aliases.json` で付けてください
 
 #### 4. 外から投稿しているプログラムがあれば (見直し B、2026-12-04)
 
 - ★ **`POST /api/rooms/:id/messages` で文を送れなくなりました (スタンプだけ)。** 文を送ると 400 で `/api/bot/push` を案内します。以前は通りましたが、配信も通知も AI 通知も無く「DB にだけ入って誰にも届かない投稿」になっていました。画面と tealus-mcp はこの口で文を送っていないので影響はありません。自作のボットなどがこの口を使っていたら `POST /api/bot/push` (`{ "room_id": "...", "content": "..." }`、ボットの口座で) に替えてください (見本の `scripts/bot-poll.ts` も替えました)
+- ★ **機械用の口 (`/api/bot/*`) を、使う口座に合わせて閉じました。** お客様の口座 (`role=guest`) はこの口を全部使えません (403)。`POST /api/bot/tts-speak`・`/tts-audio`・`/status`・`/heartbeat` は機械の口座 (`is_bot`) だけです。**人の口座で鼓動 (見張りの `heartbeat`) や状態を送っている自作の部品は 403 になり、見張りが「来ない」と知らせます。** その口座に「AIエージェント」の印を入れてください (管理ダッシュボード `/admin` → ユーザー → 編集)。agent-server の口座 (`TEALUS_BOT_ID`) に印が無いと読み上げが鳴りません (`docs/setup-ai-agent.md` の手順どおりなら印は付いています)。人と同じ扱いの口座で読む・投稿する連携 (`GET /messages`・`POST /push`) は今までどおりです
+- お客様の口座では、アシスタントの自動の読み上げ (音声を `/api/bot/tts-audio/:id` から取る形) は鳴りません (お客様は機械用の口を使えないため)
 - `/light2` は `/light` の別名になりました。どちらも `AGENT_LIGHT_BACKEND` の Light を使います (既定の v2 なら動きは同じ。`v1` にしている所では `/light2` も v1 になります)
 - LINE の部屋の対応表を環境変数 `LINE_GROUP_TO_ROOM` で動かしていると、本体の記録に「ファイルへ移して」の warn が 1 回出ます。`server/config/line-group-mappings.json` へ移してください (今は止まりません)
 
@@ -223,6 +244,24 @@ cd server && npm run migrate      # 053〜055 の 3 本が流れる
 
 - tealus-mcp を HTTP で待ち受けさせ、本体の `/mcp` を通して外からつなぐ形 (#264) をやめました。`MCP_HTTP_URL`・`MCP_HTTP_PORT` は書いても読みません
 - ★ この形を使っていた環境は、Claude Code の設定を **stdio + `TEALUS_API_URL` (外から届く URL)** に替えてください (`docs/setup-cc-remote.md`)。stdio で使っている環境 (ほぼ全員) は何もしなくてよい
+
+#### 7. 声の見本の道具を消した (見直し D、2026-12-15)
+
+- `rtc-server` の `tts-sample-all` (`npm run` の道具) と、見本の音声 30 個 (`rtc-server/tts_samples/`) を消しました。本体・通話・読み上げには関係しません。同じ見本が要る環境だけ、手元で作り直してください
+
+#### 8. RLS (053〜055) について
+
+- **RLS を効かせるのは任意です。** DB の口座が 1 つのまま (今までどおり) なら、053〜055 を流しても動きは何も変わりません (表の持ち主・全権の口座には決まりが効かないため)
+- 効かせたいときは、この文書の「RLS を効かせる (任意・#673、docs/17)」の節の手順に従います (本体用の 2 つと agent-server 用の 1 つ、計 3 つの口座を作る・`RLS_CONTEXT=1`・migrate をもう一度流す)。戻し方も同じ節にあります
+- 効かせた環境では、取引を開いたまま返された接続を次の人に渡す前に戻す守りが入ります (動きは変わりません)
+
+#### 9. この版で直った不具合 (抜粋)
+
+- ★ 通話の台帳に残った通話で、その部屋が再起動まで「通話中」のままになり、次の開始・着信・通知が出なかった (rtc-server と本体の再起動で入る)
+- 検索の結果に ID や JSON が並ぶ・同じ時刻の投稿がページの境目で重なる/抜ける・日付の誤りで 500 になる
+- 部屋を削除しても、残っていた人の画面に読み込み直すまで残っていた
+- LINE の再送で 2 回投稿される
+- 12 月に「1 月 5 日まで」が前の年で入りうる
 
 ### → v0.14.0（タスクの保留と共有 / 音声の通知は文字起こしのあと / AI の道具の口の絞り / リファクタリング）
 
