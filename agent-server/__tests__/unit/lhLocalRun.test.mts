@@ -1,7 +1,7 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
-import { runLocalAnswer, localSystemPrompt, stripRequestId } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, LOCAL_MODEL } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -34,6 +34,12 @@ describe('stripRequestId (12-18 local 2 回目: 依頼の ID を読む投稿と�
   it('直近の一覧の「★今回の依頼」の行からも依頼の ID を外す (ほかの行の ID は残す)', () => {
     const req = '- [12-18 12:46 G id=lh-run-1 ★今回の依頼] @アシスタント 依頼\n- [12-16 11:21 C id=8d2e4967-0eaf] 前の投稿';
     expect(stripRequestId(req)).toBe('- [12-18 12:46 G ★今回の依頼] @アシスタント 依頼\n- [12-16 11:21 C id=8d2e4967-0eaf] 前の投稿');
+  });
+
+  it('★ LH_LOCAL_MODEL でモデルを替えられる (空なら既定)', () => {
+    expect(localModel({})).toBe(LOCAL_MODEL);
+    expect(localModel({ LH_LOCAL_MODEL: ' ' })).toBe(LOCAL_MODEL);
+    expect(localModel({ LH_LOCAL_MODEL: 'qwen3.5:9b' })).toBe('qwen3.5:9b');
   });
 
   it('依頼の投稿 ID だけを外し、ほかは変えない', () => {

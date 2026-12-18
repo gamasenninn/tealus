@@ -249,10 +249,10 @@ export async function defaultDeps(): Promise<RunDeps> {
     runLocal: async ({ request, keyUrl, borrowed, dbKnowledge }) => {
       const { makeOllamaPort } = await import('./modelPort.mts');
       const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
-      const { runLocalAnswer, LOCAL_MODEL, LOCAL_NUM_CTX } = await import('./localRun.mts');
+      const { runLocalAnswer, localModel, LOCAL_NUM_CTX } = await import('./localRun.mts');
       const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
       const { agentChildEnv } = await import('../lib/childEnv.mts');
-      const port = makeOllamaPort({ baseUrl: process.env.OLLAMA_URL || 'http://127.0.0.1:11434', model: LOCAL_MODEL, numCtx: LOCAL_NUM_CTX, keepAlive: '30m' });
+      const port = makeOllamaPort({ baseUrl: process.env.OLLAMA_URL || 'http://127.0.0.1:11434', model: localModel(), numCtx: LOCAL_NUM_CTX, keepAlive: '30m' });
       // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
       const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
       const { partsFor } = await import('../lib/promptKnowledge.mts');

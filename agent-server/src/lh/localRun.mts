@@ -15,6 +15,10 @@ import type { ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 
 export const LOCAL_MODEL = 'gemma4:e4b';
+/** ★ 12-18: 試すモデルを替える (小野さん「qwen3.5 も取り寄せていい」)。既定は LOCAL_MODEL */
+export function localModel(env: NodeJS.ProcessEnv = process.env): string {
+  return env.LH_LOCAL_MODEL?.trim() || LOCAL_MODEL;
+}
 export const LOCAL_NUM_CTX = 32_768;
 /** 12-18: 道具を呼ばずに答えたときの促し (localLoop の nudge)。★ 5 回目: 例に search_messages だけを挙げていたら、社内 DB の問いでも投稿を検索した → 両方を挙げる */
 export const LOCAL_NUDGE = 'まだ道具で確かめていません。答える前に、依頼に合う道具を呼んで確かめてください (投稿なら search_messages、社内 DB なら execute_sql)。確かめる必要が本当に無いときだけ、そのまま答えを書いてください。';
