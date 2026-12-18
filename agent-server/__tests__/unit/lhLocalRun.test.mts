@@ -1,7 +1,7 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -148,5 +148,38 @@ describe('★ 12-18 checkAnswer: 答えを依頼の条件と突き合わせ、�
   it('確かめの返事が読めない・書き直しが空なら、元の答えのまま', async () => {
     expect(await checkAnswer({ request: ask, answer: 'a', messages: read, port: port(['よくわからない']) })).toMatchObject({ answer: 'a', ok: null, revised: false });
     expect(await checkAnswer({ request: ask, answer: 'a', messages: read, port: port(['{"ok":false,"problem":"p"}', '  ']) })).toMatchObject({ answer: 'a', revised: false });
+  });
+});
+
+describe('★ 12-18 roomInventory: 部屋の目録 (添付のある投稿の日付・種類・頭の文) をハーネスが先に作る', () => {
+  const msg = (id: string, type: string, local: string, content: string | null) => ({ id, type, content, created_at_local: `${local} (Asia/Tokyo)` });
+  const raw = JSON.stringify({ messages: [
+    msg('t1', 'text', '2026-12-16 11:21', '文だけ'),
+    msg('v1', 'video', '2026-12-16 11:12', 'まず、売上の方ですね。昨日締めて、売上が2,246万円、買い取りが1,851万円となります。当初'),
+    msg('i1', 'image', '2026-12-16 11:12', null),
+    msg('f1', 'file', '2026-12-08 09:00', '見積.pdf'),
+  ] });
+
+  it('文だけの投稿は外し、古い順でなく新しい順のまま、日付・種類・ID・頭の文を 1 行ずつ', () => {
+    expect(roomInventory(raw)).toEqual([
+      '- [12-16 11:12 動画 id=v1] まず、売上の方ですね。昨日締めて、売上が2,246万円、買い取りが1,851万円…',
+      '- [12-16 11:12 画像 id=i1] (文なし)',
+      '- [12-08 09:00 ファイル id=f1] 見積.pdf',
+    ]);
+  });
+
+  it('読めない・添付が無ければ空', () => {
+    expect(roomInventory('エラー')).toEqual([]);
+    expect(roomInventory(JSON.stringify({ messages: [msg('t1', 'text', '2026-12-16 11:21', 'a')] }))).toEqual([]);
+  });
+
+  it('runLocalAnswer(inventory) は部屋の ID で get_messages を呼び、目録を依頼の後ろに足す', async () => {
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const b = { ...bridge(), async call(name: string, args: Record<string, unknown>) { calls.push({ name, args }); return raw; } };
+    const seen: ChatMessage[][] = [];
+    const port: ModelPort = { model: 'm', async chat(m) { seen.push(m); return { message: { role: 'assistant', content: 'a' }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+    await runLocalAnswer({ request: '現在のルーム ID: R1\nユーザーの質問: q', port, openBridge: async () => b, inventory: true });
+    expect(calls[0]).toEqual({ name: 'get_messages', args: { room_id: 'R1', limit: 100 } });
+    expect(seen[0][0].content).toMatch(/添付のある投稿の目録[\s\S]*id=v1/);
   });
 });

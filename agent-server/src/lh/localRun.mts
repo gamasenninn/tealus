@@ -173,6 +173,36 @@ function parseVerdict(s: string): { ok: boolean; problem?: string } | null {
   }
 }
 
+const TYPE_NAMES: Record<string, string> = { video: '動画', image: '画像', audio: '音声', voice: '音声', file: 'ファイル', document: 'ファイル' };
+const INVENTORY_HEAD = 40;
+const INVENTORY_MAX = 30;
+
+/**
+ * ★ 12-18: 部屋の目録 (添付のある投稿の日付・種類・ID・頭の文)。get_messages の結果から作る。
+ * 手元のモデルは「どこを見ればよいか」を知らない (近い日の物を示せない・夕礼が無いとき朝礼の動画を示せない)。
+ * 探させるより、ハーネスが先に「この部屋に何があるか」を渡す
+ */
+export function roomInventory(raw: string): string[] {
+  let msgs: Array<Record<string, unknown>>;
+  try {
+    const j = JSON.parse(raw) as { messages?: unknown };
+    msgs = Array.isArray(j.messages) ? (j.messages as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const m of msgs) {
+    const type = String(m.type ?? 'text');
+    if (type === 'text' || type === 'system') continue;
+    const when = /^\d{4}-(\d{2}-\d{2} \d{2}:\d{2})/.exec(String(m.created_at_local ?? ''))?.[1] ?? '?';
+    const body = typeof m.content === 'string' ? m.content.replace(/\s+/g, ' ').trim() : '';
+    const head = body ? (body.length > INVENTORY_HEAD ? `${body.slice(0, INVENTORY_HEAD)}…` : body) : '(文なし)';
+    out.push(`- [${when} ${TYPE_NAMES[type] ?? type} id=${String(m.id)}] ${head}`);
+    if (out.length >= INVENTORY_MAX) break;
+  }
+  return out;
+}
+
 export interface LocalRunResult { answer: string | null; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult }
 
 export async function runLocalAnswer(o: {
@@ -187,12 +217,20 @@ export async function runLocalAnswer(o: {
   check?: boolean;
   /** ★ 12-18: 依頼の言葉が出てこない投稿だと知らせる (wordNote) */
   wordNote?: boolean;
+  /** ★ 12-18: 部屋の目録を依頼の後ろに足す (roomInventory) */
+  inventory?: boolean;
 }): Promise<LocalRunResult> {
   const bridge = await o.openBridge();
   try {
+    let request = stripRequestId(o.request);
+    const roomId = /現在のルーム ID: (\S+)/.exec(o.request)?.[1];
+    if (o.inventory && roomId) {
+      const lines = roomInventory(await bridge.call('get_messages', { room_id: roomId, limit: 100 }).catch(() => ''));
+      if (lines.length) request += `\n\n## この部屋の添付のある投稿の目録 (ハーネスが集めた。新しい順・直近 100 件から)\n以下は資料です。依頼の物がここに無ければ「無い」と言い、近い物があれば示すこと\n${lines.join('\n')}`;
+    }
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name)) + (o.knowledge ?? ''),
-      request: stripRequestId(o.request),
+      request,
       port: o.port,
       tools: bridge,
       now: o.now ?? (() => Date.now()),
