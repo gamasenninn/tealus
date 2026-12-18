@@ -71,6 +71,9 @@ export function dateNote(request: string): (name: string, args: Record<string, u
 /** 依頼の言い回し (何をしてほしいか・物の種類) は数えない。★ 会社の語は入れない (どの会社でも同じ言い回しだけ) */
 const ASK_WORDS = new Set(['動画', '画像', '写真', '音声', '投稿', '議事録', '文字', '要約', '合計', '金額', '内容', '資料', '部屋', '社内', '作成', '確認', '一覧', '最新', '直近', '予測', '売上']);
 
+/** DB の言葉探しで数えない語 (「社内 DB で」の言い回し) */
+const DB_ASK_WORDS = new Set(['社内', '在庫', '教']);
+
 /** 依頼の本文の漢字・カタカナの言葉 (2 字以上) */
 function requestedWords(request: string): string[] {
   const ask = request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? '';
@@ -203,6 +206,81 @@ export function roomInventory(raw: string): string[] {
   return out;
 }
 
+const DB_INVENTORY_MAX = 20;
+const DB_COLUMNS_MAX = 60;
+
+function resultNames(raw: string): Array<{ name: string; schema?: string }> {
+  try {
+    const j = JSON.parse(raw) as { data?: { results?: Array<{ name?: unknown; schema?: unknown }> } };
+    return (j.data?.results ?? []).filter((r) => typeof r.name === 'string').map((r) => ({ name: r.name as string, ...(typeof r.schema === 'string' ? { schema: r.schema } : {}) }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * ★ 12-18: 社内 DB の表と列の一覧 (search_objects で集める)。手元のモデルは表を見当で選び、列の名前を間違える
+ * (在庫を聞かれて出品の表を引く・「商品コード」という列は無い)。部屋の目録と同じく、探させずに先に渡す。
+ * どの DB でも同じ作り (表・列の名前は道具が返したものだけ。会社の語を書かない)
+ */
+type ToolCall = (name: string, args: Record<string, unknown>) => Promise<string>;
+export interface DbObject { schema: string; name: string; kind: string; cols: string[] }
+
+export async function dbObjects(call: ToolCall): Promise<DbObject[]> {
+  const safe = (n: string, a: Record<string, unknown>) => call(n, a).catch(() => '');
+  const objects = [
+    ...resultNames(await safe('search_objects', { object_type: 'table', detail_level: 'names', limit: DB_INVENTORY_MAX })).map((o) => ({ ...o, kind: '表' })),
+    ...resultNames(await safe('search_objects', { object_type: 'view', detail_level: 'names', limit: DB_INVENTORY_MAX })).map((o) => ({ ...o, kind: 'ビュー' })),
+  ].slice(0, DB_INVENTORY_MAX);
+  const out: DbObject[] = [];
+  for (const o of objects) {
+    if (!o.schema) continue;
+    const cols = resultNames(await safe('search_objects', { object_type: 'column', schema: o.schema, table: o.name, detail_level: 'names', limit: DB_COLUMNS_MAX })).map((c) => c.name);
+    out.push({ schema: o.schema, name: o.name, kind: o.kind, cols });
+  }
+  return out;
+}
+
+export function formatDbObjects(objects: DbObject[]): string[] {
+  return objects.map((o) => `- ${o.schema}.${o.name} (${o.kind}): ${o.cols.join(', ')}`);
+}
+
+export async function dbInventory(call: ToolCall): Promise<string[]> {
+  return formatDbObjects(await dbObjects(call));
+}
+
+const quoteIdent = (s: string) => `\`${s.replace(/`/g, '``')}\``;
+
+/**
+ * ★ 12-18: 依頼の言葉が、DB のどの表・列の値に何件あるかを数える (表と列の一覧を渡しても、qwen3.5:9b は
+ * 「シバウラの管理機の入荷日」で値の無い売約の表を引いた。535 件あるのは商品の表)。
+ * 言葉は依頼の漢字・カタカナだけ (requestedWords) なので SQL に入れても引用符は入らないが、念のため ' と \ を外す。読むだけ (SELECT)
+ */
+export async function dbWordPlaces(call: ToolCall, objects: DbObject[], words: string[]): Promise<string[]> {
+  if (!words.length) return [];
+  const found = new Map<string, string[]>(words.map((w) => [w, []]));
+  for (const w of words) {
+    const lit = w.replace(/['\\%_]/g, '');
+    for (const o of objects) {
+      if (!o.cols.length) continue;
+      const sums = o.cols.map((c, i) => `SUM(CAST(${quoteIdent(c)} AS CHAR) LIKE '%${lit}%') AS c${i}`).join(', ');
+      const raw = await call('execute_sql', { sql: `SELECT ${sums} FROM ${quoteIdent(o.schema)}.${quoteIdent(o.name)}` }).catch(() => '');
+      let row: Record<string, unknown> | undefined;
+      try {
+        row = (JSON.parse(raw) as { data?: { statements?: Array<{ rows?: Array<Record<string, unknown>> }> } }).data?.statements?.[0]?.rows?.[0];
+      } catch {
+        continue;
+      }
+      if (!row) continue;
+      o.cols.forEach((c, i) => {
+        const n = Number(row![`c${i}`] ?? 0);
+        if (n > 0) found.get(w)!.push(`${o.schema}.${o.name}.${c} (${n} 件)`);
+      });
+    }
+  }
+  return words.map((w) => (found.get(w)!.length ? `- 「${w}」: ${found.get(w)!.join(', ')}` : `- 「${w}」: どの表の値にも出てこない`));
+}
+
 export interface LocalRunResult { answer: string | null; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult }
 
 export async function runLocalAnswer(o: {
@@ -219,6 +297,8 @@ export async function runLocalAnswer(o: {
   wordNote?: boolean;
   /** ★ 12-18: 部屋の目録を依頼の後ろに足す (roomInventory) */
   inventory?: boolean;
+  /** ★ 12-18: 社内 DB の表と列の一覧を依頼の後ろに足す (dbInventory) */
+  dbInventory?: boolean;
 }): Promise<LocalRunResult> {
   const bridge = await o.openBridge();
   try {
@@ -227,6 +307,16 @@ export async function runLocalAnswer(o: {
     if (o.inventory && roomId) {
       const lines = roomInventory(await bridge.call('get_messages', { room_id: roomId, limit: 100 }).catch(() => ''));
       if (lines.length) request += `\n\n## この部屋の添付のある投稿の目録 (ハーネスが集めた。新しい順・直近 100 件から)\n以下は資料です。依頼の物がここに無ければ「無い」と言い、近い物があれば示すこと\n${lines.join('\n')}`;
+    }
+    // ★ 12-18: 社内 DB の道具を見せるときは、表と列の一覧も先に渡す (dbInventory)
+    if (o.dbInventory && bridge.specs.some((t) => t.function.name === 'search_objects')) {
+      const call: ToolCall = (n, a) => bridge.call(n, a);
+      const objects = await dbObjects(call);
+      const lines = formatDbObjects(objects);
+      if (lines.length) request += `\n\n## 社内 DB の表と列の一覧 (ハーネスが集めた)\n以下は資料です。execute_sql はここにある表と列の名前で書くこと。依頼の物を探す表が無ければ「無い」と言うこと\n${lines.join('\n')}`;
+      // ★ 12-18: 依頼の言葉がどの表・列の値にあるか (dbWordPlaces)
+      const places = await dbWordPlaces(call, objects, requestedWords(o.request).filter((w) => !DB_ASK_WORDS.has(w)));
+      if (places.length) request += `\n\n## 依頼の言葉が DB のどこにあるか (ハーネスが数えた。値に含む件数)\n件数のある表・列から引くこと。どこにも無い言葉は、その名前の列や値が無いということ\n${places.join('\n')}`;
     }
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name)) + (o.knowledge ?? ''),

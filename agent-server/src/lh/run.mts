@@ -263,6 +263,7 @@ export async function defaultDeps(): Promise<RunDeps> {
         check: process.env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
         wordNote: process.env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
         inventory: process.env.LH_LOCAL_INVENTORY === '1',   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
+        dbInventory: process.env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
         ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
         openBridge: async () => {
           const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];

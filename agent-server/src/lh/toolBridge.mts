@@ -130,6 +130,24 @@ async function relaxSearch(client: McpLike, args: Record<string, unknown>, text:
   return `(ハーネスから: ${notes.join('。')})\n${results.length ? JSON.stringify({ results }, null, 2) : text}`;
 }
 
+/**
+ * ★ 12-18: execute_sql の結果の頭に行数を書く。結果は長いとループが切るので、モデルは全部の行を見られない
+ * (qwen3.5:9b が 25 行の結果を「13,722 件」と答えた。行数は結果の末尾の count にあるが、切られて見えない)
+ */
+function withRowCounts(text: string): string {
+  let counts: number[];
+  try {
+    const j = JSON.parse(text) as { data?: { statements?: Array<{ rows?: unknown[]; count?: unknown }> } };
+    const st = j.data?.statements;
+    if (!Array.isArray(st) || !st.length) return text;
+    counts = st.map((s) => (typeof s.count === 'number' ? s.count : Array.isArray(s.rows) ? s.rows.length : 0));
+  } catch {
+    return text;
+  }
+  const list = counts.length === 1 ? `${counts[0]} 行` : counts.map((n, i) => `${i + 1} つ目 ${n} 行`).join('・');
+  return `(ハーネスから: 結果は ${list}。数を答えるときはこの行数を使うこと)\n${text}`;
+}
+
 export async function bridgeFromClients(entries: Array<{ client: McpLike; allow: readonly string[] }>): Promise<Bridge> {
   const owner = new Map<string, McpLike>();
   const specs: ToolSpec[] = [];
@@ -156,6 +174,7 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
       const text = toText(r.content);
       if (r.isError) return `エラー: ${text}`;
       if (name === 'search_messages') return relaxSearch(client, fixed, text);
+      if (name === 'execute_sql') return withRowCounts(text);
       return text;
     },
     async close() {

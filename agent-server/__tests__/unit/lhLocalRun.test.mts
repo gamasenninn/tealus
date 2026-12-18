@@ -1,7 +1,7 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -181,5 +181,56 @@ describe('★ 12-18 roomInventory: 部屋の目録 (添付のある投稿の日�
     await runLocalAnswer({ request: '現在のルーム ID: R1\nユーザーの質問: q', port, openBridge: async () => b, inventory: true });
     expect(calls[0]).toEqual({ name: 'get_messages', args: { room_id: 'R1', limit: 100 } });
     expect(seen[0][0].content).toMatch(/添付のある投稿の目録[\s\S]*id=v1/);
+  });
+});
+
+describe('★ 12-18 dbInventory: 社内 DB の表と列の一覧をハーネスが先に作る (どの表を見るかを当てられない)', () => {
+  const ok = (results: unknown[]) => JSON.stringify({ success: true, data: { results } });
+  function fakeCall(calls: Array<Record<string, unknown>>) {
+    return async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, ...args });
+      if (args.object_type === 'table') return ok([{ name: 'T1', schema: 's' }]);
+      if (args.object_type === 'view') return ok([{ name: 'V_在庫', schema: 's' }]);
+      if (args.object_type === 'column') return ok(args.table === 'T1' ? [{ name: 'a' }, { name: 'b' }] : [{ name: 'コード' }, { name: '在庫数量' }]);
+      return 'エラー';
+    };
+  }
+
+  it('表とビューごとに「名前: 列, 列」の 1 行', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    expect(await dbInventory(fakeCall(calls))).toEqual(['- s.T1 (表): a, b', '- s.V_在庫 (ビュー): コード, 在庫数量']);
+    expect(calls.filter((c) => c.object_type === 'column').map((c) => c.table)).toEqual(['T1', 'V_在庫']);
+  });
+
+  it('読めなければ空・道具が投げても空', async () => {
+    expect(await dbInventory(async () => 'エラー')).toEqual([]);
+    expect(await dbInventory(async () => { throw new Error('x'); })).toEqual([]);
+  });
+});
+
+describe('★ 12-18 dbWordPlaces: 依頼の言葉が、DB のどの表・列に何件あるかをハーネスが数える (表を見当で選ぶ)', () => {
+  const objects = [{ schema: 's', name: 'M', kind: '表', cols: ['商品名', '日付'] }, { schema: 's', name: 'G', kind: '表', cols: ['売約商品'] }];
+  function fakeSql(sqls: string[]) {
+    return async (_n: string, a: Record<string, unknown>) => {
+      const sql = String(a.sql); sqls.push(sql);
+      const row = sql.includes('`s`.`M`') ? { c0: sql.includes('シバウラ') ? 535 : 0, c1: 0 } : { c0: 0 };
+      return JSON.stringify({ success: true, data: { statements: [{ rows: [row] }] } });
+    };
+  }
+
+  it('言葉ごとに、出てくる所 (表.列 と件数) を並べ、どこにも無ければそう書く', async () => {
+    const sqls: string[] = [];
+    expect(await dbWordPlaces(fakeSql(sqls), objects, ['シバウラ', '入荷日'])).toEqual([
+      '- 「シバウラ」: s.M.商品名 (535 件)',
+      '- 「入荷日」: どの表の値にも出てこない',
+    ]);
+    expect(sqls[0]).toBe("SELECT SUM(CAST(`商品名` AS CHAR) LIKE '%シバウラ%') AS c0, SUM(CAST(`日付` AS CHAR) LIKE '%シバウラ%') AS c1 FROM `s`.`M`");
+  });
+
+  it('言葉が無ければ呼ばない・SQL が失敗した表は飛ばす', async () => {
+    const sqls: string[] = [];
+    expect(await dbWordPlaces(fakeSql(sqls), objects, [])).toEqual([]);
+    expect(sqls).toEqual([]);
+    expect(await dbWordPlaces(async () => 'エラー: x', objects, ['a'])).toEqual(['- 「a」: どの表の値にも出てこない']);
   });
 });

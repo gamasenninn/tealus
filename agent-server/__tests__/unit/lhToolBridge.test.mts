@@ -140,6 +140,16 @@ describe('bridgeFromClients', () => {
     });
   });
 
+  it('★ 12-18 execute_sql の結果の頭に行数を書く (長くて切られると、qwen が 25 行を 13,722 件と言った)', async () => {
+    const rows = Array.from({ length: 25 }, (_, i) => ({ ID: i }));
+    const text = JSON.stringify({ success: true, data: { statements: [{ sql: 'SELECT 1', rows, count: 25 }, { sql: 'SELECT 2', rows: [], count: 0 }] } });
+    const b = await bridgeFromClients([{ client: fakeClient(['execute_sql'], () => ({ content: [{ type: 'text', text }] })), allow: ['execute_sql'] }]);
+    const out = await b.call('execute_sql', { sql: 'x' });
+    expect(out.startsWith('(ハーネスから: 結果は 1 つ目 25 行・2 つ目 0 行。数を答えるときはこの行数を使うこと)\n')).toBe(true);
+    const b2 = await bridgeFromClients([{ client: fakeClient(['execute_sql'], () => ({ content: [{ type: 'text', text: 'エラーではない文' }] })), allow: ['execute_sql'] }]);
+    expect(await b2.call('execute_sql', { sql: 'x' })).toBe('エラーではない文');
+  });
+
   it('道具の名前で持ち主の MCP に振り分け、close で全部閉じる', async () => {
     const a = fakeClient(['list_rooms']);
     const d = fakeClient(['execute_sql']);
