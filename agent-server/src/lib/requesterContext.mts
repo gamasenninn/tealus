@@ -29,22 +29,23 @@ export function withCurrentRequester<A extends unknown[], R>(fn: (...args: A) =>
 }
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000;
-const tokens = new Map<string, { requesterId: string; expiresAt: number; dryRun: boolean }>();
+const tokens = new Map<string, { requesterId: string; expiresAt: number; dryRun: boolean; localRun: boolean }>();
 
 /**
  * ★ dryRun (LH 段階 0、docs/18 §4.7): 「書かない鍵」。中継は読む要求と道具のログインだけ本体へ流し、
  *   書く要求は流さずに「書いたことにして」返す (試験の CLI が本物の部屋に書かないため。routes/scopedProxy.mts)
  */
-export function issueScopedToken(requesterId: string, { now = Date.now(), ttlMs = DEFAULT_TTL_MS, dryRun = false } = {}): string {
+/** ★ 12-18 localRun (docs/18 §4.9): 手元の AI の便の鍵。中継が X-Tealus-Local-Run: 1 を付け、本体は「外に出さない」部屋も見せる */
+export function issueScopedToken(requesterId: string, { now = Date.now(), ttlMs = DEFAULT_TTL_MS, dryRun = false, localRun = false } = {}): string {
   for (const [t, v] of tokens) if (v.expiresAt <= now) tokens.delete(t);   // 期限切れを掃除 (溜めない)
   const token = crypto.randomBytes(24).toString('hex');
-  tokens.set(token, { requesterId, expiresAt: now + ttlMs, dryRun });
+  tokens.set(token, { requesterId, expiresAt: now + ttlMs, dryRun, localRun });
   return token;
 }
 
-export function scopedTokenInfo(token: string, now = Date.now()): { requesterId: string; dryRun: boolean } | null {
+export function scopedTokenInfo(token: string, now = Date.now()): { requesterId: string; dryRun: boolean; localRun: boolean } | null {
   const v = tokens.get(token);
-  return v && v.expiresAt > now ? { requesterId: v.requesterId, dryRun: v.dryRun } : null;
+  return v && v.expiresAt > now ? { requesterId: v.requesterId, dryRun: v.dryRun, localRun: v.localRun } : null;
 }
 
 export function requesterForToken(token: string, now = Date.now()): string | null {

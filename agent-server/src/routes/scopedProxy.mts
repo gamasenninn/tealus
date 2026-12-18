@@ -16,7 +16,8 @@ import { errorText } from '../lib/logFormat.mts';
 import { randomUUID } from 'node:crypto';
 import { dryRunReply } from '../lh/dryRunReply.mts';
 
-const HOP = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'x-tealus-requester', 'keep-alive', 'upgrade']);
+// ★ 12-18 x-tealus-local-run も捨てる (呼び出し側が手元の AI のふりをして「外に出さない」部屋を読めないように。付けるのは鍵から)
+const HOP = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'x-tealus-requester', 'x-tealus-local-run', 'keep-alive', 'upgrade']);
 
 /** 書かない鍵の本文を読む。JSON で 1 MB までのときだけ解く。それ以外 (添付・大きい・壊れた) は読み捨てて undefined */
 async function readJsonBody(req: Request): Promise<unknown> {
@@ -40,13 +41,14 @@ export function isPlainApiPath(url: string): boolean {
 }
 
 /** 本体へ流す頭 (hop-by-hop を外し、頼んだ人の印を付ける) */
-function forwardHeaders(req: Request, requesterId: string): Headers {
+function forwardHeaders(req: Request, requesterId: string, localRun = false): Headers {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
     if (v === undefined || HOP.has(k.toLowerCase())) continue;
     headers.set(k, Array.isArray(v) ? v.join(', ') : v);
   }
   headers.set('x-tealus-requester', requesterId);
+  if (localRun) headers.set('x-tealus-local-run', '1');   // ★ 12-18 LH 手元の AI の便だけ (docs/18 §4.9)
   return headers;
 }
 
@@ -83,7 +85,7 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
       const force = (body as { force_retranscribe?: unknown } | null)?.force_retranscribe === true;
       if (tm && !force) {
         try {
-          const r = await fetch(`${upstream()}/api/bot/messages/${tm[1]}/transcription`, { method: 'GET', headers: forwardHeaders(req, requesterId) });
+          const r = await fetch(`${upstream()}/api/bot/messages/${tm[1]}/transcription`, { method: 'GET', headers: forwardHeaders(req, requesterId, info.localRun) });
           const j = await r.json().catch(() => ({})) as { status?: string; message_type?: string };
           logger.info(`[LH] 書かない中継: ${path} は読むだけの口で読んだ (${r.status} ${j.status ?? ''}、user=${requesterId})`);
           if (!r.ok || j.status === 'done') { res.status(r.status).json(j); return; }
@@ -99,7 +101,7 @@ export function createScopedProxy({ upstream }: { upstream: () => string }): exp
       res.status(r.status).json(r.body);
       return;
     }
-    const headers = forwardHeaders(req, requesterId);
+    const headers = forwardHeaders(req, requesterId, info.localRun);
     const hasBody = !['GET', 'HEAD'].includes(req.method);
     try {
       const r = await fetch(`${upstream()}${req.url}`, {

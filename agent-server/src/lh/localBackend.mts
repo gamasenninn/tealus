@@ -92,7 +92,8 @@ async function realDeps(): Promise<LhBackendDeps> {
   const { borrowTools } = await import('./borrowTools.mts');
   return {
     requester: currentRequester,
-    keyUrlFor: (id) => `http://127.0.0.1:${config.PORT}/tealus-scoped/${issueScopedToken(id)}`,
+    // ★ 12-18 手元の AI の鍵 (localRun)。本体は「外に出さない」部屋もこの鍵には見せる (docs/18 §4.9)
+    keyUrlFor: (id) => `http://127.0.0.1:${config.PORT}/tealus-scoped/${issueScopedToken(id, { localRun: true })}`,
     roomTools: (workspacePath, roomId) => {
       if (!workspacePath) return {};
       const dir = path.join(os.homedir(), '.tealus', 'local-harness', 'prod', roomId.slice(0, 8));

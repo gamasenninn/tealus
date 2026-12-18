@@ -114,6 +114,32 @@ describe('中継 /tealus-scoped/<鍵>/', () => {
     expect(seen).toHaveLength(0);
   });
 
+  // ★ 12-18 LH「外に出さない」の札 (docs/18 §4.9): 手元の AI の鍵だけ X-Tealus-Local-Run: 1 を付ける (本体は付いていない便に札の部屋を見せない)
+  it('★ 手元の AI の鍵 (localRun) だけ X-Tealus-Local-Run: 1 を付ける。ふつうの鍵には付けない', async () => {
+    const local: string[] = [];
+    const seenLocal = (r: { headers: Record<string, unknown> }) => local.push(String(r.headers['x-tealus-local-run'] ?? ''));
+    upstream.prependListener('request', seenLocal as never);
+    try {
+      await request(appWith()).get(`/tealus-scoped/${issueScopedToken(U, { localRun: true })}/api/bot/rooms`);
+      await request(appWith()).get(`/tealus-scoped/${issueScopedToken(U)}/api/bot/rooms`);
+    } finally {
+      upstream.removeListener('request', seenLocal as never);
+    }
+    expect(local).toEqual(['1', '']);
+  });
+
+  it('★ 呼び出し側が自分で付けた X-Tealus-Local-Run は捨てる (外の AI が手元の AI のふりをできない)', async () => {
+    const local: string[] = [];
+    const seenLocal = (r: { headers: Record<string, unknown> }) => local.push(String(r.headers['x-tealus-local-run'] ?? ''));
+    upstream.prependListener('request', seenLocal as never);
+    try {
+      await request(appWith()).get(`/tealus-scoped/${issueScopedToken(U)}/api/bot/rooms`).set('X-Tealus-Local-Run', '1');
+    } finally {
+      upstream.removeListener('request', seenLocal as never);
+    }
+    expect(local).toEqual(['']);
+  });
+
   it('ふつうの鍵は書く要求 (投稿など) もそのまま流す (本番の便)', async () => {
     const t = issueScopedToken(U);
     await request(appWith()).post(`/tealus-scoped/${t}/api/bot/push`).send({ room_id: 'r', content: 'x' });
@@ -145,8 +171,8 @@ describe('書かない鍵 (LH の試験)', () => {
   const appWith = () => { const a = express(); a.use('/tealus-scoped', createScopedProxy({ upstream: () => base })); return a; };
 
   it('鍵に「書かない」の印が残る (ふつうの鍵には付かない)', () => {
-    expect(scopedTokenInfo(issueScopedToken(U, { dryRun: true }))).toEqual({ requesterId: U, dryRun: true });
-    expect(scopedTokenInfo(issueScopedToken(U))).toEqual({ requesterId: U, dryRun: false });
+    expect(scopedTokenInfo(issueScopedToken(U, { dryRun: true }))).toEqual({ requesterId: U, dryRun: true, localRun: false });
+    expect(scopedTokenInfo(issueScopedToken(U))).toEqual({ requesterId: U, dryRun: false, localRun: false });
     expect(scopedTokenInfo('deadbeef')).toBeNull();
   });
 

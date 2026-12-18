@@ -9,6 +9,8 @@ import { requesterRoomCondition } from './requesterScope.mts';
 import { latestTranscriptionLateral } from './transcriptionLatest.mts';
 
 export interface BotSearchFilters {
+  /** ★ 12-18 LH: 外の AI の便なら「外に出さない」の札のある部屋を外す (requesterScope の hidesLocalOnly) */
+  hideLocalOnly?: boolean;
   /** 機械の口座 (room_members で見える部屋を絞る) */
   userId: string;
   roomId?: string;
@@ -44,7 +46,7 @@ export function buildBotSearchQuery(f: BotSearchFilters): { query: string; param
   // ★ #564 依頼した人が入っている部屋だけ (部屋の指定が無いときの横断検索も)
   if (f.requester) {
     params.push(f.requester);
-    filtersSQL.push(requesterRoomCondition('m.room_id', paramIdx++));
+    filtersSQL.push(requesterRoomCondition('m.room_id', paramIdx++, f.hideLocalOnly === true));
   }
   if (f.senderId) {
     params.push(f.senderId);

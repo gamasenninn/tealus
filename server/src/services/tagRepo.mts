@@ -72,13 +72,13 @@ export const LIVE_TAG_USES_JOIN =
  * ★ 構造改善 6-1 (2026-12-03): 2 つの口に同じ SQL の写しがあった。bot の口は頼んだ人 (#564) が入っている部屋に絞る
  * @param requesterId bot の口で頼んだ人。null なら絞らない (人の口)
  */
-export async function listTagUsage(userId: string, limit: number, requesterId: string | null = null): Promise<Array<{ name: string; is_todo: boolean; total_usage: number }>> {
+export async function listTagUsage(userId: string, limit: number, requesterId: string | null = null, hideLocalOnly = false): Promise<Array<{ name: string; is_todo: boolean; total_usage: number }>> {
   const { rows } = await pool.query<{ name: string; is_todo: boolean; total_usage: number }>(
     `SELECT t.name, t.is_todo, COUNT(mt.message_id)::int AS total_usage
        FROM tags t
        JOIN room_members rm ON rm.room_id = t.room_id AND rm.user_id = $1
        ${LIVE_TAG_USES_JOIN}
-       WHERE ($3::uuid IS NULL OR ${requesterRoomCondition('t.room_id', 3)})   -- ★ #564
+       WHERE ($3::uuid IS NULL OR ${requesterRoomCondition('t.room_id', 3, hideLocalOnly)})   -- ★ #564
        GROUP BY t.name, t.is_todo
        ORDER BY total_usage DESC
        LIMIT $2`,

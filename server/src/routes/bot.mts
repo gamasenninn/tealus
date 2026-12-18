@@ -30,7 +30,7 @@ import { announceRoomJoined } from '../services/roomJoined.mts';
 import { recordHeartbeat, validateHeartbeatBody } from '../services/heartbeats.mts';
 import { noteAssistantSender } from '../services/cc/ccIntake.mts';
 import { emitAgentStatus } from '../services/agentStatus.mts';
-import { readRequester, requesterOf, scopeByRoom, scopeByMessage, requesterRoomCondition } from '../services/requesterScope.mts';
+import { readRequester, requesterOf, scopeByRoom, scopeByMessage, requesterRoomCondition, hidesLocalOnly } from '../services/requesterScope.mts';
 import { isDeliverableName, notDeliverableMessage } from '../services/deliverableFile.mts';
 import { markReadAndBroadcast } from '../services/readCounts.mts';
 import { announceUnreadChanged } from '../services/unreadChanged.mts';
@@ -1106,7 +1106,7 @@ router.get('/search', async (req, res) => {
 
   try {
     const { query, params } = buildBotSearchQuery({
-      userId, roomId: room_id, requester: requesterOf(res), senderId: sender_id, type,
+      userId, roomId: room_id, requester: requesterOf(res), hideLocalOnly: hidesLocalOnly(res), senderId: sender_id, type,
       since, until, hasReaction: has_reaction, tagNames: tagNameList, isDone: is_done,
       escapedQ, limit: parsedLimit, offset: parsedOffset,
     });   // SQL の組み立ては services/botSearchQuery.mts (改善ループ 121)
@@ -1159,7 +1159,7 @@ router.get('/tags', async (req, res) => {
   const limit = parseLimit(req.query.limit, 30, 100);
 
   try {
-    res.json({ tags: await listTagUsage(userId, limit, requesterOf(res)) });   // ★ 人の口と同じ 1 つ (構造改善 6-1)
+    res.json({ tags: await listTagUsage(userId, limit, requesterOf(res), hidesLocalOnly(res)) });   // ★ 人の口と同じ 1 つ (構造改善 6-1)
   } catch (err) {
     logger.error('Bot tag list error:', err);
     res.status(500).json({ error: E.SERVER_ERROR });
@@ -1259,7 +1259,7 @@ router.get('/unread', scopeByRoom('query'), async (req, res) => {
     // SQL は botMessagesQuery.mts (改善ループ 133)
     const { query, params } = buildBotUnreadQuery({
       userId, roomId: room_id || undefined, requester: requesterOf(res) ?? null,
-      requesterCondition: requesterRoomCondition('m.room_id', 2),
+      requesterCondition: requesterRoomCondition('m.room_id', 2, hidesLocalOnly(res)),
     });
 
     const result = await pool.query<UnreadRow>(query, params);
@@ -1366,7 +1366,7 @@ router.get('/rooms', async (req, res) => {
          LIMIT 1
        ) partner ON r.type = 'direct'
        WHERE rm.user_id = $1
-         AND ($2::uuid IS NULL OR ${requesterRoomCondition('r.id', 2)})   -- ★ #564
+         AND ($2::uuid IS NULL OR ${requesterRoomCondition('r.id', 2, hidesLocalOnly(res))})   -- ★ #564・★ 12-18 LH の札
        ORDER BY r.created_at DESC`,
       [userId, requesterOf(res)]
     );

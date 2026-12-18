@@ -16,6 +16,12 @@ import { isRoomMember } from './roomMembership.mts';
 
 export const REQUESTER_HEADER = 'x-tealus-requester';
 const DENIED = '依頼した人がこのルームのメンバーではありません';
+/**
+ * ★ 12-18 LH「外に出さない」の札 (docs/18 §4.9)。手元の AI の便だけ、中継 (agent-server の scopedProxy) が鍵から付ける。
+ * 頼んだ人の印があってこれが無い便 = 外の AI の便。札のある部屋 (rooms.ai_local_only) を見せない
+ */
+export const LOCAL_RUN_HEADER = 'x-tealus-local-run';
+const LOCAL_ONLY_DENIED = 'この部屋は「外に出さない」部屋なので、外の AI からは読めません';
 
 /** ヘッダを読んで res.locals.requesterId に置く。形が崩れていれば 400 (黙って絞らずに通さない) */
 export function readRequester(req: Request, res: Response, next: NextFunction): Response | void {
@@ -23,8 +29,25 @@ export function readRequester(req: Request, res: Response, next: NextFunction): 
   if (v === undefined) return next();
   if (!isUuid(v)) return res.status(400).json({ error: `${REQUESTER_HEADER} が ID の形ではありません` });
   res.locals.requesterId = v;
+  const local = req.get(LOCAL_RUN_HEADER);
+  if (local !== undefined) {
+    if (local !== '1') return res.status(400).json({ error: `${LOCAL_RUN_HEADER} は 1 だけです` });
+    res.locals.requesterLocalRun = true;
+  }
   next();
 }
+
+/** ★ 12-18 LH: 札のある部屋を隠すか (頼んだ人の印があり、手元の AI の便でない = 外の AI の便) */
+export function hidesLocalOnly(res: Response): boolean {
+  return requesterOf(res) !== null && res.locals.requesterLocalRun !== true;
+}
+
+/** ★ 12-18 LH: 札のある部屋か (列が無い間 = migration 058 の前は false) */
+async function isLocalOnlyRoom__inner(roomId: string): Promise<boolean> {
+  const { rows } = await pool.query<{ v: boolean | null }>(`SELECT (to_jsonb(r) ->> 'ai_local_only')::boolean AS v FROM rooms r WHERE r.id = $1`, [roomId]);
+  return rows[0]?.v === true;
+}
+function isLocalOnlyRoom(roomId: string): Promise<boolean> { return runAsSystem(() => isLocalOnlyRoom__inner(roomId)); }
 
 export function requesterOf(res: Response): string | null {
   return typeof res.locals.requesterId === 'string' ? res.locals.requesterId : null;
@@ -45,6 +68,7 @@ export function scopeByRoom(from: 'query' | 'param' | 'body') {
     const roomId = String(raw ?? '');
     if (!requesterId || !roomId || !isUuid(roomId)) return next();   // 部屋の指定が無い・形が違うのは各口に任せる
     if (!(await requesterIn(roomId, requesterId))) return res.status(403).json({ error: DENIED });
+    if (hidesLocalOnly(res) && (await isLocalOnlyRoom(roomId))) return res.status(403).json({ error: LOCAL_ONLY_DENIED });
     next();
   };
 }
@@ -57,12 +81,17 @@ export async function scopeByMessage(req: Request, res: Response, next: NextFunc
   const { rows } = await pool.query<{ room_id: string }>('SELECT room_id FROM messages WHERE id = $1', [messageId]);
   if (!rows.length) return next();   // 無い投稿は各口の 404 に任せる
   if (!(await requesterIn(rows[0].room_id, requesterId))) return res.status(403).json({ error: DENIED });
+  if (hidesLocalOnly(res) && (await isLocalOnlyRoom(rows[0].room_id))) return res.status(403).json({ error: LOCAL_ONLY_DENIED });
   next();
 }
 
 /** 一覧の口の SQL に足す条件。roomCol の部屋に依頼した人が入っていること ($n は呼び出し側で push) */
-export function requesterRoomCondition(roomCol: string, paramIdx: number): string {
-  return `EXISTS (SELECT 1 FROM room_members rq WHERE rq.room_id = ${roomCol} AND rq.user_id = $${paramIdx})`;
+export function requesterRoomCondition(roomCol: string, paramIdx: number, hideLocalOnly = false): string {
+  const member = `EXISTS (SELECT 1 FROM room_members rq WHERE rq.room_id = ${roomCol} AND rq.user_id = $${paramIdx})`;
+  // ★ 12-18 LH: 外の AI の便 (hidesLocalOnly) では札のある部屋を外す。to_jsonb は列が無い間 (058 の前) null = 外さない
+  return hideLocalOnly
+    ? `${member} AND NOT COALESCE((SELECT (to_jsonb(lo) ->> 'ai_local_only')::boolean FROM rooms lo WHERE lo.id = ${roomCol}), false)`
+    : member;
 }
 
 /**
