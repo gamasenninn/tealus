@@ -13,6 +13,7 @@ import { todayLine } from '../lib/todayLine.mts';
 import { runLocalLoop, type LoopResult } from './localLoop.mts';
 import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
+import { withCalculator } from './calc.mts';
 
 export const LOCAL_MODEL = 'gemma4:e4b';
 /** ★ 12-18: 試すモデルを替える (小野さん「qwen3.5 も取り寄せていい」)。既定は LOCAL_MODEL */
@@ -110,6 +111,7 @@ export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = 
     '- 道具の結果に無いことを作らない。数字・名前・日付は道具の結果か依頼に出てきたものだけを使う',
     '- 答えは結論から。長い説明・前置き・道具の使い方の説明は書かない',
     // ★ 12-18 local 3 回目: DB の道具 (説明は英語) を見せても「社内 DB に入れない」と答えた (2/2) → 道具があるときだけ 1 行
+    ...(toolNames.includes('calculate') ? ['- 数の計算は自分でせず、calculate を使う (桁を間違えやすい)。計算だけの依頼なら、ほかの道具は要らない'] : []),
     ...(toolNames.includes('execute_sql') ? ['- 社内 DB (商品・在庫・入荷など) は道具で読める: search_objects で表と列を探し、execute_sql で SELECT を流す (読むだけ)。社内 DB の話は投稿を検索せず、こちらを使う'] : []),
   ].join('\n');
 }
@@ -301,8 +303,12 @@ export async function runLocalAnswer(o: {
   inventory?: boolean;
   /** ★ 12-18: 社内 DB の表と列の一覧を依頼の後ろに足す (dbInventory) */
   dbInventory?: boolean;
+  /** ★ 12-18: 計算の道具 (calculate) を足す */
+  calculator?: boolean;
 }): Promise<LocalRunResult> {
-  const bridge = await o.openBridge();
+  // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
+  const opened = await o.openBridge();
+  const bridge = o.calculator ? withCalculator(opened) : opened;
   try {
     let request = stripRequestId(o.request);
     const added: string[] = [];   // ★ 12-18: ハーネスが依頼に足したもの (記録に残す。足したつもりで黙って落ちていたのを見つけるため)
