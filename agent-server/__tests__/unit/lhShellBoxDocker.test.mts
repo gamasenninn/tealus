@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runInBox, makeWorkDir, removeWorkDir, realDocker, DEFAULT_LIMITS, BOX_LABEL, type DockerRunner } from '../../src/lh/shellBox.mts';
+import { runInBox, makeWorkDir, removeWorkDir, dirUsage, realDocker, DEFAULT_LIMITS, BOX_LABEL, type DockerRunner } from '../../src/lh/shellBox.mts';
 
 const on = process.env.LH_BOX_DOCKER === '1';
 const d = on ? describe : describe.skip;
@@ -96,6 +96,23 @@ d('本物の Docker で柵が効く', () => {
     const r = await run('b = bytearray(900 * 1024 * 1024)\nprint(len(b))');
     expect(r.exitCode).toBe(137);
     expect(r.timedOut).toBe(false);
+  });
+  test('★ 12-19 書き続ける台本は、作業フォルダの量の上限で止まる (小野さん A 案)', async () => {
+    const own = makeWorkDir(root);
+    const r = await runInBox({ code: 'import os\nb = os.urandom(8 * 1024 * 1024)\ni = 0\nwhile True:\n  open(f"/work/big{i}.bin", "wb").write(b)\n  i += 1', workDir: own, step: 1, root });
+    const u = dirUsage(own);
+    console.log(`止まるまで ${(r.ms / 1000).toFixed(1)} 秒・書けた量 ${Math.round(u.bytes / 1024 / 1024)}MB (上限 ${Math.round(DEFAULT_LIMITS.diskBytes / 1024 / 1024)}MB)`);
+    expect(r.diskExceeded).toBe(true);
+    expect(r.timedOut).toBe(false);
+    expect(r.ms).toBeLessThan(DEFAULT_LIMITS.timeoutMs);
+    expect(u.bytes).toBeLessThan(DEFAULT_LIMITS.diskBytes * 3);   // 見張りの 1 秒の間に書ける分だけ越える
+    removeWorkDir(own, root);
+  });
+  test('★ 12-19 小さなファイルを数多く作る台本も止まる', async () => {
+    const own = makeWorkDir(root);
+    const r = await runInBox({ code: 'i = 0\nwhile True:\n  open(f"/work/s{i}.txt", "w").write("x")\n  i += 1', workDir: own, step: 1, root });
+    expect(r.diskExceeded).toBe(true);
+    removeWorkDir(own, root);
   });
   test('出力の日本語は塊の境目でも割れない', async () => {
     const r = await run('import sys\nsys.stdout.write("日本語" * 20000)', { ...DEFAULT_LIMITS, maxOutputChars: 100_000 });

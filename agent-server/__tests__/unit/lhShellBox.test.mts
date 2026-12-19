@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   boxArgs, runInBox, makeWorkDir, removeWorkDir, collectOutputs, cleanupStale, withShell, wantedKinds, claimedButMissing, missingFilesNote,
-  icaclsArgs, boxCreatedMs, workRoot, shellLogPath, harnessRoot, DEFAULT_LIMITS, BOX_PREFIX, BOX_LABEL,
+  icaclsArgs, boxCreatedMs, workRoot, shellLogPath, harnessRoot, dirUsage, DEFAULT_LIMITS, BOX_PREFIX, BOX_LABEL,
   type DockerRunner, type ExecResult, type ShellLogEntry, type ShellState,
 } from '../../src/lh/shellBox.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -451,6 +451,81 @@ describe('★ 監査 2 周目', () => {
       expect(r.dirs).toBe(1);
       expect(r.failed).toBe(2);
     } finally { spy.mockRestore(); }
+  });
+});
+
+describe('★ 12-19 ディスクの量の上限 (小野さん A 案: 書き続ける台本で C ドライブを埋めない)', () => {
+  test('dirUsage はリンクの先へ下りずに大きさと数を数え、上限を超えたら数えるのをやめる', () => {
+    const dir = makeWorkDir(root);
+    fs.writeFileSync(path.join(dir, 'a.bin'), Buffer.alloc(100));
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', 'b.bin'), Buffer.alloc(50));
+    expect(dirUsage(dir)).toEqual({ bytes: 150, entries: 3 });
+    for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(dir, `f${i}`), 'x');
+    expect(dirUsage(dir, 5).entries).toBe(6);   // 上限 + 1 で止める (何万個でも止まらずに数えない)
+  });
+  test('走っている間に上限を超えたら箱を名前で止め、diskExceeded を返す', async () => {
+    const dir = makeWorkDir(root);
+    const calls: string[][] = [];
+    let finish: (r: ExecResult) => void = () => {};
+    const d: DockerRunner = {
+      exec(args) {
+        calls.push(args);
+        if (args[0] === 'run') return new Promise<ExecResult>((res) => { finish = res; });
+        if (args[0] === 'rm') { finish({ ...OK, code: 137 }); return Promise.resolve(OK); }
+        return Promise.resolve(OK);
+      },
+    };
+    let n = 0;
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: d, root, limits: { ...DEFAULT_LIMITS, diskPollMs: 5 }, usage: () => (++n >= 3 ? { bytes: 300 * 1024 * 1024, entries: 1 } : { bytes: 0, entries: 0 }) });
+    expect(r.diskExceeded).toBe(true);
+    expect(r.timedOut).toBe(false);
+    expect(calls.filter((c) => c[0] === 'rm').length).toBeGreaterThanOrEqual(1);
+  });
+  test('数が上限を超えても止める', async () => {
+    const dir = makeWorkDir(root);
+    let finish: (r: ExecResult) => void = () => {};
+    const d: DockerRunner = {
+      exec(args) {
+        if (args[0] === 'run') return new Promise<ExecResult>((res) => { finish = res; });
+        if (args[0] === 'rm') { finish({ ...OK, code: 137 }); return Promise.resolve(OK); }
+        return Promise.resolve(OK);
+      },
+    };
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: d, root, limits: { ...DEFAULT_LIMITS, diskPollMs: 5 }, usage: () => ({ bytes: 0, entries: DEFAULT_LIMITS.diskEntries + 1 }) });
+    expect(r.diskExceeded).toBe(true);
+  });
+  test('上限の中なら止めない', async () => {
+    const dir = makeWorkDir(root);
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: fakeDocker(), root, usage: () => ({ bytes: 10, entries: 1 }) });
+    expect(r.diskExceeded).toBe(false);
+  });
+  test('既定の上限は 200MB・2,000 個・1 秒ごと', () => {
+    expect(DEFAULT_LIMITS).toMatchObject({ diskBytes: 200 * 1024 * 1024, diskEntries: 2_000, diskPollMs: 1_000 });
+  });
+  const base: Bridge = { specs: [], refused: [], async call() { return 'base'; }, async close() {} };
+  test('withShell は止めた訳をモデルに伝え、記録に残す', async () => {
+    const dir = makeWorkDir(root);
+    let finish: (r: ExecResult) => void = () => {};
+    const d: DockerRunner = {
+      exec(args) {
+        if (args[0] === 'run') return new Promise<ExecResult>((res) => { finish = res; });
+        if (args[0] === 'rm') { finish({ ...OK, code: 137 }); return Promise.resolve(OK); }
+        return Promise.resolve(OK);
+      },
+    };
+    const log: ShellLogEntry[] = [];
+    let n = 0;   // 始める前は空・走っている間に大きくなる
+    const b = withShell(base, { workDir: dir, docker: d, root, limits: { ...DEFAULT_LIMITS, diskPollMs: 5 }, usage: () => (++n > 1 ? { bytes: 999 * 1024 * 1024, entries: 1 } : { bytes: 0, entries: 0 }), log: (e) => log.push(e) });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/作業フォルダが上限.*200MB.*止めました/);
+    expect(log[0].diskExceeded).toBe(true);
+  });
+  test('始める前にもう上限を超えていたら、箱を立てない', async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker();
+    const b = withShell(base, { workDir: dir, docker: d, root, usage: () => ({ bytes: 999 * 1024 * 1024, entries: 1 }) });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/作業フォルダがもう上限/);
+    expect(d.calls.filter((c) => c.args[0] === 'run')).toHaveLength(0);
   });
 });
 
