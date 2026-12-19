@@ -222,7 +222,11 @@ export interface OutputFile { name: string; data: Buffer }
  * dir はこの PC のフォルダで、出来たファイルを取り出す先 (1 個 20MB・5 個まで。取り出す前に大きさを見る)
  * 箱は最初の run_python で開く (シェルを使わない依頼では Docker に触らない)
  */
-export interface Workspace { id: string; volume: string; holder: string; dir: string; opened: boolean }
+export interface Workspace {
+  id: string; volume: string; holder: string; dir: string; opened: boolean;
+  /** ★ 12-20 案 A: 部屋の添付から /work に置いたファイル (名前 → 中身の sha256)。変えていなければ部屋に出し直さない (roomFiles.mts) */
+  placed?: Record<string, string>;
+}
 function stamp(ws: Workspace, now: number): void {
   ws.id = `${Math.floor(now / 1000)}-${crypto.randomBytes(4).toString('hex')}`;
   ws.volume = `${VOLUME_PREFIX}${ws.id}`;
@@ -325,7 +329,7 @@ function hiddenChar(n: string): boolean {
 }
 /** Windows の名前に使えない字 (逆斜線はコードの字の書き方で落ちやすいので字の番号で書く) */
 const BAD_CHARS = ['/', String.fromCharCode(92), ':', '*', '?', '"', '<', '>', '|'];
-function safeName(n: string): boolean {
+export function safeName(n: string): boolean {
   // ★ 2 周目の任意 B: 片割れのサロゲートだけを断る (対になった絵文字・「𠮷」は通す)
   return n.length > 0 && n.length <= 200 && !BAD_CHARS.some((c) => n.includes(c)) && !/[. ]$/.test(n) && !n.startsWith('.') && !RESERVED.test(n) && !/\p{Cs}/u.test(n) && !hiddenChar(n);
 }
@@ -342,7 +346,7 @@ export async function copyOutputs(ws: Workspace, docker: DockerRunner = realDock
   for (const [name, size] of info.files) {
     if (!safeName(name)) { skipped.push(`${name} (使えない名前)`); continue; }
     if (size > maxBytes) { skipped.push(`${name} (大きすぎる)`); continue; }
-    if (files.length >= maxFiles) { skipped.push(`${name} (数の上限)`); continue; }
+    if (files.length >= maxFiles && !(ws.placed && Object.hasOwn(ws.placed, name))) { skipped.push(`${name} (数の上限)`); continue; }   // 置いた物は中身を見てから (変えていなければ数えない)
     const dest = path.join(ws.dir, name);
     const r = await docker.exec(['cp', `${ws.holder}:/work/${name}`, dest], { timeoutMs: 60_000 }).catch(() => null);
     let st: fs.Stats | null = null;
@@ -352,7 +356,14 @@ export async function copyOutputs(ws: Workspace, docker: DockerRunner = realDock
       skipped.push(`${name} (取り出せない)`);
       continue;
     }
-    files.push({ name, data: fs.readFileSync(dest) });
+    const data = fs.readFileSync(dest);
+    // ★ 12-20 案 A: 部屋の添付から置いたまま変えていないファイルは出し直さない (元は部屋にある)
+    if (ws.placed && Object.hasOwn(ws.placed, name) && ws.placed[name] === crypto.createHash('sha256').update(data).digest('hex')) {
+      try { removeTree(dest); } catch { /* フォルダごと消す */ }
+      continue;
+    }
+    if (files.length >= maxFiles) { try { removeTree(dest); } catch { /* 下で数える */ } skipped.push(`${name} (数の上限)`); continue; }
+    files.push({ name, data });
   }
   return { files, skipped };
 }
@@ -469,7 +480,7 @@ const SPEC = {
     description: [
       'Python の台本を箱の中で動かす。表 (xlsx)・グラフ (png)・スライド (pptx) などのファイル作りやデータの加工に使う。',
       '作業の場所は /work (ここに保存したファイルは、答えと一緒に部屋に出る)。箱はネットにつながらない・1 回ごとに新しい (変数は残らない、/work のファイルは残る)。',
-      '使える部品: openpyxl, python-pptx, matplotlib, pandas, python-docx (Word), fpdf2 (PDF), jpholiday (日本の祝日), qrcode (QR コード)。部品は取り寄せられない (pip は使えない)。データは台本の中に書いて渡す。',
+      '使える部品: openpyxl, python-pptx, matplotlib, pandas, python-docx (Word), fpdf2 (PDF), jpholiday (日本の祝日), qrcode (QR コード)。部品は取り寄せられない (pip は使えない)。データは台本の中に書いて渡すか、部屋の添付なら put_file_in_work で /work に置いてから読む。',
       'グラフの字は最初から日本語の字 (IPAexGothic) になっている。PDF の日本語は fpdf2 で add_font("IPAexG", fname="/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf") してから使う。',
       '表の合計などを式にするときは openpyxl でセルに "=SUM(B2:B6)" のような文字を入れる (pandas の to_excel では値になる)。',
       '直すときは同じ名前で上書きする (/work に残ったファイルは全部部屋に出る)。',

@@ -51,7 +51,8 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
       calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
       dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
       ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
-      ...(box && ws ? { shell: { ws, state, log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
+      // ★ 12-20 案 A: keyUrl を渡すと部屋の添付を /work に置く道具が付く (頼んだ人の鍵の中継で取る)
+      ...(box && ws ? { shell: { ws, state, keyUrl, log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
       openBridge: async () => {
         const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
         try {

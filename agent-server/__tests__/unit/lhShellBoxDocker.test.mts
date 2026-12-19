@@ -11,6 +11,7 @@ import {
   runInBox, newWorkspace, openWorkspace, closeWorkspace, inspectWork, workFull, copyOutputs, realDocker, DEFAULT_LIMITS, BOX_LABEL,
   type DockerRunner, type Workspace,
 } from '../../src/lh/shellBox.mts';
+import { withRoomFiles } from '../../src/lh/roomFiles.mts';
 
 const on = process.env.LH_BOX_DOCKER === '1';
 const d = on ? describe : describe.skip;
@@ -252,6 +253,25 @@ d('本物の Docker で柵が効く', () => {
       const info = await inspectWork(w);
       expect(info?.formulas).toEqual({ '式.xlsx': 2, '値.xlsx': 0 });
       expect(info?.files.map(([n]) => n).sort()).toEqual(['g.png', 'm.docx', 'q.pdf', 'qr.png', '値.xlsx', '式.xlsx'].sort());
+    });
+  });
+  test('★ 12-20 案 A: 部屋の添付を /work に置ける・読める・リンクの先には書かない・変えなければ出し直さない', async () => {
+    await own(async (w) => {
+      const csv = Buffer.from(['品名,数', 'りんご,3', 'みかん,4', ''].join(String.fromCharCode(10)), 'utf8');
+      const media = (name: string) => ({ ok: true, status: 200, json: async () => ({ file_name: name, file_size: csv.length, data_base64: csv.toString('base64') }) });
+      const b = withRoomFiles({ specs: [], refused: [], async call() { return ''; }, async close() {} }, {
+        login: async () => 'T', keyUrl: 'http://k', roomId: 'r', ws: w, fetchJson: async (url) => media(url.includes('index=1') ? 'link.csv' : '売上.csv'),
+      });
+      const id = '22222222-2222-4222-8222-222222222222';
+      expect(await b.call('put_file_in_work', { message_id: id })).toContain('/work/売上.csv');
+      const r = await run('import csv; print(sum(int(r["数"]) for r in csv.DictReader(open("/work/売上.csv", encoding="utf-8"))))', DEFAULT_LIMITS, w);
+      expect(r.stdout.trim()).toBe('7');
+      // 台本が同じ名前のリンクを置いていても、その先に書かない (O_EXCL | O_NOFOLLOW で断る)
+      await run('import os; os.symlink("/work/target.txt", "/work/link.csv")', DEFAULT_LIMITS, w);
+      expect(await b.call('put_file_in_work', { message_id: id, index: 1 })).toMatch(/^エラー: \/work に書けませんでした/);
+      expect((await inspectWork(w))?.files.map(([n]) => n)).not.toContain('target.txt');
+      // 置いたまま変えていない 売上.csv は出し直さない
+      expect((await copyOutputs(w)).files).toEqual([]);
     });
   });
 });

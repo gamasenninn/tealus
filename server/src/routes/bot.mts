@@ -1442,6 +1442,49 @@ router.post('/rooms/:id/join', requireUuidId, scopeByRoom('param'), async (req, 
 });
 
 /**
+ * GET /api/bot/rooms/:id/files?category=document&limit=30
+ * ★ 12-20 LH 案 A (docs/18 §4.8、小野さん「作ってよいです」): 部屋の添付の一覧 (ギャラリーと同じく新しい順)。
+ * 手元の AI がここで探し、中身は GET /api/bot/messages/:id/media?index=N で取って箱の /work に置く。
+ * - 動画・音声は出さない (箱で扱わない・大きい)。category=document なら画像も外す
+ * - index は 1 投稿の中の順番 (GET .../media と同じ並び created_at, id)
+ * - 中身 (base64) と置き場の道 (file_path) は返さない
+ * - 頼んだ人の印があれば、その人が入っている部屋だけ (scopeByRoom。外の AI の便では札のある部屋も断る)
+ */
+router.get('/rooms/:id/files', requireUuidId, scopeByRoom('param'), async (req, res) => {
+  const roomId = String(req.params.id);
+  if (!(await isRoomMember(roomId, req.user!.id))) return res.status(403).json({ error: E.ROOM_ACCESS_DENIED });
+  const limit = parseLimit(req.query.limit as string | undefined, 30, 100);
+  const docsOnly = req.query.category === 'document';
+  try {
+    const { rows } = await pool.query<{ message_id: string; index: number; file_name: string; mime_type: string; file_size: string; created_at: Date; sender_display_name: string }>(
+      `SELECT x.message_id, x.idx AS index, x.file_name, x.mime_type, x.file_size, m.created_at, u.display_name AS sender_display_name
+       FROM (
+         SELECT mm.message_id, mm.file_name, mm.mime_type, mm.file_size,
+                (ROW_NUMBER() OVER (PARTITION BY mm.message_id ORDER BY mm.created_at ASC, mm.id ASC) - 1)::int AS idx
+         FROM message_media mm JOIN messages m2 ON m2.id = mm.message_id
+         WHERE m2.room_id = $1
+       ) x
+       JOIN messages m ON m.id = x.message_id
+       JOIN users u ON u.id = m.sender_id
+       WHERE m.is_deleted = false
+         AND x.mime_type NOT LIKE 'video/%' AND x.mime_type NOT LIKE 'audio/%'
+         AND ($2::boolean = false OR x.mime_type NOT LIKE 'image/%')
+       ORDER BY m.created_at DESC, x.message_id, x.idx
+       LIMIT $3`,
+      [roomId, docsOnly, limit + 1],
+    );
+    const hasMore = rows.length > limit;
+    res.json({
+      files: rows.slice(0, limit).map((r) => ({ ...r, file_size: parseInt(r.file_size) })),
+      has_more: hasMore,
+    });
+  } catch (err) {
+    logger.error('Bot room files error:', err);
+    res.status(500).json({ error: E.SERVER_ERROR });
+  }
+});
+
+/**
  * GET /api/bot/rooms/:id/membership?user_id=<X>
  * 指定 user が room のメンバーか返す (#282: 委譲の権限チェック用)。
  * least privilege: bot 自身がメンバーのルームのみ照会可 (= 非メンバールームは 403)。

@@ -14,6 +14,7 @@ import { runLocalLoop, type LoopResult } from './localLoop.mts';
 import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 import { withCalculator } from './calc.mts';
+import { withRoomFiles, replyTargetId } from './roomFiles.mts';
 import { withShell, wantedKinds, wantsFormula, type ShellLogEntry, type ShellState, type OutputFile, type Workspace } from './shellBox.mts';
 
 export const LOCAL_MODEL = 'gemma4-26b-a4b';   // ★ 12-19 Ollama の gemma4:e4b は Q0 で消した。llama.cpp の口ではモデルの名前は記録の名前だけ
@@ -171,6 +172,8 @@ export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = 
     ...(toolNames.includes('calculate') ? ['- 数の計算は自分でせず、calculate を使う (桁を間違えやすい)。計算だけの依頼なら、ほかの道具は要らない'] : []),
     // ★ 12-19 シェルの箱 (docs/18 §4.8)。作ったつもりで「作りました」と書くのを防ぐ (12-15 の試しで 1/3 が壊れた表を「完了」と答えた)
     ...(toolNames.includes('run_python') ? ['- 表・グラフ・スライドなどのファイルを作る依頼は run_python で作る。/work に保存したファイルが答えと一緒に部屋に出る。答えには出来たファイルの名前と中身の要点だけを書き、/work のファイルの一覧に無いファイルを作ったと書かない'] : []),
+    // ★ 12-20 案 A: 部屋の添付を箱で扱う (中身は道具の結果に出ないので、置いてから run_python で読む)
+    ...(toolNames.includes('put_file_in_work') ? ['- 部屋に添付された Excel・CSV・PDF などを集計・加工する依頼は、list_room_files で探し、put_file_in_work で /work に置いてから run_python で読む。依頼が返信している投稿の添付があればそれを使う。どれか分からなければ候補を挙げて聞く'] : []),
     ...(toolNames.includes('execute_sql') ? ['- 社内 DB (商品・在庫・入荷など) は道具で読める: search_objects で表と列を探し、execute_sql で SELECT を流す (読むだけ)。社内 DB の話は投稿を検索せず、こちらを使う'] : []),
   ].join('\n');
 }
@@ -369,12 +372,14 @@ export async function runLocalAnswer(o: {
   /** ★ 12-19: 依頼に出てくる部屋の名前に room_id を書き添える (mentionedRooms) */
   roomNames?: boolean;
   /** ★ 12-19: シェルの箱 (run_python) を ③ に渡す。依頼の置き場は呼ぶ側が作って消す (runLocalReal) */
-  shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState };
+  shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState; /** ★ 12-20 案 A: 部屋の添付を /work に置く道具 (頼んだ人の鍵の中継の URL) */ keyUrl?: string };
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();
   const withCalc = o.calculator ? withCalculator(opened) : opened;
-  const bridge = o.shell ? withShell(withCalc, { ...o.shell, wanted: wantedKinds(askOrAll(o.request)), wantFormula: wantsFormula(askOrAll(o.request)) }) : withCalc;
+  const withBox = o.shell ? withShell(withCalc, { ...o.shell, wanted: wantedKinds(askOrAll(o.request)), wantFormula: wantsFormula(askOrAll(o.request)) }) : withCalc;
+  const boxRoom = /現在のルーム ID: (\S+)/.exec(o.request)?.[1];
+  const bridge = o.shell?.keyUrl && boxRoom ? withRoomFiles(withBox, { keyUrl: o.shell.keyUrl, roomId: boxRoom, ws: o.shell.ws, replyTo: replyTargetId(o.request) }) : withBox;
   try {
     let request = stripRequestId(o.request);
     const added: string[] = [];   // ★ 12-18: ハーネスが依頼に足したもの (記録に残す。足したつもりで黙って落ちていたのを見つけるため)
