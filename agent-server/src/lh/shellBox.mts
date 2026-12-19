@@ -294,20 +294,30 @@ const KINDS: Array<[string, RegExp]> = [
   ['pdf', /pdf/i],
 ];
 const MAKE = /作って|作成|にして|まとめて|出力|書き出|化して|保存して|ファイルで|ファイルに/;
-/** 「名前.拡張子」の形 (拡張子の後ろに日本語の助詞が直に続いてもよい) */
-const NAMED_FILE = /[\p{L}\p{N}_\-.()（）]+\.[A-Za-z0-9]{2,5}(?![A-Za-z0-9])/gu;
-/** 名前の直後がこの言い方なら「元のファイル」(作る物ではない) */
-const SOURCE_AFTER = /^\s*(?:を元に|をもとに|を基に|から|を読|を見|を使|を参考|の内容|のデータ|にある|を開)/;
+/** 依頼の中の「.拡張子」(後ろに日本語の助詞が直に続いてもよい) */
+const EXT_IN_TEXT = /\.[A-Za-z0-9]{2,5}(?![A-Za-z0-9])/g;
+/** 名前の字 (幹) */
+const NAME_CHARS = /[\p{L}\p{N}_\-()（）]+$/u;
 /**
- * ★ 監査 3 周目: 依頼に出てくる名前のうち「元のファイル」だけを返す (「月別売上.xlsx を作って」の名前は出来上がりなので返さない)。
- * ext は「.拡張子」の位置 (種類から外すときに、前の言葉ごと消さないため)
+ * 名前の直後がこの言い方なら「作る物」。★ 監査 4 周目: 元のファイルに続く言い方 (変換・グラフ化・集計…) は数が多く並べきれないので、
+ * 逆に「作る言い方」だけを決め、ほかは全部「元のファイル」とする
+ */
+const OUTPUT_AFTER = /^\s*(?:を作|を作成|として|という名前|って名前|の名前で|で保存|に保存|に出力|に書き出|にまとめ)/;
+/**
+ * ★ 監査 3・4 周目: 依頼に出てくる名前のうち「元のファイル」を返す (「月別売上.xlsx を作って」の名前は出来上がりなので返さない)。
+ * 「.拡張子」を 1 つずつ見る (空白なしで「売上.xlsxを元に集計.xlsxを作って」と続けても 2 つに分ける)。
+ * extStart は「.拡張子」の位置 (種類から外すときに、前の言葉ごと消さないため)
  */
 function sourceFiles(request: string): Array<{ name: string; extStart: number; end: number }> {
   const out: Array<{ name: string; extStart: number; end: number }> = [];
-  for (const m of request.matchAll(NAMED_FILE)) {
-    const end = (m.index ?? 0) + m[0].length;
-    if (!SOURCE_AFTER.test(request.slice(end))) continue;
-    out.push({ name: m[0].toLowerCase(), extStart: (m.index ?? 0) + m[0].lastIndexOf('.'), end });
+  let prevEnd = 0;
+  for (const m of request.matchAll(EXT_IN_TEXT)) {
+    const extStart = m.index ?? 0;
+    const end = extStart + m[0].length;
+    const stem = NAME_CHARS.exec(request.slice(prevEnd, extStart))?.[0] ?? '';
+    prevEnd = end;
+    if (!stem || OUTPUT_AFTER.test(request.slice(end))) continue;
+    out.push({ name: `${stem}${m[0]}`.toLowerCase(), extStart, end });
   }
   return out;
 }
@@ -339,9 +349,9 @@ export function claimedButMissing(answer: string, made: string[], kinds: string[
     const n = m[0];
     // ★ 監査 3 周目: 名前の幹が無い「（.xlsx」「形式は.xlsx」は形式の話 (「.」の直前が括弧か助詞)
     const stem = n.slice(0, n.lastIndexOf('.'));
-    if (!stem || /[(（はがのをにでもとや]$/.test(stem)) continue;
-    // 出来た名前で終わる / 空白や括弧つきの名前 (「売上 集計.xlsx」「sales (1).xlsx」) の後ろ半分
-    if (lower.some((h) => n.toLowerCase().endsWith(h) || h.endsWith(` ${n.toLowerCase()}`))) continue;
+    if (!stem || /(?:[(（はがのをにでもとや]|拡張子|形式|ファイル)$/.test(stem)) continue;
+    // 出来た名前で終わる / 空白 (全角も) や括弧つきの名前 (「売上 集計.xlsx」「sales (1).xlsx」) の後ろ半分
+    if (lower.some((h) => n.toLowerCase().endsWith(h) || new RegExp(`\\s${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'u').test(h))) continue;
     if (given.some((g) => n.toLowerCase().endsWith(g) || g.endsWith(n.toLowerCase()))) continue;
     if (!out.includes(n)) out.push(n);
   }

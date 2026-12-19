@@ -375,6 +375,33 @@ describe('★ 監査 2 周目', () => {
     expect(wantedKinds('グラフを売上.xlsxから作って')).toEqual(['png']);
     expect(wantedKinds('売上の表とグラフを作ってreport.pptxにまとめて')).toEqual(['xlsx', 'png', 'pptx']);
   });
+  test('★ 監査 4 周目: 空白なしで元と出来上がりを続けても、元のファイルに付けない', () => {
+    const cases: Array<[string, string, string[], string[]]> = [
+      ['売上.xlsxを元に集計.xlsxを作って', '売上.xlsxを元に集計.xlsxを作りました', ['集計.xlsx'], ['xlsx']],
+      ['data.csvからレポート.pptxを作って', 'data.csvからレポート.pptxを作りました', ['レポート.pptx'], ['pptx']],
+      ['売上.xlsxを使ってsales.pngを作成して', '売上.xlsxを使ってsales.pngを作成しました', ['sales.png'], ['png']],
+    ];
+    for (const [req, ans, made, kinds] of cases) {
+      expect(wantedKinds(req)).toEqual(kinds);
+      expect(claimedButMissing(ans, made, wantedKinds(req), req)).toEqual([]);
+    }
+  });
+  test('★ 監査 4 周目: 変換・グラフ化・集計のふつうの依頼で、元のファイルに付けない', () => {
+    const cases: Array<[string, string, string[]]> = [
+      ['data.csv を xlsx にして', 'data.csv を data.xlsx にしました', ['data.xlsx']],
+      ['売上.xlsx をグラフにして', '売上.xlsx を sales.png にしました', ['sales.png']],
+      ['売上.xlsx のグラフを作って', '売上.xlsx のグラフ graph.png です', ['graph.png']],
+      ['売上.xlsx を集計して表にまとめて', '売上.xlsx から 集計.xlsx を作りました', ['集計.xlsx']],
+      ['添付の売上.xlsxをPDFにして', '売上.xlsxを売上.pdfにしました', ['売上.pdf']],
+    ];
+    for (const [req, ans, made] of cases) expect(claimedButMissing(ans, made, wantedKinds(req), req)).toEqual([]);
+    expect(wantedKinds('data.csv を xlsx にして')).toEqual(['xlsx']);
+    expect(wantedKinds('添付の売上.xlsxをPDFにして')).toEqual(['pdf']);
+  });
+  test('★ 監査 4 周目: 「拡張子.xlsxのファイル」・全角の空白入りの名前', () => {
+    expect(claimedButMissing('拡張子.xlsxのファイルです', ['売上.xlsx'], ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('売上　集計.xlsx を作りました', ['売上　集計.xlsx'], ['xlsx'])).toEqual([]);
+  });
   test('★ 監査 3 周目: 形式の話の「.xlsx」は拾わない・空白入りの名前', () => {
     const made = ['売上.xlsx'];
     expect(claimedButMissing('売上.xlsx を作りました（.xlsx形式）', made, ['xlsx'])).toEqual([]);
