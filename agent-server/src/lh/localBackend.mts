@@ -83,7 +83,9 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
     const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(askOrAll(request)), askOrAll(request)), out.files.map((f) => f.name)) : r.answer;
     return { ...r, answer, files: out.files, skippedFiles: out.skipped };
   } finally {
-    if (box && workDir) {
+    // ★ 監査 3 周目: 箱を止められなかった便は、まだ走っている箱がフォルダを書き換えうるので今は消さない (起動時の掃除に任せる)
+    if (box && workDir && state.removeFailed) logger.warn(`[LH] 箱を止められなかったので依頼のフォルダを残します (起動時の掃除で消す): ${workDir}`);
+    else if (box && workDir) {
       try { box.removeWorkDir(workDir); } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (30 分たった後の起動の掃除でもう一度試す): ${err instanceof Error ? err.message : String(err)}`); }
     }
   }

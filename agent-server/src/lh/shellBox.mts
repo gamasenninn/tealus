@@ -143,7 +143,7 @@ export function makeWorkDir(root = workRoot()): string {
   return dir;
 }
 
-/** 依頼のフォルダを消す。★ root の真下のフォルダでなければ断る (違う場所を消さない。rmSync はリンクの先を消さない) */
+/** 依頼のフォルダを消す。★ root の真下のフォルダでなければ断る (違う場所を消さない。removeTree はリンクの先へ下りない) */
 export function removeWorkDir(dir: string, root = workRoot()): void {
   if (!isWorkDir(dir, root)) throw new Error(`作業のフォルダではないので消しません: ${dir}`);
   if (fs.existsSync(dir) || isLink(dir)) removeTree(dir);
@@ -216,8 +216,8 @@ export async function runInBox(o: { code: string; workDir: string; step: number;
     const removed = await removeBox(docker, name);
     throw Object.assign(err instanceof Error ? err : new Error(String(err)), { removeFailed: !removed });
   }
+  const ms = now() - started;   // ★ 監査 3 周目: 箱を消す時間は入れない
   const removed = await removeBox(docker, name);
-  const ms = now() - started;
   // 箱の中の timeout は 124 (止めた)・137 (-k で殺した) で終わる。★ 監査 2 周目: 137 はメモリの上限で殺されたときも出るので、上限の秒まで走ったときだけ時間切れ
   const timedOut = r.timedOut || ((r.code === 124 || r.code === 137) && ms >= limits.timeoutMs);
   return { name, exitCode: r.code, stdout: r.stdout, stderr: r.stderr, ms, timedOut, truncated: r.truncated, removeFailed: !removed };
@@ -294,12 +294,28 @@ const KINDS: Array<[string, RegExp]> = [
   ['pdf', /pdf/i],
 ];
 const MAKE = /作って|作成|にして|まとめて|出力|書き出|化して|保存して|ファイルで|ファイルに/;
-/** 「名前.拡張子」の形 (依頼に出てくる元のファイル。拡張子の後ろに日本語の助詞が直に続いてもよい) */
+/** 「名前.拡張子」の形 (拡張子の後ろに日本語の助詞が直に続いてもよい) */
 const NAMED_FILE = /[\p{L}\p{N}_\-.()（）]+\.[A-Za-z0-9]{2,5}(?![A-Za-z0-9])/gu;
+/** 名前の直後がこの言い方なら「元のファイル」(作る物ではない) */
+const SOURCE_AFTER = /^\s*(?:を元に|をもとに|を基に|から|を読|を見|を使|を参考|の内容|のデータ|にある|を開)/;
+/**
+ * ★ 監査 3 周目: 依頼に出てくる名前のうち「元のファイル」だけを返す (「月別売上.xlsx を作って」の名前は出来上がりなので返さない)。
+ * ext は「.拡張子」の位置 (種類から外すときに、前の言葉ごと消さないため)
+ */
+function sourceFiles(request: string): Array<{ name: string; extStart: number; end: number }> {
+  const out: Array<{ name: string; extStart: number; end: number }> = [];
+  for (const m of request.matchAll(NAMED_FILE)) {
+    const end = (m.index ?? 0) + m[0].length;
+    if (!SOURCE_AFTER.test(request.slice(end))) continue;
+    out.push({ name: m[0].toLowerCase(), extStart: (m.index ?? 0) + m[0].lastIndexOf('.'), end });
+  }
+  return out;
+}
 export function wantedKinds(request: string): string[] {
   if (!MAKE.test(request)) return [];
-  // ★ 監査 2 周目: 「売上.xlsx を元にグラフを作って」の xlsx は元の物 → 名前つきのファイルは種類に数えない
-  const text = request.replace(NAMED_FILE, ' ');
+  // ★ 監査 2・3 周目: 「売上.xlsx を元にグラフを作って」の xlsx は元の物 → 元のファイルの「.拡張子」だけ消して数える
+  let text = request;
+  for (const s of sourceFiles(request).reverse()) text = text.slice(0, s.extStart) + ' ' + text.slice(s.end);
   return KINDS.filter(([, re]) => re.test(text)).map(([k]) => k);
 }
 
@@ -316,12 +332,16 @@ export function claimedButMissing(answer: string, made: string[], kinds: string[
   const re = new RegExp(`[\\p{L}\\p{N}_\\-.()（）]+\\.(?:${[...exts].join('|')})(?![A-Za-z0-9])`, 'giu');
   const text = answer.replace(/https?:\/\/\S+/g, ' ');
   const lower = made.map((n) => n.toLowerCase());
-  // ★ 監査 2 周目: 依頼に出てくる名前 (元のファイル) は「作った」と言っていない
-  const given = [...request.matchAll(re)].map((m) => m[0].toLowerCase());
+  // ★ 監査 2・3 周目: 依頼に出てくる「元のファイル」は「作った」と言っていない (「その名前で作って」の名前は外さない)
+  const given = sourceFiles(request).map((s) => s.name);
   const out: string[] = [];
   for (const m of text.matchAll(re)) {
     const n = m[0];
-    if (lower.some((h) => n.toLowerCase().endsWith(h))) continue;
+    // ★ 監査 3 周目: 名前の幹が無い「（.xlsx」「形式は.xlsx」は形式の話 (「.」の直前が括弧か助詞)
+    const stem = n.slice(0, n.lastIndexOf('.'));
+    if (!stem || /[(（はがのをにでもとや]$/.test(stem)) continue;
+    // 出来た名前で終わる / 空白や括弧つきの名前 (「売上 集計.xlsx」「sales (1).xlsx」) の後ろ半分
+    if (lower.some((h) => n.toLowerCase().endsWith(h) || h.endsWith(` ${n.toLowerCase()}`))) continue;
     if (given.some((g) => n.toLowerCase().endsWith(g) || g.endsWith(n.toLowerCase()))) continue;
     if (!out.includes(n)) out.push(n);
   }

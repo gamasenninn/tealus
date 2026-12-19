@@ -364,6 +364,26 @@ describe('★ 監査 2 周目', () => {
     expect(wantedKinds(req)).toEqual(['png']);
     expect(claimedButMissing('売上.xlsx のデータからグラフ.png を作りました', ['グラフ.png'], wantedKinds(req), req)).toEqual([]);
   });
+  test('★ 監査 3 周目: 「その名前で作って」の名前は元のファイルにしない', () => {
+    const req = '月別売上.xlsx を作って';
+    expect(wantedKinds(req)).toEqual(['xlsx']);
+    expect(claimedButMissing('月別売上.xlsx を作りました', [], wantedKinds(req), req)).toEqual(['月別売上.xlsx']);
+    const req2 = 'sales.xlsx という名前で表を作って';
+    expect(claimedButMissing('sales.xlsx を作成しました。', ['sales.png'], wantedKinds(req2), req2)).toEqual(['sales.xlsx']);
+  });
+  test('★ 監査 3 周目: 元のファイルは「.拡張子」だけ消し、前の言葉の種類は残す', () => {
+    expect(wantedKinds('グラフを売上.xlsxから作って')).toEqual(['png']);
+    expect(wantedKinds('売上の表とグラフを作ってreport.pptxにまとめて')).toEqual(['xlsx', 'png', 'pptx']);
+  });
+  test('★ 監査 3 周目: 形式の話の「.xlsx」は拾わない・空白入りの名前', () => {
+    const made = ['売上.xlsx'];
+    expect(claimedButMissing('売上.xlsx を作りました（.xlsx形式）', made, ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('売上.xlsxを作りました。形式は.xlsxです', made, ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('拡張子は.xlsxです', made, ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('売上 集計.xlsx を作りました', ['売上 集計.xlsx'], ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('sales (1).xlsx を作りました', ['sales (1).xlsx'], ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('売上_fixed.xlsx を作り直しました', made, ['xlsx'])).toEqual(['売上_fixed.xlsx']);
+  });
   test('助詞が直に続いても拾う・英数字でない拡張子で誤発火しない', () => {
     expect(claimedButMissing('sales_fixed.xlsxを作り直しました', ['sales.xlsx'], ['xlsx'])).toEqual(['sales_fixed.xlsx']);
     expect(claimedButMissing('完了です. v1. done.', ['売上.まとめ'], [])).toEqual([]);
