@@ -2,12 +2,12 @@
  * ★ 12-19 LH のシェルの箱 (docs/18 §4.8、小野さん「シェル用のサンドボックスの構築」)。
  *
  * ③ (答えを作る段) の Python を、1 回ずつ `docker run --rm` の箱で動かす。
- * - フォルダは依頼ごとに 1 つ (makeWorkDir)、箱はシェル 1 回ごとに 1 つ (runInBox)。箱に渡すのはそのフォルダだけ (/work)
+ * - 置き場は依頼ごとに 1 つ (メモリの volume・200MB・2,000 個。番の箱が付けておく)、箱はシェル 1 回ごとに 1 つ (runInBox)。箱に渡すのはその置き場だけ (/work)
  * - 柵は 12-15 に手元で 9 項目確かめた形 (boxArgs): ネットなし・uid 1000・権限なし・中は読むだけ・メモリ/CPU/プロセス数/時間に上限・環境変数を渡さない
  * - 台本は標準入力で渡す (★ 12-19 監査 1 周目: /work の中に書くと、前の回の箱がそこをリンクにすり替え、ハーネスがこのマシンのファイルを上書きできた)
  * - 時間の上限は箱の中 (timeout) と外 (docker の CLI) の 2 段。終わったら (時間切れ・失敗でも) 必ず名前で消し、消せたかを確かめる
  * - 何を動かしたか (台本の全文・終わり方・出力の大きさ・秒数) を記録に残す (withShell の log)。記録は repo の外・本人だけ
- * ★ 箱が守らないもの (渡したデータ・出てくる中身・ディスクの量) は箱の外で守る。ここで固定するのはハーネス自身の間違い
+ * ★ 箱が守らないもの (渡したデータ・出てくる中身) は箱の外で守る。ここで固定するのはハーネス自身の間違い
  *   (違うフォルダを渡す・消し忘れる・鍵を渡す・リンクをたどる) で、__tests__/unit/lhShellBox.test.mts が見張る
  */
 import fs from 'node:fs';
@@ -24,40 +24,21 @@ export const BOX_LABEL = 'tealus.lh-box=1';
 
 export interface BoxLimits {
   memory: string; cpus: string; pids: number; tmpfs: string; timeoutMs: number; maxOutputChars: number;
-  /** ★ 12-19 小野さん A 案: 作業フォルダ (/work) の量の上限。/work はこの PC のフォルダそのもので、同じドライブに本番のメディアがある */
-  diskBytes: number; diskEntries: number; diskPollMs: number;
+  /**
+   * ★ 12-19 小野さん A 案: /work の量の上限。/work はこの PC のフォルダでなく、Docker の中のメモリの置き場 (tmpfs の volume)。
+   * 大きさと数 (inode) を Linux が数えて断る (ENOSPC) ので、開いたまま消す・一度に場所を取る (truncate) 書き方でも越えない (fable 監査 905c65d1 の差し戻し 2 件)
+   */
+  diskBytes: number; diskEntries: number;
 }
-/** 12-15 の柵の試しの値 (メモリだけ、グラフとスライドを作るのに 512m へ広げた)。ディスクは 12-19 */
+/** 12-15 の柵の試しの値 (メモリだけ、グラフとスライドを作るのに 512m へ広げた)。/work は 12-19 */
 export const DEFAULT_LIMITS: BoxLimits = {
   memory: '512m', cpus: '1', pids: 64, tmpfs: '/tmp:rw,noexec,nosuid,size=64m', timeoutMs: 60_000, maxOutputChars: 16_000,
-  diskBytes: 200 * 1024 * 1024, diskEntries: 2_000, diskPollMs: 1_000,
+  diskBytes: 200 * 1024 * 1024, diskEntries: 2_000,
 };
-
-export interface DirUsage { bytes: number; entries: number }
-/**
- * フォルダの中の量 (大きさと、ファイル・フォルダの数)。リンクの先へは下りない。
- * maxEntries を超えたらそこで数えるのをやめる (箱が何十万個も作っても、数えるのに時間をかけない)
- */
-export function dirUsage(dir: string, maxEntries = Infinity): DirUsage {
-  const u: DirUsage = { bytes: 0, entries: 0 };
-  const walk = (p: string): boolean => {
-    let names: string[];
-    try { names = fs.readdirSync(p); } catch { return true; }
-    for (const n of names) {
-      const c = path.join(p, n);
-      u.entries++;
-      if (u.entries > maxEntries) return false;
-      let st: fs.Stats;
-      try { st = fs.lstatSync(c); } catch { continue; }   // 箱の中で作った読めない物 (FIFO など) は数だけ
-      if (st.isDirectory()) { if (!walk(c)) return false; } else if (st.isFile()) u.bytes += st.size;
-    }
-    return true;
-  };
-  walk(dir);
-  return u;
-}
-const overDisk = (u: DirUsage, l: BoxLimits) => u.bytes > l.diskBytes || u.entries > l.diskEntries;
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)}MB`;
+export const VOLUME_PREFIX = 'lh-work-';
+/** 番の箱が自分で終わるまでの秒 (起動時の掃除の 30 分と同じ。agent-server が落ちても残り続けない) */
+export const HOLD_SECONDS = 1800;
 /** 箱の中の timeout で止まらなかったときに、外 (docker の CLI) で打ち切るまでの余裕 */
 const OUTER_GRACE_MS = 15_000;
 /** 1 便で箱を動かす回数の上限 (★ 監査 2 周目: 1 つの手に run_python を何個でも並べられ、起動時の掃除の 30 分が言い切れなかった) */
@@ -99,7 +80,7 @@ export const realDocker: DockerRunner = {
 };
 
 /** 箱を動かす docker の引数 (★ 全体を lhShellBox.test.mts が 1 字単位で固定している。足すときはテストも直す) */
-export function boxArgs(o: { name: string; workDir: string; image: string; limits: BoxLimits }): string[] {
+export function boxArgs(o: { name: string; volume: string; image: string; limits: BoxLimits }): string[] {
   return [
     'run', '--rm', '-i', '--name', o.name,
     '--label', BOX_LABEL,
@@ -114,12 +95,43 @@ export function boxArgs(o: { name: string; workDir: string; image: string; limit
     '--memory-swap', o.limits.memory,
     '--cpus', o.limits.cpus,
     '--pids-limit', String(o.limits.pids),
-    '-v', `${o.workDir}:/work`,
+    '-v', `${o.volume}:/work`,
     '-w', '/work',
     o.image,
     // ★ 箱の中にも時間の上限 (外の CLI を止めただけでは箱が走り続けうる。監査 1 周目)
     'timeout', '-k', '5', String(Math.ceil(o.limits.timeoutMs / 1000)),
     'python3', '-',
+  ];
+}
+
+/** ★ 12-19 A 案: 依頼ごとの /work の置き場 (メモリの volume) を作る引数。大きさと数に上限 */
+export function volumeArgs(volume: string, limits: BoxLimits): string[] {
+  return [
+    'volume', 'create', '--driver', 'local', '--label', BOX_LABEL,
+    '--opt', 'type=tmpfs', '--opt', 'device=tmpfs',
+    '--opt', `o=size=${limits.diskBytes},nr_inodes=${limits.diskEntries},uid=1000,gid=1000,mode=0700`,
+    volume,
+  ];
+}
+/**
+ * 番の箱の引数。メモリの volume は「どの箱も付けていない」瞬間に中身が消えるので、依頼の間ずっと付けておく箱を 1 つ立てる。
+ * 中では sleep だけ (台本は動かさない)。柵は台本の箱と同じで、HOLD_SECONDS で自分で終わる
+ */
+export function holderArgs(o: { name: string; volume: string; image: string }): string[] {
+  return [
+    'run', '-d', '--rm', '--name', o.name,
+    '--label', BOX_LABEL,
+    '--pull', 'never',
+    '--network', 'none',
+    '--user', '1000:1000',
+    '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges',
+    '--read-only',
+    '--memory', '64m',
+    '--pids-limit', '16',
+    '-v', `${o.volume}:/work`,
+    o.image,
+    'sleep', String(HOLD_SECONDS),
   ];
 }
 
@@ -202,23 +214,118 @@ function removeTree(p: string): void {
 }
 
 export interface OutputFile { name: string; data: Buffer }
-/** 出来たファイルを取り出す (フォルダの直下のふつうのファイルだけ。リンク・中のフォルダ・. で始まる物は出さない) */
-export function collectOutputs(dir: string, { maxFiles = 5, maxBytes = 20 * 1024 * 1024 } = {}): { files: OutputFile[]; skipped: string[] } {
+
+/**
+ * ★ 12-19 A 案: 依頼ごとの作業の置き場。/work はメモリの volume (大きさと数に上限) で、番の箱 (holder) が依頼の間それを付けておく。
+ * dir はこの PC のフォルダで、出来たファイルを取り出す先 (1 個 20MB・5 個まで。取り出す前に大きさを見る)
+ * 箱は最初の run_python で開く (シェルを使わない依頼では Docker に触らない)
+ */
+export interface Workspace { id: string; volume: string; holder: string; dir: string; opened: boolean }
+export function newWorkspace(root = workRoot(), now = Date.now()): Workspace {
+  const id = `${Math.floor(now / 1000)}-${crypto.randomBytes(4).toString('hex')}`;
+  return { id, volume: `${VOLUME_PREFIX}${id}`, holder: `${BOX_PREFIX}${id}-hold`, dir: makeWorkDir(root), opened: false };
+}
+/** 置き場と番の箱を立てる。だめなら作りかけを消して投げる */
+export async function openWorkspace(ws: Workspace, o: { docker?: DockerRunner; image?: string; limits?: BoxLimits } = {}): Promise<void> {
+  if (ws.opened) return;
+  const docker = o.docker ?? realDocker;
+  const v = await docker.exec(volumeArgs(ws.volume, o.limits ?? DEFAULT_LIMITS), { timeoutMs: 30_000 });
+  if (v.code !== 0) throw new Error(`置き場を作れません: ${v.stderr.trim() || v.code}`);
+  const h = await docker.exec(holderArgs({ name: ws.holder, volume: ws.volume, image: o.image ?? BOX_IMAGE }), { timeoutMs: 30_000 }).catch((err: unknown) => ({ ...EMPTY, code: -1, stderr: err instanceof Error ? err.message : String(err) }));
+  if (h.code !== 0) {
+    await removeBox(docker, ws.holder);
+    await removeVolume(docker, ws.volume);
+    throw new Error(`番の箱を立てられません: ${h.stderr.trim() || h.code}`);
+  }
+  ws.opened = true;
+}
+const EMPTY: ExecResult = { code: 0, stdout: '', stderr: '', timedOut: false, truncated: false };
+
+/** /work の様子: 直下のふつうのファイル (200 個まで) と空き。番の箱の中で数える */
+export interface WorkInfo { files: Array<[string, number]>; top: number; free: number; ifree: number }
+/**
+ * ★ -I: 台本が /work に json.py などを置いても読み込まない (番の箱の中の数えるプログラムを乗っ取らせない)。-w /: /work で動かさない
+ */
+const INSPECT = [
+  'import os, json',
+  "st = os.statvfs('/work')",
+  'fs = []',
+  'n = 0',
+  "for e in os.scandir('/work'):",
+  '    n += 1',
+  "    if len(fs) < 200 and not e.name.startswith('.') and e.is_file(follow_symlinks=False):",
+  '        fs.append([e.name, e.stat(follow_symlinks=False).st_size])',
+  "print(json.dumps({'files': sorted(fs), 'top': n, 'free': st.f_bavail * st.f_frsize, 'ifree': st.f_favail}))",
+].join('\n');
+export async function inspectWork(ws: Workspace, docker: DockerRunner = realDocker): Promise<WorkInfo | null> {
+  if (!ws.opened) return null;
+  try {
+    const r = await docker.exec(['exec', '-i', '-w', '/', ws.holder, 'python3', '-I', '-'], { timeoutMs: 30_000, maxChars: 64_000, input: INSPECT });
+    if (r.code !== 0 || r.truncated) return null;
+    const j = JSON.parse(r.stdout) as WorkInfo;
+    if (!Array.isArray(j.files) || typeof j.free !== 'number' || typeof j.ifree !== 'number') return null;
+    return j;
+  } catch { return null; }
+}
+/** /work が一杯か (大きさの残りが 1MB 未満か、数の残りが 0) */
+export function workFull(info: WorkInfo | null): boolean {
+  return !!info && (info.free < 1024 * 1024 || info.ifree <= 0);
+}
+
+/** Windows で作れない名前・まぎらわしい名前は取り出さない */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+function safeName(n: string): boolean {
+  return n.length > 0 && n.length <= 200 && !/[\\/:*?"<>|\u0000-\u001f]/.test(n) && !/[. ]$/.test(n) && !n.startsWith('.') && !RESERVED.test(n) && !/[\ud800-\udfff]/.test(n);
+}
+
+/**
+ * 出来たファイルを取り出す (/work の直下のふつうのファイルだけ。リンク・中のフォルダ・. で始まる物は出さない)。
+ * ★ 取り出す前に箱の中で大きさを見る (docker cp は穴のあるファイルを実体にして C に書く。12-19 に 3GB で確かめた)。取り出した後も見る
+ */
+export async function copyOutputs(ws: Workspace, docker: DockerRunner = realDocker, { maxFiles = 5, maxBytes = 20 * 1024 * 1024 } = {}): Promise<{ files: OutputFile[]; skipped: string[] }> {
   const files: OutputFile[] = [];
   const skipped: string[] = [];
-  const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => e.name).sort();
-  for (const name of names) {
-    const p = path.join(dir, name);
-    const st = fs.lstatSync(p);
-    if (!st.isFile()) continue;
-    if (st.size > maxBytes) { skipped.push(`${name} (大きすぎる)`); continue; }
+  const info = await inspectWork(ws, docker);
+  if (!info) return { files, skipped: ws.opened ? ['(/work を読めなかったので、ファイルは出しません)'] : [] };
+  for (const [name, size] of info.files) {
+    if (!safeName(name)) { skipped.push(`${name} (使えない名前)`); continue; }
+    if (size > maxBytes) { skipped.push(`${name} (大きすぎる)`); continue; }
     if (files.length >= maxFiles) { skipped.push(`${name} (数の上限)`); continue; }
-    files.push({ name, data: fs.readFileSync(p) });
+    const dest = path.join(ws.dir, name);
+    const r = await docker.exec(['cp', `${ws.holder}:/work/${name}`, dest], { timeoutMs: 60_000 }).catch(() => null);
+    let st: fs.Stats | null = null;
+    try { st = fs.lstatSync(dest); } catch { /* 無い */ }
+    if (!r || r.code !== 0 || !st || !st.isFile() || st.size > maxBytes) {
+      if (st) { try { removeTree(dest); } catch { /* フォルダごと消す */ } }
+      skipped.push(`${name} (取り出せない)`);
+      continue;
+    }
+    files.push({ name, data: fs.readFileSync(dest) });
   }
   return { files, skipped };
 }
 
-export interface BoxRun { name: string; exitCode: number | null; stdout: string; stderr: string; ms: number; timedOut: boolean; truncated: boolean; /** 箱を消せたと確かめられなかった */ removeFailed: boolean; /** ★ 作業フォルダの量の上限を超えたので止めた */ diskExceeded: boolean }
+async function removeVolume(docker: DockerRunner, volume: string): Promise<boolean> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await docker.exec(['volume', 'rm', volume], { timeoutMs: 15_000 });
+      if (r.code === 0 || /no such volume/i.test(r.stderr)) return true;
+    } catch { /* もう 1 回 */ }
+  }
+  return false;
+}
+/** 番の箱・置き場・取り出し先のフォルダを消す。Docker の物を消せたかを返す (フォルダを消せなければ投げる) */
+export async function closeWorkspace(ws: Workspace, { docker = realDocker, root = workRoot() }: { docker?: DockerRunner; root?: string } = {}): Promise<boolean> {
+  let ok = true;
+  if (ws.opened) {
+    ok = await removeBox(docker, ws.holder);
+    ok = (await removeVolume(docker, ws.volume)) && ok;
+  }
+  removeWorkDir(ws.dir, root);
+  return ok;
+}
+
+export interface BoxRun { name: string; exitCode: number | null; stdout: string; stderr: string; ms: number; timedOut: boolean; truncated: boolean; /** 箱を消せたと確かめられなかった */ removeFailed: boolean }
 
 /** 名前で消す。「そんな箱は無い」は消えている (--rm で消えた) とみなす。失敗したら 1 回やり直す */
 async function removeBox(docker: DockerRunner, name: string): Promise<boolean> {
@@ -231,54 +338,33 @@ async function removeBox(docker: DockerRunner, name: string): Promise<boolean> {
   return false;
 }
 
-/** 箱を 1 つ立てて、台本を標準入力で渡して動かし、名前で消す */
-export async function runInBox(o: { code: string; workDir: string; step: number; docker?: DockerRunner; image?: string; limits?: BoxLimits; root?: string; now?: () => number; usage?: (dir: string, maxEntries: number) => DirUsage }): Promise<BoxRun> {
-  const root = o.root ?? workRoot();
-  if (!isWorkDir(o.workDir, root)) throw new Error(`作業のフォルダではないので箱に渡しません: ${o.workDir}`);
+/** 箱を 1 つ立てて (/work は依頼の置き場)、台本を標準入力で渡して動かし、名前で消す */
+export async function runInBox(o: { code: string; ws: Workspace; step: number; docker?: DockerRunner; image?: string; limits?: BoxLimits; now?: () => number }): Promise<BoxRun> {
+  if (!o.ws.opened || !o.ws.volume.startsWith(VOLUME_PREFIX)) throw new Error(`作業の置き場が開いていないので箱を動かしません: ${o.ws.volume}`);
   const docker = o.docker ?? realDocker;
   const limits = o.limits ?? DEFAULT_LIMITS;
   const now = o.now ?? Date.now;
   // 名前に作った時刻 (秒) を入れる: 起動時の掃除が「古い箱」だけを選べるように
   const name = `${BOX_PREFIX}${Math.floor(Date.now() / 1000)}-${crypto.randomBytes(4).toString('hex')}-${o.step}`;
-  const usage = o.usage ?? dirUsage;
   const started = now();
-  // ★ 12-19 小野さん A 案: 走っている間、作業フォルダの量を見張り、上限を超えたら箱を名前で止める
-  //   (止まるまでの間 = 最大 diskPollMs ぶんは書けるので、上限を少し越えることはある)
-  let diskExceeded = false;
-  let checking = false;
-  const watch = setInterval(() => {
-    if (diskExceeded || checking) return;
-    checking = true;
-    try {
-      if (overDisk(usage(o.workDir, limits.diskEntries), limits)) {
-        diskExceeded = true;
-        void removeBox(docker, name);
-      }
-    } finally { checking = false; }
-  }, limits.diskPollMs);
   let r: ExecResult;
   try {
-    r = await docker.exec(boxArgs({ name, workDir: o.workDir, image: o.image ?? BOX_IMAGE, limits }), { timeoutMs: limits.timeoutMs + OUTER_GRACE_MS, maxChars: limits.maxOutputChars, input: o.code });
+    r = await docker.exec(boxArgs({ name, volume: o.ws.volume, image: o.image ?? BOX_IMAGE, limits }), { timeoutMs: limits.timeoutMs + OUTER_GRACE_MS, maxChars: limits.maxOutputChars, input: o.code });
   } catch (err) {
-    clearInterval(watch);
     // 投げたときも消す。消せなければ印を付けて投げ直す (監査 2 周目の任意 3)
     const removed = await removeBox(docker, name);
     throw Object.assign(err instanceof Error ? err : new Error(String(err)), { removeFailed: !removed });
-  } finally {
-    clearInterval(watch);
   }
   const ms = now() - started;   // ★ 監査 3 周目: 箱を消す時間は入れない
-  // 終わった時点でも見る (見張りの間に書き終えた台本も上限を越えていれば印を付ける)
-  if (!diskExceeded && overDisk(usage(o.workDir, limits.diskEntries), limits)) diskExceeded = true;
   const removed = await removeBox(docker, name);
   // 箱の中の timeout は 124 (止めた)・137 (-k で殺した) で終わる。★ 監査 2 周目: 137 はメモリの上限で殺されたときも出るので、上限の秒まで走ったときだけ時間切れ
-  const timedOut = !diskExceeded && (r.timedOut || ((r.code === 124 || r.code === 137) && ms >= limits.timeoutMs));
-  return { name, exitCode: r.code, stdout: r.stdout, stderr: r.stderr, ms, timedOut, truncated: r.truncated, removeFailed: !removed, diskExceeded };
+  const timedOut = r.timedOut || ((r.code === 124 || r.code === 137) && ms >= limits.timeoutMs);
+  return { name, exitCode: r.code, stdout: r.stdout, stderr: r.stderr, ms, timedOut, truncated: r.truncated, removeFailed: !removed };
 }
 
 /** 名前から作った時刻 (ミリ秒) を読む。読めなければ null */
 export function boxCreatedMs(name: string): number | null {
-  const m = new RegExp(`^/?${BOX_PREFIX}(\\d{9,})-`).exec(name);
+  const m = new RegExp(`^/?(?:${BOX_PREFIX}|${VOLUME_PREFIX})(\\d{9,})-`).exec(name);
   return m ? Number(m[1]) * 1000 : null;
 }
 
@@ -288,18 +374,22 @@ export function boxCreatedMs(name: string): number | null {
  *   1 便の run_python は MAX_RUNS 回まで (1 回は最大 60 + 15 秒) で、箱は中の timeout で止まるので、30 分より古い物は持ち主がいない
  * ★ 監査 2 周目: 1 つ消せなくても残りは続ける (消せなかった数を返す)
  */
-export async function cleanupStale(root = workRoot(), docker: DockerRunner | null = realDocker, { olderThanMs = 30 * 60_000, now = Date.now() } = {}): Promise<{ boxes: number; dirs: number; failed: number }> {
+export async function cleanupStale(root = workRoot(), docker: DockerRunner | null = realDocker, { olderThanMs = 30 * 60_000, now = Date.now() } = {}): Promise<{ boxes: number; volumes: number; dirs: number; failed: number }> {
   let boxes = 0;
+  let volumes = 0;
   let dirs = 0;
   let failed = 0;
+  const isOld = (n: string) => { const t = boxCreatedMs(n); return t !== null && now - t > olderThanMs; };
   if (docker) {
     const ps = await docker.exec(['ps', '-a', '--filter', `label=${BOX_LABEL}`, '--format', '{{.Names}}'], { timeoutMs: 15_000 }).catch(() => null);
-    const old = (ps?.stdout ?? '').split(/\s+/).filter(Boolean).filter((n) => {
-      const t = boxCreatedMs(n);
-      return t !== null && now - t > olderThanMs;
-    });
-    for (const n of old) {
+    for (const n of (ps?.stdout ?? '').split(/\s+/).filter(Boolean).filter(isOld)) {
       if (await removeBox(docker, n)) boxes++;
+      else failed++;
+    }
+    // ★ 12-19 A 案: 置き場 (メモリの volume) は箱の後に消す (付けている箱があると消せない)
+    const vs = await docker.exec(['volume', 'ls', '--filter', `label=${BOX_LABEL}`, '--format', '{{.Name}}'], { timeoutMs: 15_000 }).catch(() => null);
+    for (const n of (vs?.stdout ?? '').split(/\s+/).filter(Boolean).filter((v) => v.startsWith(VOLUME_PREFIX) && isOld(v))) {
+      if (await removeVolume(docker, n)) volumes++;
       else failed++;
     }
   }
@@ -314,7 +404,7 @@ export async function cleanupStale(root = workRoot(), docker: DockerRunner | nul
       } catch { failed++; }
     }
   }
-  return { boxes, dirs, failed };
+  return { boxes, volumes, dirs, failed };
 }
 
 const SPEC = {
@@ -415,15 +505,17 @@ export function missingFilesNote(missing: string[], made: string[]): string {
   return `\n\n※ ハーネスより: 上の答えに出てくる ${missing.join('、')} は出来ていません。出来たファイル: ${made.length ? made.join('、') : 'なし'}`;
 }
 
-export interface ShellLogEntry { at: string; workDir: string; name: string; step: number; code: string; exitCode: number | null; ms: number; timedOut: boolean; stdoutChars: number; stderrChars: number; truncated: boolean; removeFailed: boolean; diskExceeded: boolean }
+export interface ShellLogEntry { at: string; workDir: string; name: string; step: number; code: string; exitCode: number | null; ms: number; timedOut: boolean; stdoutChars: number; stderrChars: number; truncated: boolean; removeFailed: boolean; /** ★ 終わった時点で /work が一杯だった */ workFull: boolean }
 /** 1 便の箱の様子 (runLocalReal が読む) */
 export interface ShellState { ran: number; removeFailed: boolean }
 
 function cut(s: string, n: number): string { return s.length > n ? `${s.slice(0, n)}\n…(${s.length - n} 字を省いた)` : s; }
 
-/** 橋にシェルの道具 run_python を足す (③ にだけ渡す。run_python は橋に渡さず箱で動かす) */
-export function withShell(bridge: Bridge, o: { workDir: string; docker?: DockerRunner; root?: string; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; state?: ShellState; usage?: (dir: string, maxEntries: number) => DirUsage }): Bridge {
+/** 橋にシェルの道具 run_python を足す (③ にだけ渡す。run_python は橋に渡さず箱で動かす)。置き場は最初の 1 回で開く */
+export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; state?: ShellState }): Bridge {
   let step = 0;
+  const lim = o.limits ?? DEFAULT_LIMITS;
+  const docker = o.docker ?? realDocker;
   return {
     ...bridge,
     specs: [...bridge.specs, SPEC],
@@ -432,31 +524,36 @@ export function withShell(bridge: Bridge, o: { workDir: string; docker?: DockerR
       const code = typeof args.code === 'string' ? args.code : '';
       if (!code.trim()) return 'エラー: code (Python の台本) が空です';
       if (o.state?.removeFailed) return 'エラー: 前の箱を止められなかったので、この依頼ではもう箱を動かしません';
-      const lim = o.limits ?? DEFAULT_LIMITS;
-      if (overDisk((o.usage ?? dirUsage)(o.workDir, lim.diskEntries), lim)) return `エラー: 作業フォルダがもう上限 (${mb(lim.diskBytes)}・${lim.diskEntries} 個) を超えています。この依頼ではもう箱を動かしません。いま /work にある物で答えること`;
       if (step >= MAX_RUNS) return `エラー: この依頼では箱をもう ${MAX_RUNS} 回動かしました。いま /work にある物で答えること`;
+      try {
+        await openWorkspace(o.ws, { docker, image: o.image, limits: lim });
+      } catch (err) {
+        return `エラー: 作業の置き場を作れませんでした (${err instanceof Error ? err.message : String(err)})`;
+      }
       step++;
       if (o.state) o.state.ran++;
       let r: BoxRun;
       try {
-        r = await runInBox({ code, workDir: o.workDir, step, docker: o.docker, image: o.image, limits: o.limits, root: o.root, usage: o.usage });
+        r = await runInBox({ code, ws: o.ws, step, docker, image: o.image, limits: lim });
       } catch (err) {
         if ((err as { removeFailed?: boolean }).removeFailed && o.state) o.state.removeFailed = true;
         return `エラー: 箱を動かせませんでした (${err instanceof Error ? err.message : String(err)})`;
       }
       if (r.removeFailed && o.state) o.state.removeFailed = true;
-      o.log?.({ at: new Date().toISOString(), workDir: path.basename(o.workDir), name: r.name, step, code, exitCode: r.exitCode, ms: r.ms, timedOut: r.timedOut, stdoutChars: r.stdout.length, stderrChars: r.stderr.length, truncated: r.truncated, removeFailed: r.removeFailed, diskExceeded: r.diskExceeded });
-      const names = fs.readdirSync(o.workDir, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => e.name);
-      const files = names.map((n) => `${n} (${fs.lstatSync(path.join(o.workDir, n)).size} バイト)`);
-      const missing = (o.wanted ?? []).filter((k) => !names.some((n) => n.toLowerCase().endsWith(`.${k}`)));
+      const info = await inspectWork(o.ws, docker);
+      const full = workFull(info);
+      o.log?.({ at: new Date().toISOString(), workDir: path.basename(o.ws.dir), name: r.name, step, code, exitCode: r.exitCode, ms: r.ms, timedOut: r.timedOut, stdoutChars: r.stdout.length, stderrChars: r.stderr.length, truncated: r.truncated, removeFailed: r.removeFailed, workFull: full });
+      const names = info ? info.files.map(([n]) => n) : [];
+      const files = info ? info.files.map(([n, s]) => `${n} (${s} バイト)`) : ['(読めませんでした)'];
+      const missing = info ? (o.wanted ?? []).filter((k) => !names.some((n) => n.toLowerCase().endsWith(`.${k}`))) : [];
       return [
-        r.diskExceeded ? `作業フォルダが上限 (${mb(lim.diskBytes)}・${lim.diskEntries} 個) を超えたので止めました (${(r.ms / 1000).toFixed(1)} 秒)。大きなファイルや多すぎるファイルを作らないように直すこと`
-          : r.timedOut ? `時間切れで止めました (${Math.round(r.ms / 1000)} 秒)`
-          : r.exitCode === 137 ? `終了コード: 137 (${(r.ms / 1000).toFixed(1)} 秒) — メモリの上限 (${(o.limits ?? DEFAULT_LIMITS).memory}) を超えたか、殺されました。データを小さく分けるなどして直すこと`
+        r.timedOut ? `時間切れで止めました (${Math.round(r.ms / 1000)} 秒)`
+          : r.exitCode === 137 ? `終了コード: 137 (${(r.ms / 1000).toFixed(1)} 秒) — メモリの上限 (${lim.memory}、/work に書いた分も入る) を超えたか、殺されました。データを小さく分けるなどして直すこと`
           : `終了コード: ${r.exitCode} (${(r.ms / 1000).toFixed(1)} 秒)`,
         r.stdout ? `--- 出力 ---\n${cut(r.stdout, 1_500)}` : '',
         r.stderr ? `--- エラー出力 ---\n${cut(r.stderr, 1_500)}` : '',
         `--- /work のファイル ---\n${files.length ? files.join('\n') : '(なし)'}`,
+        full ? `★ /work が一杯です (${mb(lim.diskBytes)}・${lim.diskEntries} 個まで)。書けなかった物があるはずです。要らないファイルを台本で消すか、小さく作り直すこと` : '',
         ...missing.map((k) => `★ 依頼にある ${k} のファイルがまだ /work にありません。作れないなら、答えにそう書くこと`),
         r.removeFailed ? '★ 箱を止められませんでした。この依頼ではもう箱を動かせず、ファイルも部屋に出しません。答えにそう書くこと' : '',
       ].filter(Boolean).join('\n');

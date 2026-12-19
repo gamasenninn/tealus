@@ -14,7 +14,7 @@ import { runLocalLoop, type LoopResult } from './localLoop.mts';
 import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 import { withCalculator } from './calc.mts';
-import { withShell, wantedKinds, type ShellLogEntry, type ShellState, type OutputFile } from './shellBox.mts';
+import { withShell, wantedKinds, type ShellLogEntry, type ShellState, type OutputFile, type Workspace } from './shellBox.mts';
 
 export const LOCAL_MODEL = 'gemma4-26b-a4b';   // ★ 12-19 Ollama の gemma4:e4b は Q0 で消した。llama.cpp の口ではモデルの名前は記録の名前だけ
 /** ★ 12-18: 試すモデルを替える (小野さん「qwen3.5 も取り寄せていい」)。既定は LOCAL_MODEL */
@@ -362,8 +362,8 @@ export async function runLocalAnswer(o: {
   calculator?: boolean;
   /** ★ 12-19: 依頼に出てくる部屋の名前に room_id を書き添える (mentionedRooms) */
   roomNames?: boolean;
-  /** ★ 12-19: シェルの箱 (run_python) を ③ に渡す。依頼のフォルダは呼ぶ側が作って消す (runLocalReal) */
-  shell?: { workDir: string; root?: string; log?: (e: ShellLogEntry) => void; state?: ShellState };
+  /** ★ 12-19: シェルの箱 (run_python) を ③ に渡す。依頼の置き場は呼ぶ側が作って消す (runLocalReal) */
+  shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState };
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();

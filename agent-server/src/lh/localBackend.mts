@@ -35,9 +35,9 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
   const { partsFor } = await import('../lib/promptKnowledge.mts');
-  // ★ 12-19 シェルの箱 (docs/18 §4.8、LH_LOCAL_SHELL=1 のときだけ)。依頼ごとに空のフォルダを作り、終わったらファイルを取り出して消す
+  // ★ 12-19 シェルの箱 (docs/18 §4.8、LH_LOCAL_SHELL=1 のときだけ)。依頼ごとに置き場 (メモリの volume・200MB) を最初の run_python で作り、終わったらファイルを取り出して消す
   const box = env.LH_LOCAL_SHELL === '1' ? await import('./shellBox.mts') : null;
-  const workDir = box ? box.makeWorkDir() : null;
+  const ws = box ? box.newWorkspace() : null;
   const state = { ran: 0, removeFailed: false };
   try {
     const r = await runLocalAnswer({
@@ -51,7 +51,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
       calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
       dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
       ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
-      ...(box && workDir ? { shell: { workDir, state, log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
+      ...(box && ws ? { shell: { ws, state, log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
       openBridge: async () => {
         const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
         try {
@@ -74,19 +74,21 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
       },
     });
     // ★ 監査 1 周目: 箱を 1 回も動かしていない便には何もしない (ふつうの問いの答えに「出来ていません」を付けない)
-    if (!box || !workDir || state.ran === 0) return r;
+    if (!box || !ws || state.ran === 0) return r;
     // ★ 箱を止められなかった便のファイルは出さない (まだ書いている途中かもしれない)
     if (state.removeFailed) return { ...r, files: [], skippedFiles: ['(箱を止められなかったので、ファイルは出しません)'] };
-    const out = box.collectOutputs(workDir);
+    const out = await box.copyOutputs(ws);
     // ★ 12-19 答えに出てくるのに出来ていないファイルは、ハーネスが一言そえる (CLI の試しで「…_fixed.xlsx を作り直しました」と書いたが無かった)
     const made = [...out.files.map((f) => f.name), ...out.skipped.map((s) => s.replace(/ \(.*\)$/, ''))];
     const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(askOrAll(request)), askOrAll(request)), out.files.map((f) => f.name)) : r.answer;
     return { ...r, answer, files: out.files, skippedFiles: out.skipped };
   } finally {
-    // ★ 監査 3 周目: 箱を止められなかった便は、まだ走っている箱がフォルダを書き換えうるので今は消さない (起動時の掃除に任せる)
-    if (box && workDir && state.removeFailed) logger.warn(`[LH] 箱を止められなかったので依頼のフォルダを残します (起動時の掃除で消す): ${workDir}`);
-    else if (box && workDir) {
-      try { box.removeWorkDir(workDir); } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (30 分たった後の起動の掃除でもう一度試す): ${err instanceof Error ? err.message : String(err)}`); }
+    // ★ 監査 3 周目: 箱を止められなかった便は、まだ走っている箱が置き場を使っているので今は消さない (番の箱は 30 分で自分で終わり、起動時の掃除が消す)
+    if (box && ws && state.removeFailed) logger.warn(`[LH] 箱を止められなかったので依頼の置き場を残します (起動時の掃除で消す): ${ws.volume}`);
+    else if (box && ws) {
+      try {
+        if (!(await box.closeWorkspace(ws))) logger.warn(`[LH] 依頼の置き場を消せません (30 分たった後の起動の掃除でもう一度試す): ${ws.volume}`);
+      } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (30 分たった後の起動の掃除でもう一度試す): ${err instanceof Error ? err.message : String(err)}`); }
     }
   }
 }

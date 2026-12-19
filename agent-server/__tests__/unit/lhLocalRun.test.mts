@@ -1,6 +1,10 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { newWorkspace } from '../../src/lh/shellBox.mts';
 import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces, calcRequirement } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
@@ -254,7 +258,7 @@ describe('★ 12-19 runLocalAnswer の shell', () => {
   it('shell を渡したときだけ run_python を見せる', async () => {
     const off = await runLocalAnswer({ request: 'q', port, openBridge: async () => bridge() });
     expect(off.shown).not.toContain('run_python');
-    const on = await runLocalAnswer({ request: 'q', port, openBridge: async () => bridge(), shell: { workDir: 'unused' } });
+    const on = await runLocalAnswer({ request: 'q', port, openBridge: async () => bridge(), shell: { ws: newWorkspace(fs.mkdtempSync(path.join(os.tmpdir(), 'lhrun-'))) } });
     expect(on.shown).toContain('run_python');
   });
 });
