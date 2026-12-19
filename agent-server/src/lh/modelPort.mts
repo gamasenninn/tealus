@@ -236,13 +236,19 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
   };
 }
 
-/** どちらの口で聞くかを env で選ぶ。既定は Ollama。LH_LOCAL_API=openai なら LH_LOCAL_URL の OpenAI 互換の口 */
+/** 手元の llama.cpp の口 (★ 12-19 既定。Ollama のモデルは小野さんの Q0 で全部消した) */
+export const DEFAULT_LOCAL_URL = 'http://127.0.0.1:8090';
+/**
+ * どちらの口で聞くかを env で選ぶ。★ 12-19 既定は手元の llama.cpp (DEFAULT_LOCAL_URL)。LH_LOCAL_API=ollama なら Ollama。
+ * LH_LOCAL_API=openai と明示したときは、どこに聞くかを LH_LOCAL_URL で必ず書く (書き忘れを既定で黙って埋めない)
+ */
 export function portFromEnv(
   env: NodeJS.ProcessEnv,
   o: { model: string; numCtx: number },
 ): ModelPort & { kind: 'ollama' | 'openai'; baseUrl: string; think?: boolean } {
-  if (env.LH_LOCAL_API?.trim() === 'openai') {
-    const baseUrl = env.LH_LOCAL_URL?.trim();
+  const api = env.LH_LOCAL_API?.trim() ?? '';
+  if (api !== 'ollama') {
+    const baseUrl = env.LH_LOCAL_URL?.trim() || (api === 'openai' ? '' : DEFAULT_LOCAL_URL);
     if (!baseUrl) throw new Error('LH_LOCAL_API=openai には LH_LOCAL_URL (例 http://127.0.0.1:8090) が要ります');
     const think = env.LH_LOCAL_THINK === '1';
     return { kind: 'openai', baseUrl, think, ...makeOpenAiPort({ baseUrl, model: o.model, numCtx: o.numCtx, think }) };

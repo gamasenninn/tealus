@@ -16,7 +16,7 @@ import type { Bridge } from './toolBridge.mts';
 import { withCalculator } from './calc.mts';
 import { withShell, wantedKinds, type ShellLogEntry, type ShellState, type OutputFile } from './shellBox.mts';
 
-export const LOCAL_MODEL = 'gemma4:e4b';
+export const LOCAL_MODEL = 'gemma4-26b-a4b';   // ★ 12-19 Ollama の gemma4:e4b は Q0 で消した。llama.cpp の口ではモデルの名前は記録の名前だけ
 /** ★ 12-18: 試すモデルを替える (小野さん「qwen3.5 も取り寄せていい」)。既定は LOCAL_MODEL */
 export function localModel(env: NodeJS.ProcessEnv = process.env): string {
   return env.LH_LOCAL_MODEL?.trim() || LOCAL_MODEL;

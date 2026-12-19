@@ -30,7 +30,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
   const { runLocalAnswer, localModel, localNumCtx, askOrAll } = await import('./localRun.mts');
   const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
   const { agentChildEnv } = await import('../lib/childEnv.mts');
-  // ★ 12-18 夜: LH_LOCAL_API=openai なら llama.cpp など OpenAI 互換の口 (既定は今までどおり Ollama)
+  // ★ 12-18 夜: OpenAI 互換の口を足した。★ 12-19 既定は手元の llama.cpp (127.0.0.1:8090)、LH_LOCAL_API=ollama で Ollama
   const port = portFromEnv(env, { model: localModel(env), numCtx: localNumCtx(env) });
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');

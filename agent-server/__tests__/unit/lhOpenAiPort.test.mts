@@ -85,8 +85,11 @@ describe('makeOpenAiPort', () => {
 });
 
 describe('portFromEnv', () => {
-  it('既定は Ollama の口', () => {
-    expect(portFromEnv({}, { model: 'gemma4:e4b', numCtx: 32768 }).kind).toBe('ollama');
+  it('★ 12-19 既定は手元の llama.cpp の口 (127.0.0.1:8090。Ollama のモデルは小野さんの Q0 で全部消した)', () => {
+    expect(portFromEnv({}, { model: 'gemma4-26b-a4b', numCtx: 32768 })).toMatchObject({ kind: 'openai', baseUrl: 'http://127.0.0.1:8090' });
+  });
+  it('LH_LOCAL_API=ollama なら Ollama の口 (取り寄せ直したとき用)', () => {
+    expect(portFromEnv({ LH_LOCAL_API: 'ollama' }, { model: 'gemma4:e4b', numCtx: 32768 }).kind).toBe('ollama');
   });
   it('LH_LOCAL_API=openai なら OpenAI 互換の口 (LH_LOCAL_URL、LH_LOCAL_THINK=1 で考えを残す)', () => {
     const p = portFromEnv({ LH_LOCAL_API: 'openai', LH_LOCAL_URL: 'http://127.0.0.1:8090', LH_LOCAL_THINK: '1' }, { model: 'qwen4', numCtx: 32768 });
