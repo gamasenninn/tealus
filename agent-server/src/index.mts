@@ -62,6 +62,13 @@ const server = app.listen(config.PORT, async () => {
   // ★ 会話の逐語を 1 週間で消す (#389)。会話モードが使われない間も効かせる (書き込み時だけでは残っていた)
   startVoiceLogJanitor();
 
+  // ★ 12-19 LH のシェルの箱 (docs/18 §4.8): 前のプロセスが便の途中で落ちて残した箱とフォルダを消す。
+  //   ★ 監査 1 周目: 30 分より古い物だけ (起動直後の便・別のプロセスの CLI の試しが同じ置き場を使う)。
+  //   フォルダ (部屋のデータが入りうる) はスイッチが切れていても消す。箱 (docker を呼ぶ) はスイッチが入っているときだけ
+  void import('./lh/shellBox.mts').then((m) => m.cleanupStale(m.workRoot(), process.env.LH_LOCAL_SHELL === '1' ? m.realDocker : null)).then((r) => {
+    if (r.boxes || r.dirs) logger.warn(`[LH] 残っていたシェルの箱 ${r.boxes} 個・フォルダ ${r.dirs} 個を消した`);
+  }).catch((err) => logger.warn(`[LH] シェルの箱の掃除に失敗: ${err instanceof Error ? err.message : String(err)}`));
+
   // ★ 2026-12-04: tealus の道具の手元の写しの場所を調べておく (次の依頼から node で直接起こす。待たない・失敗しても npx のまま)
   // ★ 2026-12-07: filesystem の道具の写しも取り込んでおく (tealus のあと。npm を 2 つ並べない)
   void warmTealusMcpLaunch().then(() => warmNpxPackage(FILESYSTEM_MCP_PACKAGE));

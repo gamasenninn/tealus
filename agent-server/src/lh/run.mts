@@ -20,6 +20,7 @@
  * ★ 段階 0 は試験の部屋・試験の口座だけで回す (画像づくりの OpenAI 直呼びなど、まだ止まっていないものがある)
  */
 import fs from 'node:fs';
+import { restrictDir } from './shellBox.mts';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -102,6 +103,7 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
   const stamp = new Date(started.getTime() + 9 * 3600_000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
   const recordDir = path.join(d.recordRoot, 'runs', `${stamp}-${args.room.slice(0, 8)}`);
   fs.mkdirSync(recordDir, { recursive: true });
+  restrictDir(path.dirname(recordDir));   // ★ 12-19 監査 1 周目: 記録 (答え・作ったファイル) も本人だけ (CodexSandboxUsers の読みを外す)
 
   // ★ 12-16 --tools-from: ほかの部屋の道具を読むだけの形で借りる (lh/borrowTools)。1 つも借りられなければ走らない
   let borrowed: ReturnType<typeof borrowTools> | undefined;
@@ -189,6 +191,11 @@ export async function runOnce(args: RunArgs, d: RunDeps): Promise<{ answer: stri
 
   fs.writeFileSync(path.join(recordDir, 'request.md'), req.prompt);
   fs.writeFileSync(path.join(recordDir, 'answer.md'), answer ?? '');
+  // ★ 12-19 シェルの箱で出来たファイル (LH_LOCAL_SHELL=1)。試しなので部屋には出さず、記録のフォルダに置く
+  if (local?.files?.length) {
+    fs.mkdirSync(path.join(recordDir, 'files'), { recursive: true });
+    for (const f of local.files) fs.writeFileSync(path.join(recordDir, 'files', path.basename(f.name)), f.data);
+  }
   fs.writeFileSync(path.join(recordDir, 'meta.json'), JSON.stringify({
     room: args.room, as: args.as, asName: args.asName, ...(args.until ? { until: args.until } : {}),
     ...(borrowed ? { toolsFrom: { room: args.toolsFrom, borrowed: Object.keys(borrowed.servers), skipped: borrowed.skipped } } : {}),

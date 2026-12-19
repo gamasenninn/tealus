@@ -1,7 +1,7 @@
 /**
  * LH 段階 4 1 周目 — ③ をローカルのモデルで (前置き・道具の子を必ず閉じる)
  */
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces, calcRequirement } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -239,5 +239,30 @@ ${await inner(n, a)}`;
     expect(await dbWordPlaces(fakeSql(sqls), objects, [])).toEqual([]);
     expect(sqls).toEqual([]);
     expect(await dbWordPlaces(async () => 'エラー: x', objects, ['a'])).toEqual(['- 「a」: どの表の値にも出てこない']);
+  });
+});
+
+describe('★ 12-19 シェルの箱 (run_python) を ③ に渡す', () => {
+  it('道具があるときだけ、ファイル作りの 1 行を指示に足す', () => {
+    expect(localSystemPrompt(new Date(), ['run_python'])).toMatch(/run_python/);
+    expect(localSystemPrompt(new Date(), ['list_rooms'])).not.toMatch(/run_python/);
+  });
+});
+
+describe('★ 12-19 runLocalAnswer の shell', () => {
+  const port: ModelPort = { model: 'm', async chat() { return { message: { role: 'assistant', content: 'a' }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+  it('shell を渡したときだけ run_python を見せる', async () => {
+    const off = await runLocalAnswer({ request: 'q', port, openBridge: async () => bridge() });
+    expect(off.shown).not.toContain('run_python');
+    const on = await runLocalAnswer({ request: 'q', port, openBridge: async () => bridge(), shell: { workDir: 'unused' } });
+    expect(on.shown).toContain('run_python');
+  });
+});
+
+describe('★ 12-19 計算の促しはファイル作りでは出さない (箱の Python が計算する。促すと答えが「calculate を使わず暗算しました」の詫びで始まった 3/3)', () => {
+  it('ファイルの種類がある依頼で、箱があるときは促さない', () => {
+    expect(calcRequirement('ユーザーの質問: 売上を表 (xlsx) にして合計も', true, true)).toBeUndefined();
+    expect(calcRequirement('ユーザーの質問: 売上を表 (xlsx) にして合計も', true, false)).toBeDefined();
+    expect(calcRequirement('ユーザーの質問: 合計はいくら', true, true)).toBeDefined();
   });
 });

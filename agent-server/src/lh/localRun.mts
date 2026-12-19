@@ -14,6 +14,7 @@ import { runLocalLoop, type LoopResult } from './localLoop.mts';
 import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 import { withCalculator } from './calc.mts';
+import { withShell, wantedKinds, type ShellLogEntry, type ShellState, type OutputFile } from './shellBox.mts';
 
 export const LOCAL_MODEL = 'gemma4:e4b';
 /** ★ 12-18: 試すモデルを替える (小野さん「qwen3.5 も取り寄せていい」)。既定は LOCAL_MODEL */
@@ -139,8 +140,10 @@ export function imageRequirement(request: string, vision: boolean): { name: stri
 }
 
 /** ★ 12-19: 合計などの計算の依頼で calculate を促す (画像から読んだ 6 つの数を暗算で足して外した)。「いくら」だけでは促さない (目標の額を聞く問いがある) */
-export function calcRequirement(request: string, calculator: boolean): { name: string; nudge: string } | undefined {
+export function calcRequirement(request: string, calculator: boolean, shell = false): { name: string; nudge: string } | undefined {
   if (!calculator || !/合計|総額|合わせて|足す|足し|計算/.test(askOrAll(request))) return undefined;
+  // ★ 12-19 ファイル作りの依頼で箱があるときは促さない (計算は箱の Python がする。促すと答えが詫びで始まった 3/3)
+  if (shell && wantedKinds(askOrAll(request)).length) return undefined;
   return { name: 'calculate', nudge: '依頼は数の計算です。まだ calculate を使っていません。答えに出す合計や計算は、道具の結果で読んだ数を calculate に渡して出してください (暗算しない)。' };
 }
 
@@ -160,6 +163,8 @@ export function localSystemPrompt(now: Date = new Date(), toolNames: string[] = 
     '- 答えは結論から。長い説明・前置き・道具の使い方の説明は書かない',
     // ★ 12-18 local 3 回目: DB の道具 (説明は英語) を見せても「社内 DB に入れない」と答えた (2/2) → 道具があるときだけ 1 行
     ...(toolNames.includes('calculate') ? ['- 数の計算は自分でせず、calculate を使う (桁を間違えやすい)。計算だけの依頼なら、ほかの道具は要らない'] : []),
+    // ★ 12-19 シェルの箱 (docs/18 §4.8)。作ったつもりで「作りました」と書くのを防ぐ (12-15 の試しで 1/3 が壊れた表を「完了」と答えた)
+    ...(toolNames.includes('run_python') ? ['- 表・グラフ・スライドなどのファイルを作る依頼は run_python で作る。/work に保存したファイルが答えと一緒に部屋に出る。答えには出来たファイルの名前と中身の要点だけを書き、/work のファイルの一覧に無いファイルを作ったと書かない'] : []),
     ...(toolNames.includes('execute_sql') ? ['- 社内 DB (商品・在庫・入荷など) は道具で読める: search_objects で表と列を探し、execute_sql で SELECT を流す (読むだけ)。社内 DB の話は投稿を検索せず、こちらを使う'] : []),
   ].join('\n');
 }
@@ -333,7 +338,7 @@ export async function dbWordPlaces(call: ToolCall, objects: DbObject[], words: s
   return words.map((w) => (found.get(w)!.length ? `- 「${w}」: ${found.get(w)!.join(', ')}` : `- 「${w}」: どの表の値にも出てこない`));
 }
 
-export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult }
+export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult; /** ★ 12-19 シェルの箱で出来たファイル (runLocalReal が取り出す) */ files?: OutputFile[]; skippedFiles?: string[] }
 
 export async function runLocalAnswer(o: {
   request: string;
@@ -357,10 +362,13 @@ export async function runLocalAnswer(o: {
   calculator?: boolean;
   /** ★ 12-19: 依頼に出てくる部屋の名前に room_id を書き添える (mentionedRooms) */
   roomNames?: boolean;
+  /** ★ 12-19: シェルの箱 (run_python) を ③ に渡す。依頼のフォルダは呼ぶ側が作って消す (runLocalReal) */
+  shell?: { workDir: string; root?: string; log?: (e: ShellLogEntry) => void; state?: ShellState };
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();
-  const bridge = o.calculator ? withCalculator(opened) : opened;
+  const withCalc = o.calculator ? withCalculator(opened) : opened;
+  const bridge = o.shell ? withShell(withCalc, { ...o.shell, wanted: wantedKinds(askOrAll(o.request)) }) : withCalc;
   try {
     let request = stripRequestId(o.request);
     const added: string[] = [];   // ★ 12-18: ハーネスが依頼に足したもの (記録に残す。足したつもりで黙って落ちていたのを見つけるため)
@@ -389,7 +397,7 @@ export async function runLocalAnswer(o: {
     }
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),
-      requiredTools: [imageRequirement(o.request, o.vision === true), calcRequirement(o.request, o.calculator === true)].filter((t): t is { name: string; nudge: string } => !!t),
+      requiredTools: [imageRequirement(o.request, o.vision === true), calcRequirement(o.request, o.calculator === true, !!o.shell)].filter((t): t is { name: string; nudge: string } => !!t),
       request,
       port: o.port,
       tools: bridge,

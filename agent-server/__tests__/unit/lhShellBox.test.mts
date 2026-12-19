@@ -1,0 +1,335 @@
+/**
+ * LH 12-19 (小野さん「シェル用のサンドボックスの構築」、docs/18 §4.8) — ③ の Python を Docker の箱で 1 回ずつ動かす。
+ * ★ 柵は 12-15 に手元で 9 項目確かめた形をそのまま使う。ここではハーネス側の間違い (違うフォルダを渡す・箱を消し忘れる・
+ *   鍵を渡す・リンクをたどる) をテストで固定する (§4.8「ハーネス自身の間違い → テストで固定する」)。実際の Docker で柵が効くかは lhShellBoxDocker の試し
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  boxArgs, runInBox, makeWorkDir, removeWorkDir, collectOutputs, cleanupStale, withShell, wantedKinds, claimedButMissing, missingFilesNote,
+  icaclsArgs, boxCreatedMs, workRoot, shellLogPath, harnessRoot, DEFAULT_LIMITS, BOX_PREFIX, BOX_LABEL,
+  type DockerRunner, type ExecResult, type ShellLogEntry, type ShellState,
+} from '../../src/lh/shellBox.mts';
+import type { Bridge } from '../../src/lh/toolBridge.mts';
+
+let root: string;
+beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'lhbox-')); });
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+const OK: ExecResult = { code: 0, stdout: '', stderr: '', timedOut: false, truncated: false };
+type Call = { args: string[]; input?: string };
+/** 呼ばれた docker の引数を覚えて、決めた答えを返す偽物 */
+function fakeDocker(answer: Partial<ExecResult> = {}, rm: Partial<ExecResult> | Error = { code: 1, stderr: 'Error: No such container: x' }): DockerRunner & { calls: Call[] } {
+  const calls: Call[] = [];
+  return {
+    calls,
+    async exec(args, opts) {
+      calls.push({ args, input: opts?.input });
+      if (args[0] === 'run') return { ...OK, stdout: 'ok\n', ...answer };
+      if (args[0] === 'rm') { if (rm instanceof Error) throw rm; return { ...OK, ...rm }; }
+      return OK;
+    },
+  };
+}
+const runCall = (d: { calls: Call[] }) => d.calls.find((c) => c.args[0] === 'run')!;
+const nameOf = (c: Call) => c.args[c.args.indexOf('--name') + 1];
+
+describe('boxArgs: 12-15 に効いた柵 (引数の全体を固定する。--network host や 2 つ目の -v が足されたら落ちる)', () => {
+  test('全体', () => {
+    expect(boxArgs({ name: 'lh-box-1-abc-1', workDir: 'C:/w/req1', image: 'tealus-lh-box:1', limits: DEFAULT_LIMITS })).toEqual([
+      'run', '--rm', '-i', '--name', 'lh-box-1-abc-1',
+      '--label', BOX_LABEL,
+      '--pull', 'never',
+      '--network', 'none',
+      '--user', '1000:1000',
+      '--cap-drop', 'ALL',
+      '--security-opt', 'no-new-privileges',
+      '--read-only',
+      '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m',
+      '--memory', '512m',
+      '--memory-swap', '512m',
+      '--cpus', '1',
+      '--pids-limit', '64',
+      '-v', 'C:/w/req1:/work',
+      '-w', '/work',
+      'tealus-lh-box:1',
+      'timeout', '-k', '5', '60',
+      'python3', '-',
+    ]);
+  });
+});
+
+describe('runInBox', () => {
+  test('台本は標準入力で渡し (/work に書かない)、終わったら名前で消す', async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker();
+    const r = await runInBox({ code: 'print("ok")', workDir: dir, step: 1, docker: d, root });
+    expect(runCall(d).input).toBe('print("ok")');
+    expect(fs.readdirSync(dir)).toEqual([]);
+    expect(r).toMatchObject({ exitCode: 0, stdout: 'ok\n', removeFailed: false });
+    const name = nameOf(runCall(d));
+    expect(name.startsWith(BOX_PREFIX)).toBe(true);
+    expect(d.calls.map((c) => c.args)).toContainEqual(['rm', '-f', name]);
+    expect(r.name).toBe(name);
+  });
+  test('★ /work の中がリンクにすり替えられていても、ハーネスは何も書かない (監査 1 周目の 1)', async () => {
+    const dir = makeWorkDir(root);
+    const target = path.join(root, 'host-file.txt');
+    fs.writeFileSync(target, 'host');
+    try { fs.symlinkSync(target, path.join(dir, '.lh'), 'file'); } catch { /* Windows で権限が無ければリンク無しで確かめる */ }
+    await runInBox({ code: 'x = 1', workDir: dir, step: 2, docker: fakeDocker(), root });
+    expect(fs.readFileSync(target, 'utf8')).toBe('host');
+  });
+  test('箱の中の timeout (124) も時間切れと返す', async () => {
+    const dir = makeWorkDir(root);
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: fakeDocker({ code: 124 }), root });
+    expect(r.timedOut).toBe(true);
+  });
+  test('外の時間切れでも名前で消し、時間切れと返す', async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker({ code: null, timedOut: true });
+    const r = await runInBox({ code: 'while True: pass', workDir: dir, step: 2, docker: d, root });
+    expect(r.timedOut).toBe(true);
+    expect(d.calls.some((c) => c.args[0] === 'rm' && c.args[2] === r.name)).toBe(true);
+  });
+  test('docker が投げても名前で消す', async () => {
+    const dir = makeWorkDir(root);
+    const calls: string[][] = [];
+    const d: DockerRunner = { async exec(args) { calls.push(args); if (args[0] === 'run') throw new Error('spawn docker ENOENT'); return OK; } };
+    await expect(runInBox({ code: 'x', workDir: dir, step: 1, docker: d, root })).rejects.toThrow('ENOENT');
+    expect(calls.some((c) => c[0] === 'rm')).toBe(true);
+  });
+  test('★ 消すのに失敗したら 1 回やり直し、それでもだめなら removeFailed (監査 1 周目の 5)', async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker({}, { code: 1, stderr: 'Error response from daemon: timeout' });
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: d, root });
+    expect(r.removeFailed).toBe(true);
+    expect(d.calls.filter((c) => c.args[0] === 'rm').length).toBeGreaterThanOrEqual(2);
+  });
+  test('消す docker が投げても removeFailed', async () => {
+    const dir = makeWorkDir(root);
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: fakeDocker({}, new Error('hang')), root });
+    expect(r.removeFailed).toBe(true);
+  });
+  test('1 回ごとに違う名前・名前から作った時刻が読める', async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker();
+    const a = await runInBox({ code: 'x', workDir: dir, step: 1, docker: d, root });
+    const b = await runInBox({ code: 'x', workDir: dir, step: 2, docker: d, root });
+    expect(a.name).not.toBe(b.name);
+    expect(Math.abs((boxCreatedMs(a.name) ?? 0) - Date.now())).toBeLessThan(5_000);
+  });
+  test('作業のフォルダの外のフォルダは渡さない (ハーネスの間違いを止める)', async () => {
+    const d = fakeDocker();
+    await expect(runInBox({ code: 'x', workDir: os.tmpdir(), step: 1, docker: d, root })).rejects.toThrow(/作業のフォルダ/);
+    expect(d.calls).toHaveLength(0);
+  });
+});
+
+describe('置き場', () => {
+  test('作業のフォルダと記録は ~/.tealus/local-harness の下 (repo の外)', () => {
+    const home = path.join('H:', 'home');
+    expect(workRoot(home)).toBe(path.join(home, '.tealus', 'local-harness', 'work'));
+    expect(path.dirname(path.dirname(shellLogPath(home, new Date('2026-12-19T00:00:00Z'))))).toBe(harnessRoot(home));
+    expect(path.basename(shellLogPath(home, new Date('2026-12-18T16:00:00Z')))).toBe('2026-12-19.jsonl');   // JST の日付
+  });
+  test('makeWorkDir は root の下に空のフォルダを毎回別に作る', () => {
+    const a = makeWorkDir(root);
+    const b = makeWorkDir(root);
+    expect(a).not.toBe(b);
+    expect(path.dirname(a)).toBe(root);
+    expect(fs.readdirSync(a)).toEqual([]);
+  });
+  test('removeWorkDir は root の真下だけ消す', () => {
+    const a = makeWorkDir(root);
+    fs.writeFileSync(path.join(a, 'x.txt'), 'x');
+    removeWorkDir(a, root);
+    expect(fs.existsSync(a)).toBe(false);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'lhbox-out-'));
+    try {
+      expect(() => removeWorkDir(outside, root)).toThrow(/作業のフォルダ/);
+      expect(() => removeWorkDir(root, root)).toThrow(/作業のフォルダ/);
+      expect(fs.existsSync(outside)).toBe(true);
+    } finally { fs.rmSync(outside, { recursive: true, force: true }); }
+  });
+  test('collectOutputs は直下のふつうのファイルだけ・数と大きさに上限', () => {
+    const a = makeWorkDir(root);
+    fs.writeFileSync(path.join(a, '.hidden'), 'x');
+    fs.writeFileSync(path.join(a, '売上.xlsx'), Buffer.alloc(10));
+    fs.writeFileSync(path.join(a, 'big.bin'), Buffer.alloc(200));
+    fs.mkdirSync(path.join(a, 'sub'));
+    fs.writeFileSync(path.join(a, 'sub', 'y.png'), 'y');
+    const r = collectOutputs(a, { maxFiles: 5, maxBytes: 100 });
+    expect(r.files.map((f) => f.name)).toEqual(['売上.xlsx']);
+    expect(r.files[0].data.length).toBe(10);
+    expect(r.skipped).toEqual(['big.bin (大きすぎる)']);
+  });
+  test('collectOutputs はリンクを出さない (このマシンのファイルを部屋に出さない)', () => {
+    const a = makeWorkDir(root);
+    const target = path.join(root, 'secret.txt');
+    fs.writeFileSync(target, 'secret');
+    let linked = true;
+    try { fs.symlinkSync(target, path.join(a, 'leak.txt'), 'file'); } catch { linked = false; }
+    expect(collectOutputs(a).files.map((f) => f.name)).toEqual([]);
+    if (!linked) console.warn('リンクを作れない環境 (Windows の権限) なので、リンクの場合はここでは確かめていない');
+  });
+  test('collectOutputs は数の上限を超えた分を skipped に入れる', () => {
+    const a = makeWorkDir(root);
+    for (const n of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(a, n), n);
+    const r = collectOutputs(a, { maxFiles: 2, maxBytes: 100 });
+    expect(r.files).toHaveLength(2);
+    expect(r.skipped).toEqual(['c.txt (数の上限)']);
+  });
+});
+
+describe('cleanupStale: 落ちた後に残った箱とフォルダを起動時に消す (★ 古い物だけ。監査 1 周目の 4)', () => {
+  const now = Date.now();
+  const oldName = `${BOX_PREFIX}${Math.floor((now - 3600_000) / 1000)}-aaaa-1`;
+  const newName = `${BOX_PREFIX}${Math.floor((now - 60_000) / 1000)}-bbbb-1`;
+  test('30 分より古い箱とフォルダだけ消す (走っている便・CLI の物は残す)', async () => {
+    const oldDir = makeWorkDir(root);
+    const newDir = makeWorkDir(root);
+    const t = new Date(now - 3600_000);
+    fs.utimesSync(oldDir, t, t);
+    const calls: string[][] = [];
+    const d: DockerRunner = {
+      async exec(args) {
+        calls.push(args);
+        if (args[0] === 'ps') return { ...OK, stdout: `${oldName}\n${newName}\nother-box\n` };
+        return OK;
+      },
+    };
+    const r = await cleanupStale(root, d, { now });
+    expect(calls[0]).toEqual(['ps', '-a', '--filter', `label=${BOX_LABEL}`, '--format', '{{.Names}}']);
+    expect(calls).toContainEqual(['rm', '-f', oldName]);
+    expect(fs.existsSync(oldDir)).toBe(false);
+    expect(fs.existsSync(newDir)).toBe(true);
+    expect(r).toEqual({ boxes: 1, dirs: 1 });
+  });
+  test('docker を渡さなければフォルダだけ (スイッチが切れていても部屋のデータ入りのフォルダは消す)', async () => {
+    const oldDir = makeWorkDir(root);
+    const t = new Date(now - 3600_000);
+    fs.utimesSync(oldDir, t, t);
+    expect(await cleanupStale(root, null, { now })).toEqual({ boxes: 0, dirs: 1 });
+  });
+  test('root が無くても落ちない', async () => {
+    await expect(cleanupStale(path.join(root, 'none'), fakeDocker())).resolves.toEqual({ boxes: 0, dirs: 0 });
+  });
+  test('boxCreatedMs は読めない名前で null', () => {
+    expect(boxCreatedMs('other')).toBeNull();
+    expect(boxCreatedMs(`${BOX_PREFIX}1766000000-ab-1`)).toBe(1766000000_000);
+  });
+});
+
+describe('withShell: ③ の道具 run_python', () => {
+  const base: Bridge = { specs: [], refused: [], async call() { return 'base'; }, async close() {} };
+  test('道具を 1 つ足し、ほかの道具は元の橋へ', async () => {
+    const dir = makeWorkDir(root);
+    const b = withShell(base, { workDir: dir, docker: fakeDocker(), root });
+    expect(b.specs.map((s) => s.function.name)).toEqual(['run_python']);
+    expect(await b.call('list_rooms', {})).toBe('base');
+  });
+  test('結果に終わり方・出力・/work のファイルを返し、記録に全文を残し、回数を数える', async () => {
+    const dir = makeWorkDir(root);
+    fs.writeFileSync(path.join(dir, 'out.png'), Buffer.alloc(3));
+    const log: ShellLogEntry[] = [];
+    const state: ShellState = { ran: 0, removeFailed: false };
+    const b = withShell(base, { workDir: dir, docker: fakeDocker({ stdout: 'done\n', stderr: 'warn\n' }), root, log: (e) => log.push(e), state });
+    const out = await b.call('run_python', { code: 'print("done")' });
+    expect(out).toMatch(/終了コード: 0/);
+    expect(out).toMatch(/done/);
+    expect(out).toMatch(/warn/);
+    expect(out).toMatch(/out\.png/);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ code: 'print("done")', exitCode: 0, stdoutChars: 5, stderrChars: 5, timedOut: false, removeFailed: false });
+    expect(state.ran).toBe(1);
+  });
+  test('時間切れはそう伝える', async () => {
+    const dir = makeWorkDir(root);
+    const b = withShell(base, { workDir: dir, docker: fakeDocker({ code: null, timedOut: true }), root });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/時間切れ/);
+  });
+  test('★ 箱を消せなかったら印を付け、その依頼ではもう動かさない', async () => {
+    const dir = makeWorkDir(root);
+    const state: ShellState = { ran: 0, removeFailed: false };
+    const d = fakeDocker({}, { code: 1, stderr: 'daemon timeout' });
+    const b = withShell(base, { workDir: dir, docker: d, root, state });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/箱を止められませんでした/);
+    expect(state.removeFailed).toBe(true);
+    const before = d.calls.length;
+    expect(await b.call('run_python', { code: 'y' })).toMatch(/もう箱を動かしません/);
+    expect(d.calls.length).toBe(before);
+  });
+  test('code が空なら動かさない', async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker();
+    const b = withShell(base, { workDir: dir, docker: d, root });
+    expect(await b.call('run_python', {})).toMatch(/エラー/);
+    expect(d.calls).toHaveLength(0);
+  });
+  test('docker が無いときはエラーの文を返す (投げない)', async () => {
+    const dir = makeWorkDir(root);
+    const d: DockerRunner = { async exec(args) { if (args[0] === 'run') throw new Error('spawn docker ENOENT'); return OK; } };
+    const b = withShell(base, { workDir: dir, docker: d, root });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/エラー.*ENOENT/);
+  });
+  test('説明に式の書き方がある (pandas の to_excel は値になる。CLI の試しで 3/3 合計が値だった)', () => {
+    expect(withShell(base, { workDir: 'x' }).specs[0].function.description).toMatch(/=SUM/);
+  });
+});
+
+describe('★ 12-19 wantedKinds: 依頼にあるファイルの種類が /work にまだ無ければ知らせる (Gemma 26B が 3/3 で xlsx を黙って落とした)', () => {
+  test('作る言葉がある依頼から種類を拾う', () => {
+    expect(wantedKinds('表 (xlsx) と棒グラフ (png) とスライド 1 枚 (pptx) にして')).toEqual(['xlsx', 'png', 'pptx']);
+    expect(wantedKinds('Excel にまとめて、PowerPoint も')).toEqual(['xlsx', 'pptx']);
+    expect(wantedKinds('売上を教えて')).toEqual([]);
+  });
+  test('★ 作る言葉が無ければ拾わない (監査 1 周目: 「この pdf の合計」「グラフを見ると」)', () => {
+    expect(wantedKinds('この pdf の合計を計算して')).toEqual([]);
+    expect(wantedKinds('グラフを見ると何が分かる？')).toEqual([]);
+  });
+  const base: Bridge = { specs: [], refused: [], async call() { return 'base'; }, async close() {} };
+  test('足りない種類を結果の後ろに書き添える', async () => {
+    const dir = makeWorkDir(root);
+    fs.writeFileSync(path.join(dir, 'g.png'), 'x');
+    const b = withShell(base, { workDir: dir, docker: fakeDocker(), root, wanted: ['xlsx', 'png'] });
+    const out = await b.call('run_python', { code: 'x' });
+    expect(out).toMatch(/依頼にある xlsx のファイルがまだ \/work にありません/);
+    expect(out).not.toMatch(/png のファイルがまだ/);
+  });
+  test('揃っていれば何も足さない', async () => {
+    const dir = makeWorkDir(root);
+    fs.writeFileSync(path.join(dir, 'a.xlsx'), 'x');
+    const b = withShell(base, { workDir: dir, docker: fakeDocker(), root, wanted: ['xlsx'] });
+    expect(await b.call('run_python', { code: 'x' })).not.toMatch(/まだ \/work に/);
+  });
+});
+
+describe('★ 12-19 claimedButMissing: 答えに出てくるのに出来ていないファイル (CLI の試しで「sales_report_fixed.xlsx」と書いたが無かった)', () => {
+  test('出来たファイルに無い名前を返す', () => {
+    const answer = '- **sales_report_fixed.xlsx**: 表\n- sales_chart.png: グラフ\n- `スライド.pptx` も作りました';
+    expect(claimedButMissing(answer, ['sales_report.xlsx', 'sales_chart.png', 'スライド.pptx'], ['xlsx'])).toEqual(['sales_report_fixed.xlsx']);
+  });
+  test('★ 合っている答えに付けない (監査 1 周目の 2 の 4 例)', () => {
+    const made = ['売上.xlsx'];
+    expect(claimedButMissing('表は売上.xlsx に入れました', made, ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('package.json の scripts を見てください', made, ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('部屋にある見積.pdf を読みました', made, ['xlsx'])).toEqual([]);
+    expect(claimedButMissing('https://example.com/a.png を参照', made, ['png'])).toEqual([]);
+  });
+  test('同じ名前は 1 回・種類が無ければ見ない', () => {
+    expect(claimedButMissing('a.xlsx と a.xlsx', [], ['xlsx'])).toEqual(['a.xlsx']);
+    expect(claimedButMissing('a.xlsx', [], [])).toEqual([]);
+  });
+  test('missingFilesNote は無ければ空', () => {
+    expect(missingFilesNote([], ['a.png'])).toBe('');
+    expect(missingFilesNote(['b.xlsx'], ['a.png'])).toMatch(/b\.xlsx.*出来ていません[\s\S]*a\.png/);
+  });
+});
+
+describe('★ 12-19 icaclsArgs: Windows では置き場の権限を本人・SYSTEM・管理者だけにする (受け継いだ CodexSandboxUsers の読みを外す)', () => {
+  test('受け継ぎを切り、3 者だけに全権', () => {
+    expect(icaclsArgs('C:/x/work', 'user')).toEqual(['C:/x/work', '/inheritance:r', '/grant:r', 'user:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F']);
+  });
+});

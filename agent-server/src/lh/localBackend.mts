@@ -35,38 +35,70 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
   const { partsFor } = await import('../lib/promptKnowledge.mts');
-  return runLocalAnswer({
-    request,
-    port,
-    check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
-    wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
-    inventory: env.LH_LOCAL_INVENTORY === '1',
-    roomNames: env.LH_LOCAL_ROOMNAMES === '1',   // ★ 12-19 依頼に出てくる部屋の名前を書き添える
-    vision: env.LH_LOCAL_VISION === '1',   // ★ 12-19 目 (測るまで既定 OFF)   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
-    calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
-    dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
-    ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
-    openBridge: async () => {
-      const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
-      try {
-        // ★ tealusMcpToolEnv() (画像生成・PDF の vision の外の鍵) は渡さない = 外へ出る道を閉じる (fable A4)。TEALUS_FILE_ROOT も渡さない (send_file を出さない)
-        if (!config.TEALUS_BOT_ID || !config.TEALUS_BOT_PASS) throw new Error('TEALUS_BOT_ID / TEALUS_BOT_PASS が無いので tealus の道具を起こせません');
-        const launch = tealusMcpLaunch();
-        opened.push({ client: await connectStdio('tealus', { ...launch, env: { ...agentChildEnv(), TEALUS_API_URL: keyUrl, TEALUS_USER_ID: config.TEALUS_BOT_ID ?? '', TEALUS_PASSWORD: config.TEALUS_BOT_PASS ?? '' } }), allow: LOCAL_TEALUS_TOOLS });
-        for (const [name, def] of Object.entries(borrowed)) {
-          const command = String(def.command ?? '');
-          const dargs = Array.isArray(def.args) ? def.args.map(String) : [];
-          const denv = (def.env ?? {}) as Record<string, string>;
-          opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...denv } }), allow: LOCAL_DBHUB_TOOLS });
+  // ★ 12-19 シェルの箱 (docs/18 §4.8、LH_LOCAL_SHELL=1 のときだけ)。依頼ごとに空のフォルダを作り、終わったらファイルを取り出して消す
+  const box = env.LH_LOCAL_SHELL === '1' ? await import('./shellBox.mts') : null;
+  const workDir = box ? box.makeWorkDir() : null;
+  const state = { ran: 0, removeFailed: false };
+  try {
+    const r = await runLocalAnswer({
+      request,
+      port,
+      check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
+      wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
+      inventory: env.LH_LOCAL_INVENTORY === '1',
+      roomNames: env.LH_LOCAL_ROOMNAMES === '1',   // ★ 12-19 依頼に出てくる部屋の名前を書き添える
+      vision: env.LH_LOCAL_VISION === '1',   // ★ 12-19 目 (測るまで既定 OFF)   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
+      calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
+      dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
+      ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
+      ...(box && workDir ? { shell: { workDir, state, log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
+      openBridge: async () => {
+        const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
+        try {
+          // ★ tealusMcpToolEnv() (画像生成・PDF の vision の外の鍵) は渡さない = 外へ出る道を閉じる (fable A4)。TEALUS_FILE_ROOT も渡さない (send_file を出さない)
+          if (!config.TEALUS_BOT_ID || !config.TEALUS_BOT_PASS) throw new Error('TEALUS_BOT_ID / TEALUS_BOT_PASS が無いので tealus の道具を起こせません');
+          const launch = tealusMcpLaunch();
+          opened.push({ client: await connectStdio('tealus', { ...launch, env: { ...agentChildEnv(), TEALUS_API_URL: keyUrl, TEALUS_USER_ID: config.TEALUS_BOT_ID ?? '', TEALUS_PASSWORD: config.TEALUS_BOT_PASS ?? '' } }), allow: LOCAL_TEALUS_TOOLS });
+          for (const [name, def] of Object.entries(borrowed)) {
+            const command = String(def.command ?? '');
+            const dargs = Array.isArray(def.args) ? def.args.map(String) : [];
+            const denv = (def.env ?? {}) as Record<string, string>;
+            opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...denv } }), allow: LOCAL_DBHUB_TOOLS });
+          }
+          // ★ 12-18: 検索で当たった投稿が少なければ全文を添える (LH_LOCAL_FULLTEXT=1 の試し、測るまで既定 OFF)
+          return await bridgeFromClients(opened, { fullText: env.LH_LOCAL_FULLTEXT === '1', vision: env.LH_LOCAL_VISION === '1' });
+        } catch (err) {
+          await Promise.allSettled(opened.map((o) => o.client.close()));
+          throw err;
         }
-        // ★ 12-18: 検索で当たった投稿が少なければ全文を添える (LH_LOCAL_FULLTEXT=1 の試し、測るまで既定 OFF)
-        return await bridgeFromClients(opened, { fullText: env.LH_LOCAL_FULLTEXT === '1', vision: env.LH_LOCAL_VISION === '1' });
-      } catch (err) {
-        await Promise.allSettled(opened.map((o) => o.client.close()));
-        throw err;
-      }
-    },
-  });
+      },
+    });
+    // ★ 監査 1 周目: 箱を 1 回も動かしていない便には何もしない (ふつうの問いの答えに「出来ていません」を付けない)
+    if (!box || !workDir || state.ran === 0) return r;
+    // ★ 箱を止められなかった便のファイルは出さない (まだ書いている途中かもしれない)
+    if (state.removeFailed) return { ...r, files: [], skippedFiles: ['(箱を止められなかったので、ファイルは出しません)'] };
+    const out = box.collectOutputs(workDir);
+    // ★ 12-19 答えに出てくるのに出来ていないファイルは、ハーネスが一言そえる (CLI の試しで「…_fixed.xlsx を作り直しました」と書いたが無かった)
+    const made = [...out.files.map((f) => f.name), ...out.skipped.map((s) => s.replace(/ \(.*\)$/, ''))];
+    const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(request)), out.files.map((f) => f.name)) : r.answer;
+    return { ...r, answer, files: out.files, skippedFiles: out.skipped };
+  } finally {
+    if (box && workDir) {
+      try { box.removeWorkDir(workDir); } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (次の起動で消す): ${err instanceof Error ? err.message : String(err)}`); }
+    }
+  }
+}
+
+/** ★ 12-19 箱で出来たファイルの種類 (名前の終わりから)。知らない物は octet-stream */
+const MIME: Record<string, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml',
+  pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', md: 'text/markdown', json: 'application/json',
+};
+export function mimeFor(name: string): string {
+  return MIME[path.extname(name).slice(1).toLowerCase()] ?? 'application/octet-stream';
 }
 
 export const LH_UNAVAILABLE_MESSAGE = 'いま手元の AI (ローカル) が使えないので、答えられませんでした。この部屋の中身は外の AI には渡していません。少し待ってからもう一度頼んでください。';
@@ -75,6 +107,8 @@ const NO_ANSWER_MESSAGE = '応答が取得できませんでした。再度お�
 export interface LhOutput {
   pushStatus: (roomId: string, status: string, msg?: string) => Promise<unknown>;
   pushMessage: (roomId: string, content: string) => Promise<unknown>;
+  /** ★ 12-19 シェルの箱で出来たファイルを部屋に出す */
+  pushFile?: (roomId: string, buffer: Buffer, filename: string, mimeType: string) => Promise<unknown>;
 }
 
 export interface LhBackendDeps {
@@ -114,7 +148,7 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
   if (args.output) out = args.output;
   else {
     const botApi = await import('../lib/botApi.mts');
-    out = { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage };
+    out = { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage, pushFile: (r, b, n, m) => botApi.pushFile(r, b, n, m) };
   }
   await out.pushStatus(roomId, 'thinking').catch(() => {});
   try {
@@ -124,12 +158,23 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
     const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge });
     const answer = r.answer?.trim() ? r.answer : null;
     logger.info(`[LH] room=${roomId} model=${r.model} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars`);
-    if (suppressAutoPost) return answer;
-    if (!answer) {
-      await out.pushMessage(roomId, NO_ANSWER_MESSAGE);
-      return null;
+    // ★ 委譲 (部屋に出さない) ではファイルも出さない。答えにはそう書き添える (監査 1 周目の任意 5)
+    if (suppressAutoPost) return answer && r.files?.length ? `${answer}\n\n(作ったファイル ${r.files.map((f) => f.name).join('、')} は部屋に出していません)` : answer;
+    if (!answer) await out.pushMessage(roomId, NO_ANSWER_MESSAGE);
+    else for (const chunk of answer.length > 4000 ? splitMessage(answer, 4000) : [answer]) await out.pushMessage(roomId, chunk);
+    // ★ 監査 1 周目: 答えが空でも、出来たファイルは出す (黙って捨てない)
+    // ★ 12-19 シェルの箱で出来たファイルを答えの後に出す。出せなかった物は一言そえる (黙って落とさない)
+    const failed = [...(r.skippedFiles ?? [])];
+    for (const f of r.files ?? []) {
+      try {
+        if (!out.pushFile) throw new Error('ファイルを出す口がありません');
+        await out.pushFile(roomId, f.data, f.name, mimeFor(f.name));
+      } catch (err) {
+        logger.warn(`[LH] room=${roomId} ファイルを出せません ${f.name}: ${err instanceof Error ? err.message : String(err)}`);
+        failed.unshift(f.name);
+      }
     }
-    for (const chunk of answer.length > 4000 ? splitMessage(answer, 4000) : [answer]) await out.pushMessage(roomId, chunk);
+    if (failed.length) await out.pushMessage(roomId, `出せなかったファイル: ${failed.join('、')}`);
     return answer;
   } catch (err) {
     logger.error(`[LH] room=${roomId} failed: ${err instanceof Error ? err.message : String(err)}`);

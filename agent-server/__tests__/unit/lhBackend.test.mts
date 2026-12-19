@@ -89,3 +89,38 @@ describe('差し替え口に lh がある (既定は v2 のまま)', () => {
     resetForTest();
   });
 });
+
+describe('★ 12-19 シェルの箱で出来たファイル (docs/18 §4.8)', () => {
+  const withFiles = (files: Array<{ name: string; data: Buffer }>, skipped: string[] = []) =>
+    setup({ runLocal: async () => ({ answer: '作りました', model: 'm', refused: [], files, skippedFiles: skipped, loop: { answer: '作りました', steps: [], stopped: 'answer' } }) as never });
+
+  it('答えの後にファイルを部屋へ出す (種類は名前の終わりから)', async () => {
+    const s = withFiles([{ name: '売上.xlsx', data: Buffer.from('x') }, { name: 'グラフ.png', data: Buffer.from('y') }]);
+    const sent: Array<{ name: string; mime: string }> = [];
+    await processLightLH({ roomId: 'room-1', prompt: '依頼', output: { ...s.output, pushFile: async (_r, _b, name, mime) => { sent.push({ name, mime }); } } }, s.deps);
+    expect(s.posts).toEqual(['作りました']);
+    expect(sent).toEqual([
+      { name: '売上.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      { name: 'グラフ.png', mime: 'image/png' },
+    ]);
+  });
+  it('出せなかったファイルは一言そえる', async () => {
+    const s = withFiles([{ name: 'a.txt', data: Buffer.from('x') }], ['big.bin (大きすぎる)']);
+    await processLightLH({ roomId: 'room-1', prompt: '依頼', output: { ...s.output, pushFile: async () => { throw new Error('413'); } } }, s.deps);
+    expect(s.posts[s.posts.length - 1]).toMatch(/出せなかったファイル: a\.txt.*big\.bin \(大きすぎる\)/s);
+  });
+  it('部屋に出さない呼び出し (委譲) ではファイルも出さない', async () => {
+    const s = withFiles([{ name: 'a.txt', data: Buffer.from('x') }]);
+    let n = 0;
+    const answer = await processLightLH({ roomId: 'room-1', prompt: '依頼', suppressAutoPost: true, output: { ...s.output, pushFile: async () => { n++; } } }, s.deps);
+    expect(n).toBe(0);
+    expect(answer).toMatch(/a\.txt は部屋に出していません/);
+  });
+  it('★ 答えが空でも、出来たファイルは出す (監査 1 周目の 3)', async () => {
+    const s = setup({ runLocal: async () => ({ answer: '', model: 'm', refused: [], files: [{ name: '売上.xlsx', data: Buffer.from('x') }], skippedFiles: [], loop: { answer: '', steps: [], stopped: 'max_steps' } }) as never });
+    const sent: string[] = [];
+    await processLightLH({ roomId: 'room-1', prompt: '依頼', output: { ...s.output, pushFile: async (_r, _b, name) => { sent.push(name); } } }, s.deps);
+    expect(s.posts[0]).toMatch(/応答が取得できませんでした/);
+    expect(sent).toEqual(['売上.xlsx']);
+  });
+});

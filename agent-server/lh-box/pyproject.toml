@@ -1,0 +1,12 @@
+[project]
+name = "tealus-lh-box"
+version = "0.1.0"
+description = "LH のシェルの箱の中身 (docs/18 §4.8)。版は uv.lock で固定する"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "python-pptx==1.0.2",
+  "openpyxl==3.1.5",
+  "matplotlib==3.11.2",
+  # ★ 12-19 足した: CLI の試しで Gemma 26B が 3/3、1 回目に pandas を読もうとして落ちた (記録: ~/.tealus/local-harness/shell-log/2026-12-19.jsonl)
+  "pandas==3.1.2",
+]
