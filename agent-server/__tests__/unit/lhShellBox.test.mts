@@ -81,10 +81,10 @@ describe('runInBox', () => {
     await runInBox({ code: 'x = 1', workDir: dir, step: 2, docker: fakeDocker(), root });
     expect(fs.readFileSync(target, 'utf8')).toBe('host');
   });
-  test('箱の中の timeout (124) も時間切れと返す', async () => {
+  test('箱の中の timeout (124) で早く終わったら、時間切れにしない (台本が自分で 124 で終わった)', async () => {
     const dir = makeWorkDir(root);
     const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: fakeDocker({ code: 124 }), root });
-    expect(r.timedOut).toBe(true);
+    expect(r.timedOut).toBe(false);
   });
   test('外の時間切れでも名前で消し、時間切れと返す', async () => {
     const dir = makeWorkDir(root);
@@ -205,16 +205,16 @@ describe('cleanupStale: 落ちた後に残った箱とフォルダを起動時�
     expect(calls).toContainEqual(['rm', '-f', oldName]);
     expect(fs.existsSync(oldDir)).toBe(false);
     expect(fs.existsSync(newDir)).toBe(true);
-    expect(r).toEqual({ boxes: 1, dirs: 1 });
+    expect(r).toEqual({ boxes: 1, dirs: 1, failed: 0 });
   });
   test('docker を渡さなければフォルダだけ (スイッチが切れていても部屋のデータ入りのフォルダは消す)', async () => {
     const oldDir = makeWorkDir(root);
     const t = new Date(now - 3600_000);
     fs.utimesSync(oldDir, t, t);
-    expect(await cleanupStale(root, null, { now })).toEqual({ boxes: 0, dirs: 1 });
+    expect(await cleanupStale(root, null, { now })).toEqual({ boxes: 0, dirs: 1, failed: 0 });
   });
   test('root が無くても落ちない', async () => {
-    await expect(cleanupStale(path.join(root, 'none'), fakeDocker())).resolves.toEqual({ boxes: 0, dirs: 0 });
+    await expect(cleanupStale(path.join(root, 'none'), fakeDocker())).resolves.toEqual({ boxes: 0, dirs: 0, failed: 0 });
   });
   test('boxCreatedMs は読めない名前で null', () => {
     expect(boxCreatedMs('other')).toBeNull();
@@ -325,6 +325,85 @@ describe('★ 12-19 claimedButMissing: 答えに出てくるのに出来てい�
   test('missingFilesNote は無ければ空', () => {
     expect(missingFilesNote([], ['a.png'])).toBe('');
     expect(missingFilesNote(['b.xlsx'], ['a.png'])).toMatch(/b\.xlsx.*出来ていません[\s\S]*a\.png/);
+  });
+});
+
+describe('★ 監査 2 周目', () => {
+  const base: Bridge = { specs: [], refused: [], async call() { return 'base'; }, async close() {} };
+  test('早い 137 (メモリの上限) は時間切れにせず、そう伝える', async () => {
+    const dir = makeWorkDir(root);
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: fakeDocker({ code: 137 }), root });
+    expect(r.timedOut).toBe(false);
+    const b = withShell(base, { workDir: dir, docker: fakeDocker({ code: 137 }), root });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/137.*メモリの上限/);
+  });
+  test('上限の秒まで走った 124 は時間切れ', async () => {
+    const dir = makeWorkDir(root);
+    let t = 0;
+    const r = await runInBox({ code: 'x', workDir: dir, step: 1, docker: fakeDocker({ code: 124 }), root, now: () => (t += 61_000) });
+    expect(r.timedOut).toBe(true);
+  });
+  test('docker が投げて消すのにも失敗したら、その依頼ではもう動かさない', async () => {
+    const dir = makeWorkDir(root);
+    const state: ShellState = { ran: 0, removeFailed: false };
+    const d: DockerRunner = { async exec(args) { if (args[0] === 'run') throw new Error('kill failed'); return { ...OK, code: 1, stderr: 'daemon' }; } };
+    const b = withShell(base, { workDir: dir, docker: d, root, state });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/エラー/);
+    expect(state.removeFailed).toBe(true);
+  });
+  test(`1 便で動かすのは ${8} 回まで`, async () => {
+    const dir = makeWorkDir(root);
+    const d = fakeDocker();
+    const b = withShell(base, { workDir: dir, docker: d, root });
+    for (let i = 0; i < 8; i++) await b.call('run_python', { code: 'x' });
+    expect(await b.call('run_python', { code: 'x' })).toMatch(/もう 8 回/);
+    expect(d.calls.filter((c) => c.args[0] === 'run')).toHaveLength(8);
+  });
+  test('元のファイル (依頼に出てくる名前) は「出来ていません」にしない・種類にも数えない', () => {
+    const req = '売上.xlsx を元にグラフを作って';
+    expect(wantedKinds(req)).toEqual(['png']);
+    expect(claimedButMissing('売上.xlsx のデータからグラフ.png を作りました', ['グラフ.png'], wantedKinds(req), req)).toEqual([]);
+  });
+  test('助詞が直に続いても拾う・英数字でない拡張子で誤発火しない', () => {
+    expect(claimedButMissing('sales_fixed.xlsxを作り直しました', ['sales.xlsx'], ['xlsx'])).toEqual(['sales_fixed.xlsx']);
+    expect(claimedButMissing('完了です. v1. done.', ['売上.まとめ'], [])).toEqual([]);
+  });
+  test('removeWorkDir は中のフォルダへのリンクを、リンクの先に下りずに消す', () => {
+    const dir = makeWorkDir(root);
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'keep.txt'), 'k');
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', 'a.txt'), 'a');
+    let linked = true;
+    try { fs.symlinkSync(outside, path.join(dir, 'link'), 'junction'); } catch { linked = false; }
+    removeWorkDir(dir, root);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8')).toBe('k');
+    if (!linked) console.warn('リンクを作れない環境なので、リンクの場合は確かめていない');
+  });
+  test('cleanupStale は 1 つ消せなくても残りを続け、消せなかった数を返す', async () => {
+    const now = Date.now();
+    const a = makeWorkDir(root);
+    const b = makeWorkDir(root);
+    const t = new Date(now - 3600_000);
+    fs.utimesSync(a, t, t);
+    fs.utimesSync(b, t, t);
+    const calls: string[][] = [];
+    const d: DockerRunner = {
+      async exec(args) {
+        calls.push(args);
+        if (args[0] === 'ps') return { ...OK, stdout: `${BOX_PREFIX}${Math.floor((now - 3600_000) / 1000)}-aa-1\n` };
+        return { ...OK, code: 1, stderr: 'daemon' };
+      },
+    };
+    const spy = jest.spyOn(fs, 'rmdirSync').mockImplementationOnce(() => { throw new Error('locked'); });
+    try {
+      const r = await cleanupStale(root, d, { now });
+      expect(r.boxes).toBe(0);
+      expect(r.dirs).toBe(1);
+      expect(r.failed).toBe(2);
+    } finally { spy.mockRestore(); }
   });
 });
 

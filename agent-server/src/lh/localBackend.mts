@@ -27,7 +27,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
-  const { runLocalAnswer, localModel, localNumCtx } = await import('./localRun.mts');
+  const { runLocalAnswer, localModel, localNumCtx, askOrAll } = await import('./localRun.mts');
   const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
   const { agentChildEnv } = await import('../lib/childEnv.mts');
   // ★ 12-18 夜: LH_LOCAL_API=openai なら llama.cpp など OpenAI 互換の口 (既定は今までどおり Ollama)
@@ -80,11 +80,11 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
     const out = box.collectOutputs(workDir);
     // ★ 12-19 答えに出てくるのに出来ていないファイルは、ハーネスが一言そえる (CLI の試しで「…_fixed.xlsx を作り直しました」と書いたが無かった)
     const made = [...out.files.map((f) => f.name), ...out.skipped.map((s) => s.replace(/ \(.*\)$/, ''))];
-    const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(request)), out.files.map((f) => f.name)) : r.answer;
+    const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(askOrAll(request)), askOrAll(request)), out.files.map((f) => f.name)) : r.answer;
     return { ...r, answer, files: out.files, skippedFiles: out.skipped };
   } finally {
     if (box && workDir) {
-      try { box.removeWorkDir(workDir); } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (次の起動で消す): ${err instanceof Error ? err.message : String(err)}`); }
+      try { box.removeWorkDir(workDir); } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (30 分たった後の起動の掃除でもう一度試す): ${err instanceof Error ? err.message : String(err)}`); }
     }
   }
 }

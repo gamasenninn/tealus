@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runInBox, makeWorkDir, realDocker, DEFAULT_LIMITS, BOX_LABEL, type DockerRunner } from '../../src/lh/shellBox.mts';
+import { runInBox, makeWorkDir, removeWorkDir, realDocker, DEFAULT_LIMITS, BOX_LABEL, type DockerRunner } from '../../src/lh/shellBox.mts';
 
 const on = process.env.LH_BOX_DOCKER === '1';
 const d = on ? describe : describe.skip;
@@ -82,6 +82,20 @@ d('本物の Docker で柵が効く', () => {
     const r = await run('print("second")');
     expect(r.stdout.trim()).toBe('second');
     expect(fs.readFileSync(target, 'utf8')).toBe('host');
+  });
+  test('★ 監査 2 周目: 箱の中でフォルダへのリンクを置いても、依頼のフォルダは消せる (外には下りない)', async () => {
+    const own = makeWorkDir(root);
+    const keep = path.join(root, 'keep.txt');
+    fs.writeFileSync(keep, 'k');
+    await runInBox({ code: 'import os\nos.symlink("..", "/work/x")\nos.symlink("/etc", "/work/y")\nos.makedirs("/work/d")\nos.symlink("..", "/work/d/z")', workDir: own, step: 1, root });
+    removeWorkDir(own, root);
+    expect(fs.existsSync(own)).toBe(false);
+    expect(fs.readFileSync(keep, 'utf8')).toBe('k');
+  });
+  test('★ 監査 2 周目: メモリの上限で殺されたら 137 で、時間切れにしない', async () => {
+    const r = await run('b = bytearray(900 * 1024 * 1024)\nprint(len(b))');
+    expect(r.exitCode).toBe(137);
+    expect(r.timedOut).toBe(false);
   });
   test('出力の日本語は塊の境目でも割れない', async () => {
     const r = await run('import sys\nsys.stdout.write("日本語" * 20000)', { ...DEFAULT_LIMITS, maxOutputChars: 100_000 });

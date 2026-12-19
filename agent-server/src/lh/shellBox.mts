@@ -27,6 +27,8 @@ export interface BoxLimits { memory: string; cpus: string; pids: number; tmpfs: 
 export const DEFAULT_LIMITS: BoxLimits = { memory: '512m', cpus: '1', pids: 64, tmpfs: '/tmp:rw,noexec,nosuid,size=64m', timeoutMs: 60_000, maxOutputChars: 16_000 };
 /** 箱の中の timeout で止まらなかったときに、外 (docker の CLI) で打ち切るまでの余裕 */
 const OUTER_GRACE_MS = 15_000;
+/** 1 便で箱を動かす回数の上限 (★ 監査 2 周目: 1 つの手に run_python を何個でも並べられ、起動時の掃除の 30 分が言い切れなかった) */
+export const MAX_RUNS = 8;
 
 export interface ExecResult { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean }
 export interface DockerRunner { exec(args: string[], opts?: { timeoutMs?: number; maxChars?: number; input?: string }): Promise<ExecResult> }
@@ -144,7 +146,26 @@ export function makeWorkDir(root = workRoot()): string {
 /** 依頼のフォルダを消す。★ root の真下のフォルダでなければ断る (違う場所を消さない。rmSync はリンクの先を消さない) */
 export function removeWorkDir(dir: string, root = workRoot()): void {
   if (!isWorkDir(dir, root)) throw new Error(`作業のフォルダではないので消しません: ${dir}`);
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (fs.existsSync(dir) || isLink(dir)) removeTree(dir);
+}
+function isLink(p: string): boolean {
+  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+/**
+ * ★ 監査 2 周目: 箱の中で作ったフォルダへのリンク (Linux のリンク) は、Windows の fs.rmSync(recursive) が
+ * 「The file cannot be accessed by the system」で投げて残る。unlinkSync なら消せる (12-19 実測) ので、自前で下りる。リンクの先へは下りない
+ */
+function removeTree(p: string): void {
+  let st: fs.Stats | null = null;
+  try { st = fs.lstatSync(p); } catch { /* 読めない物は下の unlink / rmdir に任せる */ }
+  if (st && st.isDirectory() && !st.isSymbolicLink()) {
+    for (const name of fs.readdirSync(p)) removeTree(path.join(p, name));
+    fs.rmdirSync(p);
+    return;
+  }
+  try { fs.unlinkSync(p); } catch (err) {
+    try { fs.rmdirSync(p); } catch { throw err; }   // Windows のフォルダへのリンク (junction) は rmdir で消える
+  }
 }
 
 export interface OutputFile { name: string; data: Buffer }
@@ -187,16 +208,19 @@ export async function runInBox(o: { code: string; workDir: string; step: number;
   // 名前に作った時刻 (秒) を入れる: 起動時の掃除が「古い箱」だけを選べるように
   const name = `${BOX_PREFIX}${Math.floor(Date.now() / 1000)}-${crypto.randomBytes(4).toString('hex')}-${o.step}`;
   const started = now();
-  let removed = false;
+  let r: ExecResult;
   try {
-    const r = await docker.exec(boxArgs({ name, workDir: o.workDir, image: o.image ?? BOX_IMAGE, limits }), { timeoutMs: limits.timeoutMs + OUTER_GRACE_MS, maxChars: limits.maxOutputChars, input: o.code });
-    removed = await removeBox(docker, name);
-    // 箱の中の timeout は 124 (止めた)・137 (-k で殺した) で終わる
-    const timedOut = r.timedOut || r.code === 124 || r.code === 137;
-    return { name, exitCode: r.code, stdout: r.stdout, stderr: r.stderr, ms: now() - started, timedOut, truncated: r.truncated, removeFailed: !removed };
-  } finally {
-    if (!removed) await removeBox(docker, name);   // 投げたときも消す
+    r = await docker.exec(boxArgs({ name, workDir: o.workDir, image: o.image ?? BOX_IMAGE, limits }), { timeoutMs: limits.timeoutMs + OUTER_GRACE_MS, maxChars: limits.maxOutputChars, input: o.code });
+  } catch (err) {
+    // 投げたときも消す。消せなければ印を付けて投げ直す (監査 2 周目の任意 3)
+    const removed = await removeBox(docker, name);
+    throw Object.assign(err instanceof Error ? err : new Error(String(err)), { removeFailed: !removed });
   }
+  const removed = await removeBox(docker, name);
+  const ms = now() - started;
+  // 箱の中の timeout は 124 (止めた)・137 (-k で殺した) で終わる。★ 監査 2 周目: 137 はメモリの上限で殺されたときも出るので、上限の秒まで走ったときだけ時間切れ
+  const timedOut = r.timedOut || ((r.code === 124 || r.code === 137) && ms >= limits.timeoutMs);
+  return { name, exitCode: r.code, stdout: r.stdout, stderr: r.stderr, ms, timedOut, truncated: r.truncated, removeFailed: !removed };
 }
 
 /** 名前から作った時刻 (ミリ秒) を読む。読めなければ null */
@@ -208,32 +232,36 @@ export function boxCreatedMs(name: string): number | null {
 /**
  * 落ちた後に残った箱とフォルダを消す (agent-server の起動時に呼ぶ)。
  * ★ 監査 1 周目: 起動の直後に来た便や、別のプロセスの CLI の試しが同じ置き場を使っているので、古い物 (既定 30 分より前) だけを消す。
- *   1 便は 240 秒の枠で終わり、箱は中の timeout で止まるので、30 分より古い物は持ち主がいない
+ *   1 便の run_python は MAX_RUNS 回まで (1 回は最大 60 + 15 秒) で、箱は中の timeout で止まるので、30 分より古い物は持ち主がいない
+ * ★ 監査 2 周目: 1 つ消せなくても残りは続ける (消せなかった数を返す)
  */
-export async function cleanupStale(root = workRoot(), docker: DockerRunner | null = realDocker, { olderThanMs = 30 * 60_000, now = Date.now() } = {}): Promise<{ boxes: number; dirs: number }> {
+export async function cleanupStale(root = workRoot(), docker: DockerRunner | null = realDocker, { olderThanMs = 30 * 60_000, now = Date.now() } = {}): Promise<{ boxes: number; dirs: number; failed: number }> {
   let boxes = 0;
   let dirs = 0;
+  let failed = 0;
   if (docker) {
     const ps = await docker.exec(['ps', '-a', '--filter', `label=${BOX_LABEL}`, '--format', '{{.Names}}'], { timeoutMs: 15_000 }).catch(() => null);
     const old = (ps?.stdout ?? '').split(/\s+/).filter(Boolean).filter((n) => {
       const t = boxCreatedMs(n);
       return t !== null && now - t > olderThanMs;
     });
-    if (old.length) {
-      await docker.exec(['rm', '-f', ...old], { timeoutMs: 30_000 }).catch(() => {});
-      boxes = old.length;
+    for (const n of old) {
+      if (await removeBox(docker, n)) boxes++;
+      else failed++;
     }
   }
   if (fs.existsSync(root)) {
     for (const e of fs.readdirSync(root, { withFileTypes: true })) {
       if (!e.isDirectory()) continue;
       const p = path.join(root, e.name);
-      if (now - fs.lstatSync(p).mtimeMs <= olderThanMs) continue;
-      removeWorkDir(p, root);
-      dirs++;
+      try {
+        if (now - fs.lstatSync(p).mtimeMs <= olderThanMs) continue;
+        removeWorkDir(p, root);
+        dirs++;
+      } catch { failed++; }
     }
   }
-  return { boxes, dirs };
+  return { boxes, dirs, failed };
 }
 
 const SPEC = {
@@ -266,9 +294,13 @@ const KINDS: Array<[string, RegExp]> = [
   ['pdf', /pdf/i],
 ];
 const MAKE = /作って|作成|にして|まとめて|出力|書き出|化して|保存して|ファイルで|ファイルに/;
+/** 「名前.拡張子」の形 (依頼に出てくる元のファイル。拡張子の後ろに日本語の助詞が直に続いてもよい) */
+const NAMED_FILE = /[\p{L}\p{N}_\-.()（）]+\.[A-Za-z0-9]{2,5}(?![A-Za-z0-9])/gu;
 export function wantedKinds(request: string): string[] {
   if (!MAKE.test(request)) return [];
-  return KINDS.filter(([, re]) => re.test(request)).map(([k]) => k);
+  // ★ 監査 2 周目: 「売上.xlsx を元にグラフを作って」の xlsx は元の物 → 名前つきのファイルは種類に数えない
+  const text = request.replace(NAMED_FILE, ' ');
+  return KINDS.filter(([, re]) => re.test(text)).map(([k]) => k);
 }
 
 /**
@@ -276,16 +308,21 @@ export function wantedKinds(request: string): string[] {
  * ★ 監査 1 周目: 日本語は語の間に空白が無いので「表は売上.xlsx」のように前の言葉ごと拾う → 出来たファイル名で終わっていれば「ある」。
  *   見る拡張子は kinds (依頼にある種類と出来たファイルの種類) だけ・URL の中は見ない
  */
-export function claimedButMissing(answer: string, made: string[], kinds: string[]): string[] {
-  const exts = new Set([...kinds, ...made.map((n) => path.extname(n).slice(1))].map((k) => k.toLowerCase()).filter(Boolean));
+export function claimedButMissing(answer: string, made: string[], kinds: string[], request = ''): string[] {
+  // ★ 監査 2 周目: 拡張子は英数字だけ (「売上.まとめ」で空の選択肢になり「完了です.」を拾った)
+  const exts = new Set([...kinds, ...made.map((n) => path.extname(n).slice(1))].map((k) => k.toLowerCase()).filter((k) => /^[a-z0-9]+$/.test(k)));
   if (!exts.size) return [];
-  const re = new RegExp(`[\\p{L}\\p{N}_\\-.()（）]+\\.(?:${[...exts].map((e) => e.replace(/[^a-z0-9]/g, '')).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+  // ★ 監査 2 周目: 拡張子の後ろに助詞が直に続く「sales.xlsxを」も拾う (後ろの見張りは英数字だけ)
+  const re = new RegExp(`[\\p{L}\\p{N}_\\-.()（）]+\\.(?:${[...exts].join('|')})(?![A-Za-z0-9])`, 'giu');
   const text = answer.replace(/https?:\/\/\S+/g, ' ');
   const lower = made.map((n) => n.toLowerCase());
+  // ★ 監査 2 周目: 依頼に出てくる名前 (元のファイル) は「作った」と言っていない
+  const given = [...request.matchAll(re)].map((m) => m[0].toLowerCase());
   const out: string[] = [];
   for (const m of text.matchAll(re)) {
     const n = m[0];
     if (lower.some((h) => n.toLowerCase().endsWith(h))) continue;
+    if (given.some((g) => n.toLowerCase().endsWith(g) || g.endsWith(n.toLowerCase()))) continue;
     if (!out.includes(n)) out.push(n);
   }
   return out;
@@ -312,12 +349,14 @@ export function withShell(bridge: Bridge, o: { workDir: string; docker?: DockerR
       const code = typeof args.code === 'string' ? args.code : '';
       if (!code.trim()) return 'エラー: code (Python の台本) が空です';
       if (o.state?.removeFailed) return 'エラー: 前の箱を止められなかったので、この依頼ではもう箱を動かしません';
+      if (step >= MAX_RUNS) return `エラー: この依頼では箱をもう ${MAX_RUNS} 回動かしました。いま /work にある物で答えること`;
       step++;
       if (o.state) o.state.ran++;
       let r: BoxRun;
       try {
         r = await runInBox({ code, workDir: o.workDir, step, docker: o.docker, image: o.image, limits: o.limits, root: o.root });
       } catch (err) {
+        if ((err as { removeFailed?: boolean }).removeFailed && o.state) o.state.removeFailed = true;
         return `エラー: 箱を動かせませんでした (${err instanceof Error ? err.message : String(err)})`;
       }
       if (r.removeFailed && o.state) o.state.removeFailed = true;
@@ -326,7 +365,9 @@ export function withShell(bridge: Bridge, o: { workDir: string; docker?: DockerR
       const files = names.map((n) => `${n} (${fs.lstatSync(path.join(o.workDir, n)).size} バイト)`);
       const missing = (o.wanted ?? []).filter((k) => !names.some((n) => n.toLowerCase().endsWith(`.${k}`)));
       return [
-        r.timedOut ? `時間切れで止めました (${Math.round(r.ms / 1000)} 秒)` : `終了コード: ${r.exitCode} (${(r.ms / 1000).toFixed(1)} 秒)`,
+        r.timedOut ? `時間切れで止めました (${Math.round(r.ms / 1000)} 秒)`
+          : r.exitCode === 137 ? `終了コード: 137 (${(r.ms / 1000).toFixed(1)} 秒) — メモリの上限 (${(o.limits ?? DEFAULT_LIMITS).memory}) を超えたか、殺されました。データを小さく分けるなどして直すこと`
+          : `終了コード: ${r.exitCode} (${(r.ms / 1000).toFixed(1)} 秒)`,
         r.stdout ? `--- 出力 ---\n${cut(r.stdout, 1_500)}` : '',
         r.stderr ? `--- エラー出力 ---\n${cut(r.stderr, 1_500)}` : '',
         `--- /work のファイル ---\n${files.length ? files.join('\n') : '(なし)'}`,

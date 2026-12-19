@@ -83,7 +83,7 @@ function askLine(request: string): string {
 }
 
 /** 「ユーザーの質問:」の行があればそこだけ、無ければ全体 (CLI の素の依頼) */
-function askOrAll(request: string): string {
+export function askOrAll(request: string): string {
   return request.includes('ユーザーの質問:') ? askLine(request) : request;
 }
 
