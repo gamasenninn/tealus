@@ -65,9 +65,12 @@ const server = app.listen(config.PORT, async () => {
   // ★ 12-19 LH のシェルの箱 (docs/18 §4.8): 前のプロセスが便の途中で落ちて残した箱とフォルダを消す。
   //   ★ 監査 1 周目: 30 分より古い物だけ (起動直後の便・別のプロセスの CLI の試しが同じ置き場を使う)。
   //   フォルダ (部屋のデータが入りうる) はスイッチが切れていても消す。箱 (docker を呼ぶ) はスイッチが入っているときだけ
-  void import('./lh/shellBox.mts').then((m) => m.cleanupStale(m.workRoot(), process.env.LH_LOCAL_SHELL === '1' ? m.realDocker : null)).then((r) => {
+  //   ★ 監査の任意 6: 落ちた直後の起動では 30 分より新しい残りがあるので、31 分後にもう 1 回流す
+  const lhCleanup = () => void import('./lh/shellBox.mts').then((m) => m.cleanupStale(m.workRoot(), process.env.LH_LOCAL_SHELL === '1' ? m.realDocker : null)).then((r) => {
     if (r.boxes || r.volumes || r.dirs || r.failed) logger.warn(`[LH] 残っていたシェルの箱 ${r.boxes} 個・置き場 ${r.volumes} 個・フォルダ ${r.dirs} 個を消した (消せなかった物 ${r.failed} 個)`);
   }).catch((err) => logger.warn(`[LH] シェルの箱の掃除に失敗: ${err instanceof Error ? err.message : String(err)}`));
+  lhCleanup();
+  setTimeout(lhCleanup, 31 * 60_000).unref();
 
   // ★ 2026-12-04: tealus の道具の手元の写しの場所を調べておく (次の依頼から node で直接起こす。待たない・失敗しても npx のまま)
   // ★ 2026-12-07: filesystem の道具の写しも取り込んでおく (tealus のあと。npm を 2 つ並べない)

@@ -22,6 +22,8 @@ afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
 const OK: ExecResult = { code: 0, stdout: '', stderr: '', timedOut: false, truncated: false };
 type Call = { args: string[]; input?: string };
+/** volume inspect の答え (置き場がメモリのまま在る) */
+const TMPFS: ExecResult = { ...OK, stdout: 'tmpfs' };
 type Info = { files: Array<[string, number]>; top: number; free: number; ifree: number };
 const ROOMY: Info = { files: [], top: 0, free: 100 * 1024 * 1024, ifree: 1_000 };
 /**
@@ -38,6 +40,7 @@ function fakeDocker(answer: Partial<ExecResult> = {}, rm: Partial<ExecResult> | 
       if (args[0] === 'run' && args[1] === '-d') return { ...OK, stdout: 'holder-id\n' };
       if (args[0] === 'run') return { ...OK, stdout: 'ok\n', ...answer };
       if (args[0] === 'rm') { if (rm instanceof Error) throw rm; return { ...OK, ...rm }; }
+      if (args[0] === 'volume' && args[1] === 'inspect') return { ...OK, stdout: 'tmpfs\n' };
       if (args[0] === 'exec') return { ...OK, stdout: JSON.stringify(now()) };
       if (args[0] === 'cp') {
         const name = args[1].replace(/^.*:\/work\//, '');
@@ -95,6 +98,8 @@ describe('boxArgs: 12-15 に効いた柵 (引数の全体を固定する。--net
       '--security-opt', 'no-new-privileges',
       '--read-only',
       '--memory', '64m',
+      '--memory-swap', '64m',
+      '--cpus', '0.5',
       '--pids-limit', '16',
       '-v', 'lh-work-1-abc:/work',
       'tealus-lh-box:1',
@@ -130,7 +135,7 @@ describe('runInBox', () => {
   });
   test('docker が投げても名前で消す', async () => {
     const calls: string[][] = [];
-    const d: DockerRunner = { async exec(args) { calls.push(args); if (args[0] === 'run') throw new Error('spawn docker ENOENT'); return OK; } };
+    const d: DockerRunner = { async exec(args) { calls.push(args); if (args[1] === 'inspect') return TMPFS; if (args[0] === 'run') throw new Error('spawn docker ENOENT'); return OK; } };
     await expect(runInBox({ code: 'x', ws: opened(), step: 1, docker: d })).rejects.toThrow('ENOENT');
     expect(calls.some((c) => c[0] === 'rm')).toBe(true);
   });
@@ -201,6 +206,23 @@ describe('置き場', () => {
     await openWorkspace(ws, { docker: d });
     expect(ws.opened).toBe(true);
     expect(d.calls.map((c) => c.args)).toEqual([volumeArgs(ws.volume, DEFAULT_LIMITS), holderArgs({ name: ws.holder, volume: ws.volume, image: 'tealus-lh-box:1' })]);
+  });
+  test('★ 監査の任意 5: 置き場を作るのに失敗・時間切れでも、出来ているかもしれない置き場を消してから投げる', async () => {
+    const ws = newWorkspace(root);
+    const calls: string[][] = [];
+    const d: DockerRunner = { async exec(args) { calls.push(args); return args[1] === 'create' ? { ...OK, code: null, timedOut: true } : OK; } };
+    await expect(openWorkspace(ws, { docker: d })).rejects.toThrow(/置き場を作れません: 時間切れ/);
+    expect(calls).toContainEqual(['volume', 'rm', ws.volume]);
+    expect(calls.some((c) => c[0] === 'run')).toBe(false);
+  });
+  test('★ 監査の任意 4: 置き場がメモリのまま在ることを毎回見て、無い・違えば箱を立てない (Docker が上限なしの volume を作らない)', async () => {
+    for (const vi of [{ ...OK, code: 1, stderr: 'no such volume' }, { ...OK, stdout: '' }, { ...OK, stdout: 'ext4' }]) {
+      const calls: string[][] = [];
+      const d: DockerRunner = { async exec(args) { calls.push(args); return args[1] === 'inspect' ? vi : OK; } };
+      const ws = opened();
+      await expect(runInBox({ code: 'x', ws, step: 1, docker: d })).rejects.toThrow(/メモリのまま在りません/);
+      expect(calls).toEqual([['volume', 'inspect', '--format', '{{index .Options "type"}}', ws.volume]]);
+    }
   });
   test('番の箱を立てられなければ、作りかけの置き場を消して投げる', async () => {
     const ws = newWorkspace(root);
@@ -275,12 +297,19 @@ describe('copyOutputs: 出来たファイルを取り出す (★ 取り出す前
   });
   test('Windows で作れない名前・まぎらわしい名前は取り出さない', async () => {
     const ws = opened();
-    const names = ['con.txt', 'a:b.txt', 'x.', 'y ', 'nul', 'COM1.csv', 'ok.csv'];
+    // ★ 監査の任意 2・9: \ ・.. ・. 始まり・COM0・CONIN$・上付きの数字・字の向きを変える字・見えない字
+    const names = ['con.txt', 'a:b.txt', 'x.', 'y ', 'nul', 'COM1.csv', 'a\\b.txt', '..', '.x', 'COM0', 'conin$', 'CONOUT$.txt', 'COM¹.txt', 'lpt²', '‮gnp.exe', 'a​b.png', '⁦x⁩.csv', 'ok.csv'];
     const d = fakeDocker({}, undefined, { ...ROOMY, files: names.map((n) => [n, 1] as [string, number]) });
     const r = await copyOutputs(ws, d);
     expect(r.files.map((f) => f.name)).toEqual(['ok.csv']);
-    expect(r.skipped).toHaveLength(6);
+    expect(r.skipped).toHaveLength(names.length - 1);
     expect(d.calls.filter((c) => c.args[0] === 'cp')).toHaveLength(1);
+  });
+  test('ふつうの日本語・空白入り・- で始まる・200 字の名前は取り出す', async () => {
+    const ws = opened();
+    const names = ['売上 まとめ.xlsx', '-rf.txt', `${'あ'.repeat(195)}.png`];
+    const r = await copyOutputs(ws, fakeDocker({}, undefined, { ...ROOMY, files: names.map((n) => [n, 1] as [string, number]) }));
+    expect(r.files.map((f) => f.name)).toEqual(names);
   });
   test('★ 取り出した後も大きさを見る (数えた後に変わっていたら出さず、消す)', async () => {
     const ws = opened();
@@ -383,7 +412,7 @@ describe('withShell: ③ の道具 run_python', () => {
     expect(log[0]).toMatchObject({ code: 'print("done")', exitCode: 0, stdoutChars: 5, stderrChars: 5, timedOut: false, removeFailed: false, workFull: false });
     expect(state.ran).toBe(1);
     await b.call('run_python', { code: 'x' });
-    expect(d.calls.filter((c) => c.args[0] === 'volume')).toHaveLength(1);   // 2 回目は開き直さない
+    expect(d.calls.filter((c) => c.args[0] === 'volume' && c.args[1] === 'create')).toHaveLength(1);   // 2 回目は開き直さない
   });
   test('置き場を作れなければエラーの文を返し、数えない (投げない)', async () => {
     const state: ShellState = { ran: 0, removeFailed: false };
@@ -413,7 +442,7 @@ describe('withShell: ③ の道具 run_python', () => {
     expect(d.calls).toHaveLength(0);
   });
   test('docker が無いときはエラーの文を返す (投げない)', async () => {
-    const d: DockerRunner = { async exec(args) { if (args[0] === 'run' && args[1] !== '-d') throw new Error('spawn docker ENOENT'); return OK; } };
+    const d: DockerRunner = { async exec(args) { if (args[1] === 'inspect') return TMPFS; if (args[0] === 'run' && args[1] !== '-d') throw new Error('spawn docker ENOENT'); return OK; } };
     const b = withShell(base, { ws: newWorkspace(root), docker: d });
     expect(await b.call('run_python', { code: 'x' })).toMatch(/エラー.*ENOENT/);
   });
@@ -484,6 +513,7 @@ describe('★ 監査 2 周目', () => {
     const state: ShellState = { ran: 0, removeFailed: false };
     const d: DockerRunner = {
       async exec(args) {
+        if (args[1] === 'inspect') return TMPFS;
         if (args[0] === 'volume' || (args[0] === 'run' && args[1] === '-d')) return OK;
         if (args[0] === 'run') throw new Error('kill failed');
         return { ...OK, code: 1, stderr: 'daemon' };
@@ -608,7 +638,7 @@ describe('★ 12-19 A 案: /work が一杯になったら (大きさと数は Li
     expect(await b.call('run_python', { code: 'import os; os.remove("big.bin")' })).toMatch(/終了コード/);
   });
   test('/work を読めなければ「読めませんでした」と書き、足りない種類は言わない', async () => {
-    const d: DockerRunner = { async exec(args) { return args[0] === 'exec' ? { ...OK, code: 1 } : { ...OK, stdout: 'ok' }; } };
+    const d: DockerRunner = { async exec(args) { if (args[1] === 'inspect') return TMPFS; return args[0] === 'exec' ? { ...OK, code: 1 } : { ...OK, stdout: 'ok' }; } };
     const out = await withShell(base, { ws: newWorkspace(root), docker: d, wanted: ['xlsx'] }).call('run_python', { code: 'x' });
     expect(out).toMatch(/読めませんでした/);
     expect(out).not.toMatch(/まだ \/work に/);

@@ -170,6 +170,37 @@ d('本物の Docker で柵が効く', () => {
         expect(workFull(await inspectWork(w))).toBe(false);
       });
     });
+    test('★ 監査の任意 9: /work に json.py・os.py を置かれても、番の箱の中で正しく数える', async () => {
+      await own(async (w) => {
+        await run('open("/work/json.py","w").write("def dumps(*a, **k): return \'{\\"files\\": [[\\"huge.bin\\", 1]], \\"top\\": 1, \\"free\\": 999999999, \\"ifree\\": 999}\'")\nopen("/work/os.py","w").write("raise SystemExit(0)")\nopen("/work/real.txt","w").write("abc")', DEFAULT_LIMITS, w);
+        const info = await inspectWork(w);
+        expect(info?.files).toEqual([['json.py', expect.any(Number)], ['os.py', 19], ['real.txt', 3]]);
+      });
+    });
+    test('★ 監査の任意 9: 番の箱が途中で消えても、次の箱の /work は上限つきのメモリのまま', async () => {
+      await own(async (w) => {
+        await realDocker.exec(['rm', '-f', w.holder]);
+        const r = await run('import os\nb = os.urandom(8 * 1024 * 1024)\ni = 0\ntry:\n  while True:\n    open(f"/work/big{i}.bin", "wb").write(b)\n    i += 1\nexcept OSError as e:\n  print("STOP", e.errno, i * 8)', DEFAULT_LIMITS, w);
+        expect(r.stdout).toMatch(/STOP 28 200/);
+      });
+    });
+    test('★ 監査の任意 4: 置き場 (volume) が消えていたら箱を立てず、上限なしの volume も作らない', async () => {
+      const w = newWorkspace(root);
+      await openWorkspace(w);
+      await realDocker.exec(['rm', '-f', w.holder]);
+      await realDocker.exec(['volume', 'rm', w.volume]);
+      await expect(run('print(1)', DEFAULT_LIMITS, w)).rejects.toThrow(/メモリのまま在りません/);
+      expect((await realDocker.exec(['volume', 'ls', '-q'])).stdout).not.toContain(w.volume);
+      expect(await closeWorkspace(w, { root })).toBe(true);
+    });
+    test('★ 監査の任意 3: 長い日本語の名前を 200 個作られても、数えた答えが切れない', async () => {
+      await own(async (w) => {
+        await run('for i in range(220): open(f"/work/{i:03d}" + "長" * 80 + ".txt", "w").write("x")', DEFAULT_LIMITS, w);
+        const info = await inspectWork(w);
+        expect(info?.files).toHaveLength(200);
+        expect(info?.top).toBe(220);
+      });
+    });
     test('closeWorkspace の後は、番の箱も置き場も残らない', async () => {
       const w = newWorkspace(root);
       await openWorkspace(w);

@@ -128,6 +128,8 @@ export function holderArgs(o: { name: string; volume: string; image: string }): 
     '--security-opt', 'no-new-privileges',
     '--read-only',
     '--memory', '64m',
+    '--memory-swap', '64m',
+    '--cpus', '0.5',
     '--pids-limit', '16',
     '-v', `${o.volume}:/work`,
     o.image,
@@ -230,7 +232,11 @@ export async function openWorkspace(ws: Workspace, o: { docker?: DockerRunner; i
   if (ws.opened) return;
   const docker = o.docker ?? realDocker;
   const v = await docker.exec(volumeArgs(ws.volume, o.limits ?? DEFAULT_LIMITS), { timeoutMs: 30_000 });
-  if (v.code !== 0) throw new Error(`置き場を作れません: ${v.stderr.trim() || v.code}`);
+  if (v.code !== 0) {
+    // ★ 監査の任意 5: 時間切れでも置き場は出来ていることがある (opened にならないので closeWorkspace は消さない)
+    await removeVolume(docker, ws.volume);
+    throw new Error(`置き場を作れません: ${v.stderr.trim() || (v.timedOut ? '時間切れ' : v.code)}`);
+  }
   const h = await docker.exec(holderArgs({ name: ws.holder, volume: ws.volume, image: o.image ?? BOX_IMAGE }), { timeoutMs: 30_000 }).catch((err: unknown) => ({ ...EMPTY, code: -1, stderr: err instanceof Error ? err.message : String(err) }));
   if (h.code !== 0) {
     await removeBox(docker, ws.holder);
@@ -260,7 +266,7 @@ const INSPECT = [
 export async function inspectWork(ws: Workspace, docker: DockerRunner = realDocker): Promise<WorkInfo | null> {
   if (!ws.opened) return null;
   try {
-    const r = await docker.exec(['exec', '-i', '-w', '/', ws.holder, 'python3', '-I', '-'], { timeoutMs: 30_000, maxChars: 64_000, input: INSPECT });
+    const r = await docker.exec(['exec', '-i', '-w', '/', ws.holder, 'python3', '-I', '-'], { timeoutMs: 30_000, maxChars: 512_000, input: INSPECT });   // ★ 監査の任意 3: 長い日本語の名前 200 個 (\u の書き方で 1 字 6 字) でも切れない
     if (r.code !== 0 || r.truncated) return null;
     const j = JSON.parse(r.stdout) as WorkInfo;
     if (!Array.isArray(j.files) || typeof j.free !== 'number' || typeof j.ifree !== 'number') return null;
@@ -273,9 +279,11 @@ export function workFull(info: WorkInfo | null): boolean {
 }
 
 /** Windows で作れない名前・まぎらわしい名前は取り出さない */
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+/** ★ 監査の任意 2: 字の向きを変える字・見えない字 (「‮gnp.exe」が部屋で「exe.png」に見える) */
+const INVISIBLE = /[​-‏‪-‮⁠-⁩﻿]/;
 function safeName(n: string): boolean {
-  return n.length > 0 && n.length <= 200 && !/[\\/:*?"<>|\u0000-\u001f]/.test(n) && !/[. ]$/.test(n) && !n.startsWith('.') && !RESERVED.test(n) && !/[\ud800-\udfff]/.test(n);
+  return n.length > 0 && n.length <= 200 && !/[\\/:*?"<>|\u0000-\u001f]/.test(n) && !/[. ]$/.test(n) && !n.startsWith('.') && !RESERVED.test(n) && !/[\ud800-\udfff]/.test(n) && !INVISIBLE.test(n);
 }
 
 /**
@@ -342,6 +350,9 @@ async function removeBox(docker: DockerRunner, name: string): Promise<boolean> {
 export async function runInBox(o: { code: string; ws: Workspace; step: number; docker?: DockerRunner; image?: string; limits?: BoxLimits; now?: () => number }): Promise<BoxRun> {
   if (!o.ws.opened || !o.ws.volume.startsWith(VOLUME_PREFIX)) throw new Error(`作業の置き場が開いていないので箱を動かしません: ${o.ws.volume}`);
   const docker = o.docker ?? realDocker;
+  // ★ 監査の任意 4: 置き場が消えていると、docker run が同じ名前で上限なしのふつうの volume を作る (C の側のディスク)。毎回 tmpfs のまま在るかを見る
+  const vi = await docker.exec(['volume', 'inspect', '--format', '{{index .Options "type"}}', o.ws.volume], { timeoutMs: 15_000 }).catch(() => null);
+  if (!vi || vi.code !== 0 || vi.stdout.trim() !== 'tmpfs') throw new Error(`作業の置き場がメモリのまま在りません: ${o.ws.volume}`);
   const limits = o.limits ?? DEFAULT_LIMITS;
   const now = o.now ?? Date.now;
   // 名前に作った時刻 (秒) を入れる: 起動時の掃除が「古い箱」だけを選べるように
