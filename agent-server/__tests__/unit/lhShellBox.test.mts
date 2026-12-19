@@ -224,6 +224,20 @@ describe('置き場', () => {
       expect(calls).toEqual([['volume', 'inspect', '--format', '{{index .Options "type"}}', ws.volume]]);
     }
   });
+  test('★ 2 周目の任意 A: 名前の時刻とフォルダの時刻は開いたときに付け直す (依頼の途中で掃除に「古い」と消されない)', async () => {
+    const start = Date.now() - 40 * 60_000;
+    const ws = newWorkspace(root, start);
+    expect(boxCreatedMs(ws.volume)).toBe(Math.floor(start / 1000) * 1000);
+    removeWorkDir(ws.dir, root);   // 依頼の途中で掃除がフォルダを消した
+    const now = Date.now();
+    await openWorkspace(ws, { docker: fakeDocker(), now });
+    expect(Math.abs((boxCreatedMs(ws.volume) ?? 0) - now)).toBeLessThan(2_000);
+    expect(ws.holder.startsWith(`${BOX_PREFIX}${ws.id}`)).toBe(true);
+    expect(fs.existsSync(ws.dir)).toBe(true);
+    const r = await cleanupStale(root, null, { now: now + 60_000 });
+    expect(r.dirs).toBe(0);
+    expect(fs.existsSync(ws.dir)).toBe(true);
+  });
   test('番の箱を立てられなければ、作りかけの置き場を消して投げる', async () => {
     const ws = newWorkspace(root);
     const calls: string[][] = [];
@@ -298,17 +312,20 @@ describe('copyOutputs: 出来たファイルを取り出す (★ 取り出す前
   test('Windows で作れない名前・まぎらわしい名前は取り出さない', async () => {
     const ws = opened();
     // ★ 監査の任意 2・9: \ ・.. ・. 始まり・COM0・CONIN$・上付きの数字・字の向きを変える字・見えない字
-    const names = ['con.txt', 'a:b.txt', 'x.', 'y ', 'nul', 'COM1.csv', 'a\\b.txt', '..', '.x', 'COM0', 'conin$', 'CONOUT$.txt', 'COM¹.txt', 'lpt²', '‮gnp.exe', 'a​b.png', '⁦x⁩.csv', 'ok.csv'];
+    const ch = (n: number) => String.fromCodePoint(n);   // 見えない字はそのまま書かない (エディタが黙って落とす)
+    const names = ['con.txt', 'a:b.txt', 'x.', 'y ', 'nul', 'COM1.csv', `a${ch(92)}b.txt`, '..', '.x', 'COM0', 'conin$', 'CONOUT$.txt', `COM${ch(0xb9)}.txt`, `lpt${ch(0xb2)}`, `${ch(0x202e)}gnp.exe`, `a${ch(0x200b)}b.png`, `${ch(0x2066)}x${ch(0x2069)}.csv`, `a${ch(0xad)}b.txt`, `a${ch(0x2028)}b.txt`, `a${ch(0x7f)}b.txt`, `a${ch(0x85)}b.txt`, `a${ch(0x61c)}b.txt`, `a${ch(0xd800)}b.txt`, 'ok.csv'];
     const d = fakeDocker({}, undefined, { ...ROOMY, files: names.map((n) => [n, 1] as [string, number]) });
     const r = await copyOutputs(ws, d);
     expect(r.files.map((f) => f.name)).toEqual(['ok.csv']);
     expect(r.skipped).toHaveLength(names.length - 1);
     expect(d.calls.filter((c) => c.args[0] === 'cp')).toHaveLength(1);
   });
-  test('ふつうの日本語・空白入り・- で始まる・200 字の名前は取り出す', async () => {
+  test('ふつうの日本語・空白入り・- で始まる・長い (80 字、Linux の 255 バイトの内) 名前は取り出す', async () => {
     const ws = opened();
-    const names = ['売上 まとめ.xlsx', '-rf.txt', `${'あ'.repeat(195)}.png`];
-    const r = await copyOutputs(ws, fakeDocker({}, undefined, { ...ROOMY, files: names.map((n) => [n, 1] as [string, number]) }));
+    const ch = (n: number) => String.fromCodePoint(n);
+    // ★ 2 周目の任意 B: 対になった絵文字・「𠮷」・つなぎ絵文字 (U+200D) は通す
+    const names = ['売上 まとめ.xlsx', '-rf.txt', `${'あ'.repeat(80)}.png`, `売上${ch(0x1f4ca)}.xlsx`, `${ch(0x20bb7)}野.xlsx`, `${ch(0x1f468)}${ch(0x200d)}${ch(0x1f469)}.png`];
+    const r = await copyOutputs(ws, fakeDocker({}, undefined, { ...ROOMY, files: names.map((n) => [n, 1] as [string, number]) }), { maxFiles: 10 });
     expect(r.files.map((f) => f.name)).toEqual(names);
   });
   test('★ 取り出した後も大きさを見る (数えた後に変わっていたら出さず、消す)', async () => {

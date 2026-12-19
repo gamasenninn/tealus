@@ -115,7 +115,7 @@ export function volumeArgs(volume: string, limits: BoxLimits): string[] {
 }
 /**
  * 番の箱の引数。メモリの volume は「どの箱も付けていない」瞬間に中身が消えるので、依頼の間ずっと付けておく箱を 1 つ立てる。
- * 中では sleep だけ (台本は動かさない)。柵は台本の箱と同じで、HOLD_SECONDS で自分で終わる
+ * 中では sleep だけ (台本は動かさない)。柵はネットなし・uid 1000・権限なし・読むだけ・メモリ 64m (スワップなし)・CPU 0.5・プロセス 16 (台本の箱より小さい)。HOLD_SECONDS で自分で終わる
  */
 export function holderArgs(o: { name: string; volume: string; image: string }): string[] {
   return [
@@ -223,14 +223,28 @@ export interface OutputFile { name: string; data: Buffer }
  * 箱は最初の run_python で開く (シェルを使わない依頼では Docker に触らない)
  */
 export interface Workspace { id: string; volume: string; holder: string; dir: string; opened: boolean }
-export function newWorkspace(root = workRoot(), now = Date.now()): Workspace {
-  const id = `${Math.floor(now / 1000)}-${crypto.randomBytes(4).toString('hex')}`;
-  return { id, volume: `${VOLUME_PREFIX}${id}`, holder: `${BOX_PREFIX}${id}-hold`, dir: makeWorkDir(root), opened: false };
+function stamp(ws: Workspace, now: number): void {
+  ws.id = `${Math.floor(now / 1000)}-${crypto.randomBytes(4).toString('hex')}`;
+  ws.volume = `${VOLUME_PREFIX}${ws.id}`;
+  ws.holder = `${BOX_PREFIX}${ws.id}-hold`;
 }
-/** 置き場と番の箱を立てる。だめなら作りかけを消して投げる */
-export async function openWorkspace(ws: Workspace, o: { docker?: DockerRunner; image?: string; limits?: BoxLimits } = {}): Promise<void> {
+export function newWorkspace(root = workRoot(), now = Date.now()): Workspace {
+  const ws: Workspace = { id: '', volume: '', holder: '', dir: makeWorkDir(root), opened: false };
+  stamp(ws, now);
+  return ws;
+}
+/**
+ * 置き場と番の箱を立てる。だめなら作りかけを消して投げる。
+ * ★ 2 周目の任意 A: 名前の時刻は開いたときに付け直し、取り出し先のフォルダの時刻も今にする
+ *   (依頼が始まって 30 分たってから最初の run_python を呼んでも、31 分後の掃除に「古い」と消されない)
+ */
+export async function openWorkspace(ws: Workspace, o: { docker?: DockerRunner; image?: string; limits?: BoxLimits; now?: number } = {}): Promise<void> {
   if (ws.opened) return;
   const docker = o.docker ?? realDocker;
+  const now = o.now ?? Date.now();
+  stamp(ws, now);
+  fs.mkdirSync(ws.dir, { recursive: true, mode: 0o700 });   // 掃除に消されていても作り直す
+  fs.utimesSync(ws.dir, new Date(now), new Date(now));
   const v = await docker.exec(volumeArgs(ws.volume, o.limits ?? DEFAULT_LIMITS), { timeoutMs: 30_000 });
   if (v.code !== 0) {
     // ★ 監査の任意 5: 時間切れでも置き場は出来ていることがある (opened にならないので closeWorkspace は消さない)
@@ -280,10 +294,19 @@ export function workFull(info: WorkInfo | null): boolean {
 
 /** Windows で作れない名前・まぎらわしい名前は取り出さない */
 const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
-/** ★ 監査の任意 2: 字の向きを変える字・見えない字 (「‮gnp.exe」が部屋で「exe.png」に見える) */
-const INVISIBLE = /[​-‏‪-‮⁠-⁩﻿]/;
+/**
+ * ★ 監査の任意 2: 字の向きを変える字・見えない字 (向きを逆にする字を頭に置くと、部屋で「exe.png」のように見える)。
+ * ★ 2 周目の任意 B・C・D: 書式の字 (Cf)・制御の字 (Cc)・行と段落の区切り (Zl・Zp) をまとめて断る。字はそのまま書かず \p で書く (エディタが黙って落とさないように)。
+ *   つなぎの字 (U+200D) だけは通す (家族などのつなぎ絵文字に使う)
+ */
+function hiddenChar(n: string): boolean {
+  return [...n].some((c) => c.codePointAt(0) !== 0x200d && /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(c));
+}
+/** Windows の名前に使えない字 (逆斜線はコードの字の書き方で落ちやすいので字の番号で書く) */
+const BAD_CHARS = ['/', String.fromCharCode(92), ':', '*', '?', '"', '<', '>', '|'];
 function safeName(n: string): boolean {
-  return n.length > 0 && n.length <= 200 && !/[\\/:*?"<>|\u0000-\u001f]/.test(n) && !/[. ]$/.test(n) && !n.startsWith('.') && !RESERVED.test(n) && !/[\ud800-\udfff]/.test(n) && !INVISIBLE.test(n);
+  // ★ 2 周目の任意 B: 片割れのサロゲートだけを断る (対になった絵文字・「𠮷」は通す)
+  return n.length > 0 && n.length <= 200 && !BAD_CHARS.some((c) => n.includes(c)) && !/[. ]$/.test(n) && !n.startsWith('.') && !RESERVED.test(n) && !/\p{Cs}/u.test(n) && !hiddenChar(n);
 }
 
 /**
