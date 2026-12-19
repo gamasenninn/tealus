@@ -14,7 +14,7 @@ import { runLocalLoop, type LoopResult } from './localLoop.mts';
 import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 import { withCalculator } from './calc.mts';
-import { withShell, wantedKinds, type ShellLogEntry, type ShellState, type OutputFile, type Workspace } from './shellBox.mts';
+import { withShell, wantedKinds, wantsFormula, type ShellLogEntry, type ShellState, type OutputFile, type Workspace } from './shellBox.mts';
 
 export const LOCAL_MODEL = 'gemma4-26b-a4b';   // ★ 12-19 Ollama の gemma4:e4b は Q0 で消した。llama.cpp の口ではモデルの名前は記録の名前だけ
 /** ★ 12-18: 試すモデルを替える (小野さん「qwen3.5 も取り寄せていい」)。既定は LOCAL_MODEL */
@@ -41,8 +41,7 @@ export function stripRequestId(request: string): string {
 
 /** 依頼の本文 (「ユーザーの質問:」の行。直近の一覧の日付は数えない) に出てくる月日 */
 function requestedDays(request: string): Array<{ m: number; d: number }> {
-  const lines = request.split('\n').filter((l) => l.startsWith('ユーザーの質問:'));
-  const ask = lines.at(-1) ?? '';
+  const ask = askLine(request);
   const out: Array<{ m: number; d: number }> = [];
   for (const re of [/(\d{1,2})月(\d{1,2})日/g, /(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/g]) {
     for (const x of ask.matchAll(re)) out.push({ m: +x[1], d: +x[2] });
@@ -77,9 +76,16 @@ const ASK_WORDS = new Set(['動画', '画像', '写真', '音声', '投稿', '�
 const DB_ASK_WORDS = new Set(['社内', '在庫', '教']);
 
 /** 依頼の本文の漢字・カタカナの言葉 (2 字以上) */
-/** 依頼した人の言葉 (「ユーザーの質問:」の行)。部屋の直近などの資料は含めない */
+/**
+ * 依頼した人の言葉 (行頭の最後の「ユーザーの質問:」から終わりまで)。部屋の直近などの資料は含めない。
+ * ★ 12-19 (シェルの 10 問): 1 行だけを取っていたので、何行にもわたる依頼の 2 行目から (「合計は式で」・データ・作るファイルの種類) を落としていた。
+ *   本番の依頼文は「ユーザーの質問: 」が最後に付く (lightV2 の組み立て) ので、その後ろは全部が依頼
+ */
+const ASK_HEAD = 'ユーザーの質問:';
 function askLine(request: string): string {
-  return (request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? '').replace(/^ユーザーの質問:/, '');
+  const nl = request.lastIndexOf(`\n${ASK_HEAD}`);
+  const at = nl >= 0 ? nl + 1 : request.startsWith(ASK_HEAD) ? 0 : -1;
+  return at < 0 ? '' : request.slice(at + ASK_HEAD.length);
 }
 
 /** 「ユーザーの質問:」の行があればそこだけ、無ければ全体 (CLI の素の依頼) */
@@ -188,7 +194,7 @@ const CHECK_READ_TOTAL = 6_000;
  */
 export async function checkAnswer(o: { request: string; answer: string; messages: ChatMessage[]; port: ModelPort; timeoutMs?: number }): Promise<CheckResult> {
   const t0 = Date.now();
-  const ask = o.request.split('\n').filter((l) => l.startsWith('ユーザーの質問:')).at(-1) ?? o.request.slice(-500);
+  const ask = (askOrAll(o.request) || o.request).slice(-2_000);   // ★ 12-19: 何行もの依頼も全部 (長すぎる物は後ろ 2,000 字)
   let read = '';
   for (const m of o.messages) {
     if (m.role !== 'tool' || read.length >= CHECK_READ_TOTAL) continue;
@@ -368,7 +374,7 @@ export async function runLocalAnswer(o: {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();
   const withCalc = o.calculator ? withCalculator(opened) : opened;
-  const bridge = o.shell ? withShell(withCalc, { ...o.shell, wanted: wantedKinds(askOrAll(o.request)) }) : withCalc;
+  const bridge = o.shell ? withShell(withCalc, { ...o.shell, wanted: wantedKinds(askOrAll(o.request)), wantFormula: wantsFormula(askOrAll(o.request)) }) : withCalc;
   try {
     let request = stripRequestId(o.request);
     const added: string[] = [];   // ★ 12-18: ハーネスが依頼に足したもの (記録に残す。足したつもりで黙って落ちていたのを見つけるため)

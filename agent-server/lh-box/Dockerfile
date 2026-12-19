@@ -21,6 +21,11 @@ RUN pip install --no-cache-dir uv==0.7.13 \
 # 管理者でない利用者 (uid 1000) で動かす。グラフの設定は書ける /tmp へ (箱の中は読むだけで動かす)
 RUN useradd -u 1000 -m box
 ENV MPLCONFIGDIR=/tmp/mpl
+
+# ★ 12-19 案 A (小野さん「A,B,C とも」): グラフの字を最初から日本語の字にする。10 問の 3 で Gemma 26B が字を決めずに描き、日本語が □ になった
+# (字は入っていたが、matplotlib の既定は DejaVu Sans)。- の字が □ にならないよう、マイナスはふつうの - で描く
+COPY matplotlibrc /etc/matplotlibrc
+ENV MATPLOTLIBRC=/etc/matplotlibrc
 USER 1000:1000
 WORKDIR /work
 CMD ["python3"]

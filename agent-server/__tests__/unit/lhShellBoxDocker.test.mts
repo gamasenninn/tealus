@@ -68,7 +68,7 @@ d('本物の Docker で柵が効く', () => {
     const r = await run('import os\nprint(os.path.exists("/var/run/docker.sock"), os.path.exists("/c"), os.path.exists("/mnt/c"))\nprint(" ".join(sorted(os.environ)))');
     expect(r.stdout).toMatch(/False False False/);
     // ★ 箱の中身 (python:3.12-slim) が決めた物と Docker の基本だけ。GPG_KEY は Python の配布の署名の公開鍵の番号で、秘密ではない
-    const allowed = new Set(['PATH', 'HOME', 'HOSTNAME', 'LANG', 'GPG_KEY', 'PYTHON_VERSION', 'PYTHON_SHA256', 'MPLCONFIGDIR']);
+    const allowed = new Set(['PATH', 'HOME', 'HOSTNAME', 'LANG', 'GPG_KEY', 'PYTHON_VERSION', 'PYTHON_SHA256', 'MPLCONFIGDIR', 'MATPLOTLIBRC']);   // ★ 12-19 案 A: グラフの既定の字の設定ファイルの場所
     const names = r.stdout.trim().split('\n')[1].split(' ');
     expect(names.filter((n) => !allowed.has(n))).toEqual([]);
   });
@@ -233,6 +233,25 @@ d('本物の Docker で柵が効く', () => {
       const out = await copyOutputs(w);
       expect(out.files.map((f) => f.name).sort()).toEqual(['グラフ.png', 'スライド.pptx', '表.xlsx'].sort());
       for (const f of out.files) expect(f.data.length).toBeGreaterThan(0);
+    });
+  });
+  test('★ 12-19 案 A・B・C: 字を決めずに描いても日本語になる・Word・PDF・祝日・QR コードを作れる・xlsx の式を数える', async () => {
+    await own(async (w) => {
+      const r = await run([
+        'import openpyxl, datetime, jpholiday, qrcode, docx, fpdf, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt',
+        'plt.bar(["一月"],[-100]); plt.title("売上"); plt.savefig("/work/g.png")',
+        'wb=openpyxl.Workbook(); ws=wb.active; ws.append([1]); ws.append(["=SUM(A1:A1)"]); ws.append(["=A2*2"]); wb.save("/work/式.xlsx")',
+        'wb=openpyxl.Workbook(); wb.active.append([1, 2]); wb.save("/work/値.xlsx")',
+        'd=docx.Document(); d.add_heading("議事録"); d.save("/work/m.docx")',
+        'p=fpdf.FPDF(); p.add_page(); p.add_font("IPAexG", fname="/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf"); p.set_font("IPAexG", size=12); p.cell(text="御見積書"); p.output("/work/q.pdf")',
+        'qrcode.make("https://example.com").save("/work/qr.png")',
+        'print(jpholiday.is_holiday_name(datetime.date(2027, 1, 11)))',
+      ].join('\n'), DEFAULT_LIMITS, w);
+      expect(r.stderr).not.toMatch(/findfont|Glyph/);
+      expect(r.stdout.trim()).toBe('成人の日');
+      const info = await inspectWork(w);
+      expect(info?.formulas).toEqual({ '式.xlsx': 2, '値.xlsx': 0 });
+      expect(info?.files.map(([n]) => n).sort()).toEqual(['g.png', 'm.docx', 'q.pdf', 'qr.png', '値.xlsx', '式.xlsx'].sort());
     });
   });
 });

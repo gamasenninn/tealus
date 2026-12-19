@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   boxArgs, volumeArgs, holderArgs, runInBox, makeWorkDir, removeWorkDir, newWorkspace, openWorkspace, closeWorkspace, inspectWork, workFull, copyOutputs,
-  cleanupStale, withShell, wantedKinds, claimedButMissing, missingFilesNote,
+  cleanupStale, withShell, wantedKinds, wantsFormula, claimedButMissing, missingFilesNote, SPEC_FOR_TEST,
   icaclsArgs, boxCreatedMs, workRoot, shellLogPath, harnessRoot, DEFAULT_LIMITS, BOX_PREFIX, BOX_LABEL, VOLUME_PREFIX, HOLD_SECONDS,
   type DockerRunner, type ExecResult, type ShellLogEntry, type ShellState, type Workspace,
 } from '../../src/lh/shellBox.mts';
@@ -24,7 +24,7 @@ const OK: ExecResult = { code: 0, stdout: '', stderr: '', timedOut: false, trunc
 type Call = { args: string[]; input?: string };
 /** volume inspect の答え (置き場がメモリのまま在る) */
 const TMPFS: ExecResult = { ...OK, stdout: 'tmpfs' };
-type Info = { files: Array<[string, number]>; top: number; free: number; ifree: number };
+type Info = { files: Array<[string, number]>; top: number; free: number; ifree: number; formulas?: Record<string, number> };
 const ROOMY: Info = { files: [], top: 0, free: 100 * 1024 * 1024, ifree: 1_000 };
 /**
  * 呼ばれた docker の引数を覚えて、決めた答えを返す偽物。
@@ -668,5 +668,58 @@ describe('★ 12-19 A 案: /work が一杯になったら (大きさと数は Li
 describe('★ 12-19 icaclsArgs: Windows では置き場の権限を本人・SYSTEM・管理者だけにする (受け継いだ CodexSandboxUsers の読みを外す)', () => {
   test('受け継ぎを切り、3 者だけに全権', () => {
     expect(icaclsArgs('C:/x/work', 'user')).toEqual(['C:/x/work', '/inheritance:r', '/grant:r', 'user:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F']);
+  });
+});
+
+describe("★ 12-19 案 C (小野さん「A,B,C とも」): 「式で」と頼まれたのに xlsx に式が無ければ知らせる (10 問の 4 で Gemma 26B が値だけを書いた)", () => {
+  const base: Bridge = { specs: [], refused: [], async call() { return "base"; }, async close() {} };
+  test("wantsFormula: 式で・数式・計算式・関数で を拾い、株式会社・方式・形式などは拾わない", () => {
+    expect(wantsFormula("小計・消費税・合計は式で")).toBe(true);
+    expect(wantsFormula("合計の行は数式にして")).toBe(true);
+    expect(wantsFormula("SUM 関数で合計して")).toBe(true);
+    expect(wantsFormula("合計は計算式を入れて")).toBe(true);
+    expect(wantsFormula("株式会社山田農園の見積を xlsx で")).toBe(false);
+    expect(wantsFormula("この方式で作って")).toBe(false);
+    expect(wantsFormula("形式を変えて")).toBe(false);
+    expect(wantsFormula("株式を売った記録を表に")).toBe(false);
+  });
+  test("式を頼まれ、xlsx の式が 0 なら作り直しを促す", async () => {
+    const d = fakeDocker({}, undefined, { ...ROOMY, files: [["見積.xlsx", 10]], formulas: { "見積.xlsx": 0 } } as Info);
+    const out = await withShell(base, { ws: newWorkspace(root), docker: d, wantFormula: true }).call("run_python", { code: "x" });
+    expect(out).toMatch(/見積.xlsx に式がありません/);
+    expect(out).toMatch(/=SUM/);
+  });
+  test("式が入っていれば何も言わない・頼まれていなければ見ない・数えられなかった xlsx は黙る", async () => {
+    const ok = fakeDocker({}, undefined, { ...ROOMY, files: [["見積.xlsx", 10]], formulas: { "見積.xlsx": 3 } } as Info);
+    expect(await withShell(base, { ws: newWorkspace(root), docker: ok, wantFormula: true }).call("run_python", { code: "x" })).not.toMatch(/式がありません/);
+    const none = fakeDocker({}, undefined, { ...ROOMY, files: [["見積.xlsx", 10]], formulas: { "見積.xlsx": 0 } } as Info);
+    expect(await withShell(base, { ws: newWorkspace(root), docker: none }).call("run_python", { code: "x" })).not.toMatch(/式がありません/);
+    const old = fakeDocker({}, undefined, { ...ROOMY, files: [["見積.xlsx", 10]] });
+    expect(await withShell(base, { ws: newWorkspace(root), docker: old, wantFormula: true }).call("run_python", { code: "x" })).not.toMatch(/式がありません/);
+  });
+  test("数える台本は xlsx の中の式 (<f>) を数え、結果に formulas を足す", () => {
+    expect(SPEC_FOR_TEST.inspect).toMatch(/zipfile/);
+    expect(SPEC_FOR_TEST.inspect).toMatch(/formulas/);
+  });
+});
+
+describe("★ 12-19 案 A・B: 道具の説明に、足した部品と日本語の字の場所を書く", () => {
+  test("Word・PDF・祝日・QR コードの部品と、PDF に使う字のファイル", () => {
+    const d = SPEC_FOR_TEST.description;
+    for (const p of ["python-docx", "fpdf2", "jpholiday", "qrcode"]) expect(d).toContain(p);
+    expect(d).toMatch(/ipaexg.ttf/);
+  });
+});
+
+describe('★ 12-19 2 周目: PDF の日本語で字が無いと落ちたら、日本語の字の使い方を書き添える (Gemma 26B が Helvetica で落ちて英語に逃げた)', () => {
+  const base: Bridge = { specs: [], refused: [], async call() { return 'base'; }, async close() {} };
+  test('fpdf2 の「字が無い」のエラーなら add_font の行を足す・ほかのエラーでは足さない', async () => {
+    const err = 'fpdf.errors.FPDFUnicodeEncodingException: Character "山" at index 4 in text is outside the range of characters supported by the font used: "helvetica". Please consider using a Unicode font.';
+    const d = fakeDocker({ code: 1, stderr: err });
+    const out = await withShell(base, { ws: newWorkspace(root), docker: d }).call('run_python', { code: 'x' });
+    expect(out).toMatch(/ipaexg/);
+    expect(out).toMatch(/英語に/);
+    const other = fakeDocker({ code: 1, stderr: 'NameError: name x is not defined' });
+    expect(await withShell(base, { ws: newWorkspace(root), docker: other }).call('run_python', { code: 'x' })).not.toMatch(/ipaexg/);
   });
 });

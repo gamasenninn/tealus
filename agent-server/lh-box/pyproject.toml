@@ -9,4 +9,9 @@ dependencies = [
   "matplotlib==3.11.2",
   # ★ 12-19 足した: CLI の試しで Gemma 26B が 3/3、1 回目に pandas を読もうとして落ちた (記録: ~/.tealus/local-harness/shell-log/2026-12-19.jsonl)
   "pandas==3.1.2",
+  # ★ 12-19 足した (小野さん「A,B,C とも」): 10 問の試しで Word・PDF・祝日・QR コードの部品が無くて 3 問できなかった
+  "python-docx==1.2.0",
+  "fpdf2==2.9.0",
+  "jpholiday==1.0.3",
+  "qrcode==8.3.1",
 ]

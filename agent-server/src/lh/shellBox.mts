@@ -262,12 +262,14 @@ export async function openWorkspace(ws: Workspace, o: { docker?: DockerRunner; i
 const EMPTY: ExecResult = { code: 0, stdout: '', stderr: '', timedOut: false, truncated: false };
 
 /** /work の様子: 直下のふつうのファイル (200 個まで) と空き。番の箱の中で数える */
-export interface WorkInfo { files: Array<[string, number]>; top: number; free: number; ifree: number }
+export interface WorkInfo { files: Array<[string, number]>; top: number; free: number; ifree: number; /** ★ 12-19 案 C: xlsx ごとの式の数 (数えられなかった物は載らない) */ formulas?: Record<string, number> }
 /**
  * ★ -I: 台本が /work に json.py などを置いても読み込まない (番の箱の中の数えるプログラムを乗っ取らせない)。-w /: /work で動かさない
+ * ★ 12-19 案 C: xlsx (20 個まで) の中のシートの式 (<f>) を数える。リンクはたどらない (O_NOFOLLOW)・1 枚 50MB を超えるシートは読まない
+ *   (3 バイトの印を 1MB ずつ読むので、前の 2 バイトを持ち越す。2 バイトに印は収まらないので二重に数えない)
  */
 const INSPECT = [
-  'import os, json',
+  'import os, json, zipfile',
   "st = os.statvfs('/work')",
   'fs = []',
   'n = 0',
@@ -275,7 +277,26 @@ const INSPECT = [
   '    n += 1',
   "    if len(fs) < 200 and not e.name.startswith('.') and e.is_file(follow_symlinks=False):",
   '        fs.append([e.name, e.stat(follow_symlinks=False).st_size])',
-  "print(json.dumps({'files': sorted(fs), 'top': n, 'free': st.f_bavail * st.f_frsize, 'ifree': st.f_favail}))",
+  'formulas = {}',
+  "for name, _ in [f for f in sorted(fs) if f[0].lower().endswith('.xlsx')][:20]:",
+  '    try:',
+  "        with os.fdopen(os.open(os.path.join('/work', name), os.O_RDONLY | os.O_NOFOLLOW), 'rb') as raw, zipfile.ZipFile(raw) as z:",
+  '            c = 0',
+  '            for i in z.infolist():',
+  "                if not (i.filename.startswith('xl/worksheets/') and i.filename.endswith('.xml')) or i.file_size > 50_000_000:",
+  '                    continue',
+  '                with z.open(i) as h:',
+  "                    tail = b''",
+  '                    while True:',
+  '                        b = h.read(1 << 20)',
+  '                        if not b:',
+  '                            break',
+  "                        c += (tail + b).count(b'<f>') + (tail + b).count(b'<f ')",
+  '                        tail = b[-2:]',
+  '            formulas[name] = c',
+  '    except Exception:',
+  '        pass',
+  "print(json.dumps({'files': sorted(fs), 'top': n, 'free': st.f_bavail * st.f_frsize, 'ifree': st.f_favail, 'formulas': formulas}))",
 ].join('\n');
 export async function inspectWork(ws: Workspace, docker: DockerRunner = realDocker): Promise<WorkInfo | null> {
   if (!ws.opened) return null;
@@ -448,7 +469,8 @@ const SPEC = {
     description: [
       'Python の台本を箱の中で動かす。表 (xlsx)・グラフ (png)・スライド (pptx) などのファイル作りやデータの加工に使う。',
       '作業の場所は /work (ここに保存したファイルは、答えと一緒に部屋に出る)。箱はネットにつながらない・1 回ごとに新しい (変数は残らない、/work のファイルは残る)。',
-      '使える部品: openpyxl, python-pptx, matplotlib, pandas (日本語の字は IPAexGothic)。データは台本の中に書いて渡す。',
+      '使える部品: openpyxl, python-pptx, matplotlib, pandas, python-docx (Word), fpdf2 (PDF), jpholiday (日本の祝日), qrcode (QR コード)。部品は取り寄せられない (pip は使えない)。データは台本の中に書いて渡す。',
+      'グラフの字は最初から日本語の字 (IPAexGothic) になっている。PDF の日本語は fpdf2 で add_font("IPAexG", fname="/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf") してから使う。',
       '表の合計などを式にするときは openpyxl でセルに "=SUM(B2:B6)" のような文字を入れる (pandas の to_excel では値になる)。',
       '直すときは同じ名前で上書きする (/work に残ったファイルは全部部屋に出る)。',
       '失敗したら出力のエラーを読んで直し、もう一度動かす。',
@@ -456,6 +478,24 @@ const SPEC = {
     parameters: { type: 'object', properties: { code: { type: 'string', description: 'Python の台本の全文' } }, required: ['code'] },
   },
 };
+/** 箱の中の日本語の字のファイル (PDF に使う) */
+const IPAEX_TTF = '/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf';
+/** fpdf2 が「この字はその字体に無い」で落ちたときの文 */
+const PDF_NO_GLYPH = /FPDFUnicodeEncodingException|outside the range of characters supported by the font/;
+/** テストが道具の説明と数える台本を見るため */
+export const SPEC_FOR_TEST = { description: SPEC.function.description, inspect: INSPECT };
+
+/**
+ * ★ 12-19 案 C (小野さん「A,B,C とも」): 依頼が「式で」作ってほしいと言っているか。10 問の 4 で Gemma 26B が「式で」を落として値だけを書いた。
+ * 「株式」「方式」「形式」などの「式」は拾わない
+ */
+export function wantsFormula(request: string): boolean {
+  return /数式|計算式|関数で|=SUM/i.test(request) || /(?<![株方形正様儀公新旧図等洋和略書型要格])式[でにを]/.test(request);
+}
+function formulaNotes(info: WorkInfo | null): string[] {
+  if (!info?.formulas) return [];
+  return Object.entries(info.formulas).filter(([, c]) => c === 0).map(([n]) => `★ 依頼は合計などを式で、と言っていますが、${n} に式がありません (値だけ)。openpyxl でセルに "=SUM(B2:B6)" のような文字を入れて、同じ名前で作り直すこと`);
+}
 
 /**
  * ★ 12-19 依頼の言葉から、作るファイルの種類を拾う (CLI の試しで Gemma 26B が 3/3、pandas が無くて 1 回目に落ちた後、
@@ -546,7 +586,7 @@ export interface ShellState { ran: number; removeFailed: boolean }
 function cut(s: string, n: number): string { return s.length > n ? `${s.slice(0, n)}\n…(${s.length - n} 字を省いた)` : s; }
 
 /** 橋にシェルの道具 run_python を足す (③ にだけ渡す。run_python は橋に渡さず箱で動かす)。置き場は最初の 1 回で開く */
-export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; state?: ShellState }): Bridge {
+export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; /** ★ 案 C: 依頼が「式で」と言っている */ wantFormula?: boolean; state?: ShellState }): Bridge {
   let step = 0;
   const lim = o.limits ?? DEFAULT_LIMITS;
   const docker = o.docker ?? realDocker;
@@ -589,6 +629,9 @@ export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRun
         `--- /work のファイル ---\n${files.length ? files.join('\n') : '(なし)'}`,
         full ? `★ /work が一杯です (${mb(lim.diskBytes)}・${lim.diskEntries} 個まで)。書けなかった物があるはずです。要らないファイルを台本で消すか、小さく作り直すこと` : '',
         ...missing.map((k) => `★ 依頼にある ${k} のファイルがまだ /work にありません。作れないなら、答えにそう書くこと`),
+        ...(o.wantFormula ? formulaNotes(info) : []),
+        // ★ 12-19 2 周目: fpdf2 の既定の字 (Helvetica) に日本語が無くて落ちると、Gemma 26B は日本語を英語に書き換えて逃げた
+        PDF_NO_GLYPH.test(r.stderr) ? `★ PDF の字に日本語がありません。英語に書き換えず、pdf.add_font("IPAexG", fname="${IPAEX_TTF}") と pdf.set_font("IPAexG", size=12) で日本語の字を使って作り直すこと` : '',
         r.removeFailed ? '★ 箱を止められませんでした。この依頼ではもう箱を動かせず、ファイルも部屋に出しません。答えにそう書くこと' : '',
       ].filter(Boolean).join('\n');
     },

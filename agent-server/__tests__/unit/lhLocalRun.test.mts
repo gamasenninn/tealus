@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { newWorkspace } from '../../src/lh/shellBox.mts';
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces, calcRequirement } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces, calcRequirement, askOrAll } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -268,5 +268,18 @@ describe('★ 12-19 計算の促しはファイル作りでは出さない (箱�
     expect(calcRequirement('ユーザーの質問: 売上を表 (xlsx) にして合計も', true, true)).toBeUndefined();
     expect(calcRequirement('ユーザーの質問: 売上を表 (xlsx) にして合計も', true, false)).toBeDefined();
     expect(calcRequirement('ユーザーの質問: 合計はいくら', true, true)).toBeDefined();
+  });
+});
+
+describe("★ 12-19 askOrAll: 何行にもわたる依頼は、ユーザーの質問: から最後までを依頼とする (2 行目からの種類・式の指定を落としていた)", () => {
+  test("質問の後ろの行も含める・質問が無ければ全体", () => {
+    const NL = String.fromCharCode(10);
+    const req = ['前置き', 'ユーザーの質問: 次の売上を集計して', '日付,金額', '2026-10-03,120000', '合計は式で xlsx に'].join(NL);
+    expect(askOrAll(req)).toBe([' 次の売上を集計して', '日付,金額', '2026-10-03,120000', '合計は式で xlsx に'].join(NL));
+    expect(askOrAll(['素の依頼', '2 行目'].join(NL))).toBe(['素の依頼', '2 行目'].join(NL));
+  });
+  test("資料の中に「ユーザーの質問:」があっても、最後のものから", () => {
+    const NL = String.fromCharCode(10);
+    expect(askOrAll(['ユーザーの質問: 古い', '資料', 'ユーザーの質問: 新しい', '続き'].join(NL))).toBe([' 新しい', '続き'].join(NL));
   });
 });
