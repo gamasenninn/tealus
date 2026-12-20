@@ -51,7 +51,9 @@ export const COMMANDS = ['help', 'room', 'new', 'post', 'login', 'logout', 'exit
 export function parseLine(raw: string): Line {
   const s = raw.trim();
   if (!s) return { kind: 'empty' };
-  const m = /^\/([a-z]+)(?:\s+(.*))?$/.exec(s);
+  // ★ 12-20 小野さんの /POST が AI への問いになり、AI が「投稿しました」と答えた (実際は出していない)。
+  //   大文字・全角 (日本語入力の ／ｐｏｓｔ) も同じコマンドとして受ける。中身 (arg) はそのまま
+  const m = /^\/([a-z]+)(?:\s+(.*))?$/s.exec(s.replace(/^\S+/, (w) => w.normalize('NFKC').toLowerCase()));
   if (m && (COMMANDS as readonly string[]).includes(m[1])) return { kind: 'cmd', name: m[1], arg: (m[2] ?? '').trim() };
   return { kind: 'ask', text: s };
 }

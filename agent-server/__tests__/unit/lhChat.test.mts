@@ -41,6 +41,11 @@ describe('chat の部品', () => {
     expect(parseLine('/room')).toEqual({ kind: 'cmd', name: 'room', arg: '' });
     expect(parseLine('/post  ')).toEqual({ kind: 'cmd', name: 'post', arg: '' });
     expect(parseLine('/lh 集計して')).toEqual({ kind: 'ask', text: '/lh 集計して' });
+    // ★ 12-20: 大文字・全角も同じコマンド (/POST が AI への問いになり「投稿しました」と嘘の答えが出た)
+    expect(parseLine('/POST')).toEqual({ kind: 'cmd', name: 'post', arg: '' });
+    expect(parseLine('／ｐｏｓｔ')).toEqual({ kind: 'cmd', name: 'post', arg: '' });
+    expect(parseLine('/Room 業務')).toEqual({ kind: 'cmd', name: 'room', arg: '業務' });
+    expect(parseLine('/ROOM ＡＢ')).toEqual({ kind: 'cmd', name: 'room', arg: 'ＡＢ' });
     expect(parseLine('集計して')).toEqual({ kind: 'ask', text: '集計して' });
   });
 
