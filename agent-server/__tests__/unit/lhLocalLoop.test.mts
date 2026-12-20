@@ -173,6 +173,65 @@ describe('runLocalLoop', () => {
     });
   });
 
+  describe('★ 12-21 answerNudge: 答えを機械で見て、1 回だけ書き直しを頼む (終礼・夕礼のすり替え。書き添えを Gemma が読み流した)', () => {
+    it('返した文があれば、答えの代わりにその文を足して続け、書き直しを答えにする (1 回だけ)', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      const asked: string[] = [];
+      const r = await runLocalLoop({
+        system: 's', request: 'q', answerNudge: (a) => { asked.push(a); return { ask: '<<直して>>', accept: () => true }; },
+        port: scripted([{ content: '前の答え' }, { content: '直した答え' }], seen), tools: tools(), now: clock().now,
+      });
+      expect(r.answer).toBe('直した答え');
+      expect(asked).toEqual(['前の答え']);   // 2 回目の答えには聞かない
+      expect(seen[1].messages.slice(-2)).toEqual([{ role: 'assistant', content: '前の答え' }, { role: 'user', content: '<<直して>>' }]);
+      expect(seen[1].tools).toEqual([spec]);   // 書き直しでも道具は使える (読み直してよい)
+      expect(r.steps[0].nudged).toBe(true);
+      expect(r.steps[1].answerFix).toEqual({ used: 'rewrite', dropped: '前の答え' });
+    });
+
+    it('★ 監査 14 周目の 1: accept が false (「承知しました」だけ) なら前の答えを使い、捨てた書き直しを記録する', async () => {
+      const r = await runLocalLoop({
+        system: 's', request: 'q', answerNudge: () => ({ ask: '<<直して>>', accept: (w) => w.length > 10 }),
+        port: scripted([{ content: '夕礼の議事録です。1. 売上' }, { content: '承知しました' }]), tools: tools(), now: clock().now,
+      });
+      expect(r.answer).toBe('夕礼の議事録です。1. 売上');
+      expect(r.steps[1].answerFix).toEqual({ used: 'before', dropped: '承知しました' });
+    });
+
+    it('null なら頼まずにそのまま', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      const r = await runLocalLoop({ system: 's', request: 'q', answerNudge: () => null, port: scripted([{ content: '答え' }], seen), tools: tools(), now: clock().now });
+      expect(r.answer).toBe('答え');
+      expect(seen).toHaveLength(1);
+    });
+
+    it('書き直しが空なら前の答えを使う (「ここまでで」の問いにしない)', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      const loopReply = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
+      const r = await runLocalLoop({ system: 's', request: 'q', answerNudge: () => ({ ask: '<<直して>>', accept: () => true }), port: scripted([loopReply, { content: '前の答え' }, { content: '  ' }], seen), tools: tools(), now: clock().now });
+      expect(r.answer).toBe('前の答え');
+      expect(seen).toHaveLength(3);
+    });
+
+    it('書き直しの途中でモデルの口が落ちても前の答えを使う', async () => {
+      let i = 0;
+      const port: ModelPort = { model: 'fake', async chat() { if (i++ === 0) return { message: { role: 'assistant', content: '前の答え' }, model: 'fake', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; throw new Error('モデルの口: 時間切れ (90 秒、fake)'); } };
+      const r = await runLocalLoop({ system: 's', request: 'q', answerNudge: () => ({ ask: '<<直して>>', accept: () => true }), port, tools: tools(), now: clock().now });
+      expect(r.answer).toBe('前の答え');
+      expect(r.error).toMatch(/時間切れ/);
+    });
+
+    it('ほかの促し (道具を呼ばずに答えた) が先。書き直しは最後の答えにだけ', async () => {
+      const asked: string[] = [];
+      const r = await runLocalLoop({
+        system: 's', request: 'q', nudge: '<<促し>>', answerNudge: (a) => { asked.push(a); return null; },
+        port: scripted([{ content: '確かめます' }, { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] }, { content: '答え' }]), tools: tools(), now: clock().now,
+      });
+      expect(r.answer).toBe('答え');
+      expect(asked).toEqual(['答え']);
+    });
+  });
+
   it('モデルの口が落ちたら answer は null・stopped は error・理由を残す', async () => {
     const port: ModelPort = { model: 'fake', async chat() { throw new Error('モデルの口: 時間切れ (60 秒、fake)'); } };
     const r = await runLocalLoop({ system: 's', request: 'q', port, tools: tools(), now: clock().now });

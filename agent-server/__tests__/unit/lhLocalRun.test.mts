@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { newWorkspace } from '../../src/lh/shellBox.mts';
-import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces, calcRequirement, askOrAll } from '../../src/lh/localRun.mts';
+import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNumCtx, LOCAL_MODEL, dateNote, wordNote, checkAnswer, roomInventory, dbInventory, dbWordPlaces, calcRequirement, askOrAll, wordFixNudge, neverFound } from '../../src/lh/localRun.mts';
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -75,6 +75,62 @@ describe('stripRequestId (12-18 local 2 回目: 依頼の ID を読む投稿と�
       expect(wordNote('ユーザーの質問: これをまとめて')('get_message_edit_history', {}, hist('x'))).toBe(hist('x'));
       expect(wordNote('ユーザーの質問: 夕礼の動画')('search_messages', {}, hist('朝礼'))).toBe(hist('朝礼'));
     });
+
+    it('★ 12-21 読んだ投稿ごとに、出てこなかった言葉と出てきた言葉を覚える。どれにも出てこなかった物だけが残る (監査 14 周目の 2)', () => {
+      const t = { missing: new Set<string>(), found: new Set<string>() };
+      const note = wordNote('ユーザーの質問: 12月16日の夕礼の動画から議事録を', t);
+      note('get_message_edit_history', {}, hist('朝礼です'));
+      expect(neverFound(t)).toEqual(['夕礼']);
+      note('get_message_edit_history', {}, hist('夕礼を始めます'));
+      expect(neverFound(t)).toEqual([]);
+    });
+  });
+
+  describe('★ 12-21 wordFixNudge: 読んだ投稿のどれにも出てこなかった言葉を、答えが断らずに使っていたら書き直しを頼む (Gemma は書き添えを読み流し「12月16日の夕礼動画の議事録です」と書いた)', () => {
+    it('言葉が答えにあり、断りが無ければ頼む (言葉を名指しする)', () => {
+      const n = wordFixNudge(['夕礼'], '12月16日の夕礼動画の議事録です。\n### 夕礼議事録');
+      expect(n?.ask).toMatch(/「夕礼」/);
+      expect(n?.ask).toMatch(/見つかりませんでした/);
+      expect(n?.words).toEqual(['夕礼']);
+    });
+
+    it('断っていれば・言葉を使っていなければ・言葉が無ければ頼まない', () => {
+      expect(wordFixNudge(['夕礼'], '夕礼の動画は見つかりませんでした。12月16日の朝礼の動画ならあります')).toBeNull();
+      expect(wordFixNudge(['夕礼'], '夕礼の動画は見当たりません')).toBeNull();
+      expect(wordFixNudge(['夕礼'], '夕礼の物かは確かめられませんでした')).toBeNull();
+      expect(wordFixNudge(['夕礼'], '夕礼ではなく朝礼の動画でした。議事録です')).toBeNull();   // ★ 監査 14 周目の任意 2
+      expect(wordFixNudge(['夕礼'], '12月16日の動画の議事録です')).toBeNull();
+      expect(wordFixNudge([], '夕礼の議事録です')).toBeNull();
+    });
+
+    it('★ 監査 14 周目の任意 1: 断りは言葉を含む文か最初の文だけで見る (議事録の「特にありません」では止めない)', () => {
+      expect(wordFixNudge(['夕礼'], '12月16日の夕礼動画の議事録です。\n1. 連絡事項: 特にありません')).not.toBeNull();
+    });
+
+    it('★ 時の言葉とファイルには頼まない (投稿の中に出てこないのがふつう)', () => {
+      expect(wordFixNudge(['昨日', 'ファイル'], '昨日のファイルの要約です')).toBeNull();
+    });
+
+    it('★ 監査 14 周目の 1: 書き直しは、断っているか、頼む前の半分以上の長さがあるときだけ受け取る', () => {
+      const n = wordFixNudge(['夕礼'], '12月16日の夕礼動画の議事録です。1. 売上 2,246万円 2. 配送');
+      expect(n?.accept('承知いたしました。書き直します。')).toBe(false);
+      expect(n?.accept('夕礼の動画は見つかりませんでした。')).toBe(true);
+      expect(n?.accept('12月16日の動画の議事録です。1. 売上 2,246万円 2. 配送')).toBe(true);
+    });
+
+    it('★ 監査 15 周目: 謝りだけの書き直しは受け取らない (断りは頼んだ言葉を含む文の中だけで見る)', () => {
+      const n = wordFixNudge(['夕礼'], '12月16日の夕礼動画の議事録です。\n1. 売上 2,246万円・買い取り 1,851万円\n2. 今月の目標 6,000万円\n3. 配送 塩谷・名古屋\n4. 火の元注意');
+      expect(n?.accept('承知いたしました。書き直します。')).toBe(false);
+      expect(n?.accept('申し訳ありません。書き直します。')).toBe(false);
+      expect(n?.accept('大変失礼いたしました。ご指摘のとおり違います。')).toBe(false);
+      expect(n?.accept('ご指摘ありがとうございます。確認いたします。')).toBe(false);
+      expect(n?.accept('「夕礼」の物は見つかりませんでした。近い物として 12月16日の朝礼の動画があります。')).toBe(true);
+      expect(n?.accept('夕礼の物は無く、朝礼の動画です。')).toBe(true);   // 任意 1
+    });
+
+    it('★ 監査 15 周目の任意 2: 最初の文の「申し訳ありませんが」は断りに数えない', () => {
+      expect(wordFixNudge(['夕礼'], 'ご依頼の件、申し訳ありませんが時間が掛かりました。夕礼の議事録です')).not.toBeNull();
+    });
   });
 
   it('★ LH_LOCAL_MODEL でモデルを替えられる (空なら既定)', () => {
@@ -108,6 +164,26 @@ describe('runLocalAnswer', () => {
     expect(seen[0][0].content.startsWith('<<依頼>>')).toBe(true);
     expect(seen[0][0].content).toContain('2026-12-18');
     expect(b.closed).toBe(true);
+  });
+
+  it('★ 12-21 wordNote が付いた言葉を、答えが断らずに使っていたら 1 回だけ書き直させる (wordNote が OFF なら頼まない)', async () => {
+    const histSpec = { type: 'function' as const, function: { name: 'get_message_edit_history', description: 'd', parameters: { type: 'object', properties: {} } } };
+    const b = () => ({ ...bridge(), specs: [histSpec], async call() { return '{ "current_content": "朝礼です。売上の方ですね" }'; } });
+    const run = async (wordNoteOn: boolean) => {
+      const seen: ChatMessage[][] = [];
+      const replies = [{ tool_calls: [{ function: { name: 'get_message_edit_history', arguments: { message_id: 'm' } } }] }, { content: '12月16日の夕礼動画の議事録です' }, { content: '夕礼の動画は見つかりませんでした。12月16日の動画ならあります' }];
+      let i = 0;
+      const port: ModelPort = { model: 'm', async chat(m) { seen.push(m.map((x) => ({ ...x }))); return { message: { role: 'assistant', content: '', ...replies[Math.min(i++, replies.length - 1)] }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+      const r = await runLocalAnswer({ request: 'ユーザーの質問: 夕礼の動画から議事録を', port, openBridge: async () => b(), wordNote: wordNoteOn });
+      return { r, seen };
+    };
+    const on = await run(true);
+    expect(on.r.answer).toBe('夕礼の動画は見つかりませんでした。12月16日の動画ならあります');
+    expect(on.seen[2].at(-1)?.content).toMatch(/「夕礼」/);
+    expect(on.r.added).toContain('言葉の書き直し 夕礼');
+    const off = await run(false);
+    expect(off.r.answer).toBe('12月16日の夕礼動画の議事録です');
+    expect(off.seen).toHaveLength(2);
   });
 
   it('★ 12-18 A: knowledge を前置きの後ろに足す', async () => {

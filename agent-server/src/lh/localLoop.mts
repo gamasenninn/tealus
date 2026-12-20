@@ -28,6 +28,8 @@ export interface LoopStep {
   nudged?: boolean;
   /** ★ 12-20 keepIfIgnored: この手の返事を捨て、促す前の答えに戻した (捨てた返事の頭 100 字) */
   keptAnswer?: { dropped: string };
+  /** ★ 12-21 answerNudge の書き直しの行き先: rewrite = 書き直しを使った / before = 頼む前の答えに戻した (dropped は捨てた側の頭 100 字) */
+  answerFix?: { used: 'rewrite' | 'before'; dropped: string };
   tools: Array<{ name: string; ok: boolean; chars?: number; args?: Record<string, unknown>; /** 結果の頭 300 字 (記録を読むため) */ head?: string }>;
 }
 
@@ -74,6 +76,12 @@ export interface LoopOptions {
   instructionsAfterRequest?: boolean;
   /** ★ 12-18: 道具の結果にハーネスの書き添えを足す (例: 依頼と違う日の投稿だと知らせる。localRun の dateNote) */
   annotate?: (name: string, args: Record<string, unknown>, out: string) => string;
+  /**
+   * ★ 12-21: 答えを機械で見て、書き直しを頼む文 (ask) と、返ってきた書き直しを受け取るかの判定 (accept) を返す (null なら頼まない)。
+   * 1 便で 1 回だけ、ほかの促しが済んだ最後の答えにだけ聞く。
+   * 書き直しが空・accept が false (「承知しました」だけ等、監査 14 周目の 1)・時間や手数が尽きた・モデルの口が落ちたときは、頼む前の答えを使う
+   */
+  answerNudge?: (answer: string) => { ask: string; accept: (rewrite: string) => boolean } | null;
   /** ★ 12-20 対話の CLI (docs/18 §5.4): 道具を呼ぶ前に知らせる (途中の 1 行に使う)。投げても止めない */
   onToolCall?: (name: string, args: Record<string, unknown>) => void;
 }
@@ -108,6 +116,10 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const called = new Set<string>();
   /** ★ 12-20 keepIfIgnored の促しの前の答え (その道具を呼ばずに次も答えたら、こちらを答えにする) */
   let kept: { name: string; answer: string } | null = null;
+  /** ★ 12-21 answerNudge で書き直しを頼んだときの、頼む前の答え */
+  let beforeFix: string | null = null;
+  let acceptFix: ((rewrite: string) => boolean) | null = null;
+  let answerNudged = false;
 
   const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
     const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), tools: [] };
@@ -117,8 +129,10 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const text = (s: string) => (s.trim() ? s.trim() : null);
 
   /** ★ 監査 11 周目: 促しのあとで時間・手数が尽きた / 呼び出しが落ちたときは、促す前の答えを使う (「OK」を答えにしない) */
-  const keptResult = (stopped: 'answer' | 'steps' | 'time', error?: string): LoopResult | null =>
-    kept && text(kept.answer) ? { answer: text(kept.answer), stopped, steps, messages, ...(error ? { error } : {}) } : null;
+  const keptResult = (stopped: 'answer' | 'steps' | 'time', error?: string): LoopResult | null => {
+    const a = (kept && text(kept.answer)) || beforeFix;   // ★ 12-21 書き直しを頼んだ後に尽きた・落ちたときは、頼む前の答え
+    return a ? { answer: a, stopped, steps, messages, ...(error ? { error } : {}) } : null;
+  };
 
   async function finalAnswer(stopped: 'answer' | 'steps' | 'time'): Promise<LoopResult> {
     const k = keptResult(stopped);
@@ -168,7 +182,25 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         continue;
       }
       // ★ 12-18: 道具のあとに空の答え (gemma4:e4b で出た) → 「ここまでで答えて」を 1 回
+      // ★ 12-21 書き直しが空なら、頼む前の答え
+      if (beforeFix) {
+        const rewrite = text(content);
+        const use = rewrite !== null && (acceptFix ? acceptFix(rewrite) : true);
+        s.answerFix = use ? { used: 'rewrite', dropped: beforeFix.slice(0, 100) } : { used: 'before', dropped: content.trim().slice(0, 100) };
+        return { answer: use ? rewrite : beforeFix, stopped: 'answer', steps, messages };
+      }
       if (!text(content) && usedTool) return finalAnswer('answer');
+      if (o.answerNudge && !answerNudged && text(content)) {
+        answerNudged = true;
+        const fix = o.answerNudge(content);
+        if (fix) {
+          beforeFix = text(content);
+          acceptFix = fix.accept;
+          s.nudged = true;
+          messages.push({ role: 'assistant', content }, { role: 'user', content: fix.ask });
+          continue;
+        }
+      }
       return { answer: text(content), stopped: 'answer', steps, messages };
     }
     usedTool = true;

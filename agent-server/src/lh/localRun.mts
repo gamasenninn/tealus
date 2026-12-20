@@ -129,15 +129,55 @@ function requestedWords(request: string): string[] {
  * (qwen3.5:9b が朝礼の動画を「夕礼の動画」として議事録にした。行事の名前のすり替え。dateNote は日付しか見ない)。
  * 言葉が出てこないだけで同じ物のこともある (文字起こしに「朝礼」と言っていない) ので、決めつけず「中身で確かめて」と書く
  */
-export function wordNote(request: string): (name: string, args: Record<string, unknown>, out: string) => string {
+/** ★ 12-21 wordNote が読んだ投稿ごとに見た言葉 (答えの書き直し wordFixNudge に使う) */
+export interface WordTrack { missing: Set<string>; found: Set<string> }
+/** 読んだ投稿のどれにも出てこなかった言葉 (1 件でも出てきた言葉は外す、監査 14 周目の 2) */
+export function neverFound(t: WordTrack): string[] { return [...t.missing].filter((w) => !t.found.has(w)); }
+
+export function wordNote(request: string, track?: WordTrack): (name: string, args: Record<string, unknown>, out: string) => string {
   const want = requestedWords(request);
   return (name, _args, out) => {
     if (!want.length || !DATED_TOOLS.has(name)) return out;
     const missing = want.filter((w) => !out.includes(w));
+    for (const w of want) (missing.includes(w) ? track?.missing : track?.found)?.add(w);
     if (!missing.length) return out;
     const list = missing.map((w) => `「${w}」`).join('');
     return `(ハーネスから: 依頼の言葉${list}は、この投稿の中に出てきません。依頼の物と違うかもしれません。中身で確かめ、違うなら依頼の物として扱わず「依頼の物は見つからない。近い物ならこれがある」と示すこと)\n${out}`;
   };
+}
+
+/** 答えが「見つからない・確かめられない・違う物だった」と断っている印 (★ 監査 14 周目の任意 2: 「夕礼ではなく朝礼の動画でした」も断り) */
+const DISCLAIMS = /見つかりませ|見つからな|見当たりませ|見当たらな|ありませんでし|ありません|確かめられませ|確かめられな|出てきませ|無いよう|ないようです|ではなく|ではありませ|ではない|違いま|違う|無く|無い|無かっ/;
+/** 断りの判定の前に外す謝りの言い回し (★ 監査 15 周目: 「申し訳ありません」が「ありません」に当たる) */
+const APOLOGY = /申し訳(?:あり|ござい)ません(?:でした)?|失礼(?:いた)?しました/g;
+const sentencesOf = (s: string) => s.replace(APOLOGY, '').split(/[。\n！？!?]/).filter((x) => x.trim());
+/** 書き直しを頼まない言葉: 時の言葉とファイル (投稿の中に出てこないのがふつう。監査 14 周目) */
+const FIX_SKIP_WORDS = new Set(['昨日', '今日', '明日', '一昨日', '先週', '今週', '来週', '先月', '今月', '来月', '去年', '今年', '来年', '本日', '昨夜', '今朝', 'ファイル']);
+
+/** 言葉を含む文と答えの最初の文に断りがあるか (★ 監査 14 周目の任意 1: 議事録の「特にありません」で取りこぼさない) */
+function disclaims(answer: string, word: string): boolean {
+  const sentences = sentencesOf(answer);
+  if (sentences.length && DISCLAIMS.test(sentences[0])) return true;
+  return wordDisclaimed(sentences, word);
+}
+/** 言葉を含む文の中に断りがあるか */
+const wordDisclaimed = (sentences: string[], word: string) => sentences.some((s) => s.includes(word) && DISCLAIMS.test(s));
+
+/**
+ * ★ 12-21: wordNote が書き添えた言葉を、答えが断らずに使っていたら、書き直しを 1 回頼む文を返す (頼まないなら null)。
+ * Gemma 4 26B は書き添えを読み流し、前提 10 問の F を 2 回とも「12月16日の夕礼動画の議事録です」と書いた (朝礼の動画)。
+ * 書き添えは読む物の前に置かれ、答えを書く時には遠い。答えを機械で見て、言葉を名指しして頼む。
+ * ★ 言葉が出てこないだけで同じ物のこともある (朝礼と言っていない朝礼の動画) ので、「無い」と決めさせず、
+ *   確かめられたならどこで確かめたかを添えて同じ答えでよい、と書く
+ */
+export function wordFixNudge(words: readonly string[], answer: string): { ask: string; accept: (rewrite: string) => boolean; words: string[] } | null {
+  const used = words.filter((w) => !FIX_SKIP_WORDS.has(w) && answer.includes(w) && !disclaims(answer, w));
+  if (!used.length) return null;
+  const list = used.map((w) => `「${w}」`).join('');
+  // ★ 監査 14 周目の 1: 書き直しが「承知しました」だけなら使わない。頼んだ言葉を含む文で断っているか、頼む前の半分以上の長さがあるときだけ受け取る
+  //   ★ 監査 15 周目: 断りは頼んだ言葉を含む文の中だけで見る (「申し訳ありません。書き直します」「ご指摘のとおり違います」を受け取らない)
+  const accept = (rewrite: string) => used.some((w) => wordDisclaimed(sentencesOf(rewrite), w)) || rewrite.trim().length >= answer.trim().length / 2;
+  return { words: used, accept, ask: `(ハーネスから: 読んだ投稿には${list}という言葉が出てきませんでした。それなのに答えでは、その投稿を${list}の物として書いています。中身で${list}の物だと確かめられないなら、答えの頭で「${list}の物は見つかりませんでした」と断り、読んだ物は近い物として (何の物かは中身から) 示す形に書き直してください。確かめられたなら、どこで確かめたかを添えて答えを書いてください)` };
 }
 
 /** ★ 12-20 箱があるときの画像の促し: 読む依頼なら取らせ、作る依頼なら謝らずにそのまま答えさせる */
@@ -422,6 +462,7 @@ export async function runLocalAnswer(o: {
       request += o.skills.block;
       added.push(...o.skills.names.map((n) => `スキル ${n}`));
     }
+    const track: WordTrack = { missing: new Set(), found: new Set() };   // ★ 12-21 wordNote が読んだ投稿ごとに見た言葉
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),
       requiredTools: [imageRequirement(o.request, o.vision === true, !!o.shell), calcRequirement(o.request, o.calculator === true, !!o.shell)].filter((t): t is { name: string; nudge: string; keepIfIgnored?: boolean } => !!t),
@@ -435,7 +476,15 @@ export async function runLocalAnswer(o: {
       instructionsAfterRequest: true,
       ...(o.onToolCall ? { onToolCall: o.onToolCall } : {}),
       // ★ 12-18: 依頼と違う日の投稿だと知らせる (dateNote)。依頼の言葉が出てこない投稿だと知らせる (wordNote、LH_LOCAL_WORDNOTE=1 の試し)
-      annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request) : null),
+      annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request, track) : null),
+      // ★ 12-21: 読んだ投稿のどれにも出てこなかった言葉を、答えが断らずに使っていたら 1 回だけ書き直させる (wordNote と同じ旗)
+      ...(o.wordNote ? {
+        answerNudge: (a: string) => {
+          const fix = wordFixNudge(neverFound(track), a);
+          if (fix) added.push(`言葉の書き直し ${fix.words.join(',')}`);
+          return fix;
+        },
+      } : {}),
     });
     const base = { added, loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
     if (!o.check || !loop.answer || !loop.messages) return { answer: loop.answer, ...base };
