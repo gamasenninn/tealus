@@ -51,6 +51,12 @@ export interface LoopOptions {
   /** 最後の (道具なしの) 1 回のために残す分 */
   finalReserveMs?: number;
   stepTimeoutMs?: number;
+  /**
+   * ★ 12-21 最初の 1 回だけの時間切れ (既定 180 秒)。最初は依頼の全部 (DB の一覧などで 1.3 万トークン) をモデルが読み込むので
+   * 50〜64 秒かかり、90 秒では 12-20 に 2 回切れた。2 回目からは読み込み済みの分が使い回されるので stepTimeoutMs のまま。
+   * 全体の枠 (budgetMs から最後の分を引いた残り) より長くはしない
+   */
+  firstStepTimeoutMs?: number;
   maxToolChars?: number;
   /**
    * ★ 12-18: まだ道具を 1 つも使っていないのに答えたら、1 回だけこの文で促す (無ければ促さない)。
@@ -86,6 +92,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const budgetMs = o.budgetMs ?? 240_000;
   const finalReserveMs = o.finalReserveMs ?? 30_000;
   const stepTimeoutMs = o.stepTimeoutMs ?? 90_000;
+  const firstStepTimeoutMs = o.firstStepTimeoutMs ?? 180_000;
   const maxToolChars = o.maxToolChars ?? 6_000;
   const start = o.now();
   const left = () => budgetMs - (o.now() - start);
@@ -131,7 +138,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     if (n > 1 && room <= 0) return finalAnswer('time');
     let r;
     try {
-      r = await o.port.chat(messages, o.tools.specs, Math.max(Math.min(stepTimeoutMs, room), 1_000));
+      r = await o.port.chat(messages, o.tools.specs, Math.max(Math.min(n === 1 ? firstStepTimeoutMs : stepTimeoutMs, room), 1_000));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return keptResult('answer', msg) ?? { answer: null, stopped: 'error', steps, messages, error: msg };

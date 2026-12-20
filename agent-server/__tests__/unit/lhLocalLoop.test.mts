@@ -139,12 +139,38 @@ describe('runLocalLoop', () => {
     const c = clock();
     const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
     const loopReply = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
-    const r = await runLocalLoop({ system: 's', request: 'q', budgetMs: 100_000, finalReserveMs: 30_000, stepTimeoutMs: 60_000, port: scripted([loopReply, loopReply, { content: 'まとめ' }], seen, c, 40_000), tools: tools(), now: c.now });
+    const r = await runLocalLoop({ system: 's', request: 'q', budgetMs: 100_000, finalReserveMs: 30_000, stepTimeoutMs: 60_000, firstStepTimeoutMs: 60_000, port: scripted([loopReply, loopReply, { content: 'まとめ' }], seen, c, 40_000), tools: tools(), now: c.now });
     expect(seen[0].timeoutMs).toBe(60_000);
     expect(seen[1].timeoutMs).toBe(30_000);   // 残り 60 秒から最後の分 30 秒を引く
     expect(seen[2].tools).toEqual([]);
     expect(r.stopped).toBe('time');
     expect(r.answer).toBe('まとめ');
+  });
+
+  describe('★ 12-21 最初の 1 回だけ時間切れを長く (依頼が 1.3 万トークンだと最初の読み込みだけで 50〜64 秒・12-20 に 90 秒切れが 2 回)', () => {
+    it('既定: 最初の 1 回は 180 秒、2 回目からは 90 秒', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      const loopReply = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
+      await runLocalLoop({ system: 's', request: 'q', port: scripted([loopReply, { content: '答え' }], seen), tools: tools(), now: clock().now });
+      expect(seen[0].timeoutMs).toBe(180_000);
+      expect(seen[1].timeoutMs).toBe(90_000);
+    });
+
+    it('最初の 1 回も全体の枠 (最後の分を引いた残り) より長くしない', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      await runLocalLoop({ system: 's', request: 'q', budgetMs: 150_000, finalReserveMs: 30_000, port: scripted([{ content: '答え' }], seen), tools: tools(), now: clock().now });
+      expect(seen[0].timeoutMs).toBe(120_000);
+    });
+
+    it('最初の 1 回で長く掛かっても、2 回目の時間切れは残りの枠で縮む (全体 240 秒は超えない)', async () => {
+      const c = clock();
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      const loopReply = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
+      const r = await runLocalLoop({ system: 's', request: 'q', port: scripted([loopReply, loopReply, { content: 'まとめ' }], seen, c, 150_000), tools: tools(), now: c.now });
+      expect(seen[0].timeoutMs).toBe(180_000);
+      expect(seen[1].timeoutMs).toBe(60_000);   // 残り 90 秒から最後の分 30 秒を引く
+      expect(r.stopped).toBe('time');
+    });
   });
 
   it('モデルの口が落ちたら answer は null・stopped は error・理由を残す', async () => {
