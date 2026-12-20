@@ -27,6 +27,8 @@ export interface ChatResult {
   outputTokens: number;
   seconds: number;
   truncatedSuspect: boolean;
+  /** ★ 12-21 1 回に書く長さの上限で止まった (OpenAI 互換の口の finish_reason: length)。途中までの答えは message に入っている */
+  cutByLength?: boolean;
 }
 
 export interface ModelPort {
@@ -120,9 +122,18 @@ export interface OpenAiPortOptions {
   numCtx: number;
   think?: boolean;
   temperature?: number;
+  /**
+   * ★ 12-21 1 回に書く長さの上限 (max_tokens、既定 3000)。Gemma 4 26B は画像 3 枚の文字起こしを 5 千トークン書き続け、
+   * 29 トークン/秒で 180 秒の時間切れに当たって答えを全部失った (うまくいった回でも 1,800〜2,000)。
+   * 上限で止まれば途中までの答えが返る。既定 2500: 12-21 の試しで 3000 が 108 秒 → 2500 は約 90 秒で、ふつうの 1 回 (120 秒) にも収まる
+   * (監査 18 周目の 1: 上限が時間切れより先に来ないと、全部失うのは前と同じ)
+   */
+  maxTokens?: number;
   fetch?: typeof fetch;
   now?: () => number;
 }
+
+export const DEFAULT_MAX_TOKENS = 2500;
 
 type OaToolCall = { id?: string; type?: string; function: { name: string; arguments: string | Record<string, unknown> } };
 
@@ -186,6 +197,7 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
         ...(tools.length ? { tools } : {}),
         stream: false,
         temperature: o.temperature ?? 0,
+        max_tokens: o.maxTokens ?? DEFAULT_MAX_TOKENS,
         ...(o.think ? {} : { chat_template_kwargs: { enable_thinking: false } }),
       };
       let res: Response;
@@ -202,7 +214,7 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
       }
       if (!res.ok) throw new Error(`モデルの口: OpenAI 互換の口が ${res.status} を返した (${(await res.text()).slice(0, 300)})`);
       const j = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string | null; tool_calls?: OaToolCall[] } }>;
+        choices?: Array<{ message?: { content?: string | null; tool_calls?: OaToolCall[] }; finish_reason?: string | null }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       const msg = j.choices?.[0]?.message;
@@ -215,6 +227,7 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
         outputTokens: j.usage?.completion_tokens ?? 0,
         seconds: Math.round((now() - t0) / 100) / 10,
         truncatedSuspect: promptTokens >= o.numCtx,
+        ...(j.choices?.[0]?.finish_reason === 'length' ? { cutByLength: true } : {}),
       };
     } catch (err) {
       if (ac.signal.aborted && !(err instanceof Error && /時間切れ/.test(err.message))) {
@@ -251,7 +264,9 @@ export function portFromEnv(
     const baseUrl = env.LH_LOCAL_URL?.trim() || (api === 'openai' ? '' : DEFAULT_LOCAL_URL);
     if (!baseUrl) throw new Error('LH_LOCAL_API=openai には LH_LOCAL_URL (例 http://127.0.0.1:8090) が要ります');
     const think = env.LH_LOCAL_THINK === '1';
-    return { kind: 'openai', baseUrl, think, ...makeOpenAiPort({ baseUrl, model: o.model, numCtx: o.numCtx, think }) };
+    const mt = Number(env.LH_LOCAL_MAX_TOKENS);   // ★ 12-21 速い機械 (Mac) で上限を変えるため。正の整数でなければ既定
+    const maxTokens = Number.isInteger(mt) && mt > 0 ? mt : DEFAULT_MAX_TOKENS;
+    return { kind: 'openai', baseUrl, think, ...makeOpenAiPort({ baseUrl, model: o.model, numCtx: o.numCtx, think, maxTokens }) };
   }
   const baseUrl = env.OLLAMA_URL || 'http://127.0.0.1:11434';
   return { kind: 'ollama', baseUrl, ...makeOllamaPort({ baseUrl, model: o.model, numCtx: o.numCtx, keepAlive: '30m' }) };

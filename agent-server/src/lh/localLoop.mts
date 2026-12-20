@@ -30,6 +30,8 @@ export interface LoopStep {
   keptAnswer?: { dropped: string };
   /** ★ 12-21 answerNudge の書き直しの行き先: rewrite = 書き直しを使った / before = 頼む前の答えに戻した (dropped は捨てた側の頭 100 字) */
   answerFix?: { used: 'rewrite' | 'before'; dropped: string };
+  /** ★ 12-21 モデルが 1 回に書く長さの上限で止まった (ChatResult.cutByLength) */
+  cutByLength?: boolean;
   tools: Array<{ name: string; ok: boolean; chars?: number; args?: Record<string, unknown>; /** 結果の頭 300 字 (記録を読むため) */ head?: string }>;
 }
 
@@ -95,13 +97,14 @@ function callKey(name: string, args: Record<string, unknown>): string {
 }
 
 const SEP = '\n\n---\n\n';
+const CUT_NOTE = '(答えが長くなったので、ここで切れています。続きが要るときは、範囲を絞って聞き直してください)';
 const FINAL_ASK = 'ここまでで道具を使うのは終わりです。ここまでに分かったことだけで、依頼への答えを書いてください。確かめられなかったことは、そう書いてください。';
 
 export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const maxSteps = o.maxSteps ?? 8;
   const budgetMs = o.budgetMs ?? 240_000;
   const finalReserveMs = o.finalReserveMs ?? 30_000;
-  const stepTimeoutMs = o.stepTimeoutMs ?? 90_000;
+  const stepTimeoutMs = o.stepTimeoutMs ?? 120_000;   // ★ 12-21 90→120 秒 (書く長さの上限 2500 ≒ 90 秒が先に来るように。全体の 240 秒は変えない)
   const firstStepTimeoutMs = o.firstStepTimeoutMs ?? 180_000;
   const maxToolChars = o.maxToolChars ?? 6_000;
   const start = o.now();
@@ -117,9 +120,10 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const requiredNudged = new Set<string>();
   const called = new Set<string>();
   /** ★ 12-20 keepIfIgnored の促しの前の答え (その道具を呼ばずに次も答えたら、こちらを答えにする) */
-  let kept: { name: string; answer: string } | null = null;
-  /** ★ 12-21 answerNudge で書き直しを頼んだときの、頼む前の答え */
+  let kept: { name: string; answer: string; cut: boolean } | null = null;
+  /** ★ 12-21 answerNudge で書き直しを頼んだときの、頼む前の答え (beforeFixCut = その答えが長さの上限で切れていた) */
   let beforeFix: string | null = null;
+  let beforeFixCut = false;
   let acceptFix: ((rewrite: string) => boolean) | null = null;
   let answerNudged = false;
   /** ★ 12-21 直前の手で画像を添えた (次のモデルの 1 回は画像を読み込むので firstStepTimeoutMs まで待つ) */
@@ -131,16 +135,19 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     return Math.max(Math.min(ms, cap), 1_000);
   };
 
-  const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
-    const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), tools: [] };
+  const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean; cutByLength?: boolean }, final = false): LoopStep => {
+    const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), ...(r.cutByLength ? { cutByLength: true } : {}), tools: [] };
     steps.push(s);
     return s;
   };
   const text = (s: string) => (s.trim() ? s.trim() : null);
+  /** ★ 12-21 長さの上限で切れた答えは、そう書き添えて返す (書き添えは返すときだけ。促し・書き直しの判定には素の答えを使う) */
+  const withCut = (a: string | null, cut: boolean) => (a && cut ? `${a}\n\n${CUT_NOTE}` : a);
 
   /** ★ 監査 11 周目: 促しのあとで時間・手数が尽きた / 呼び出しが落ちたときは、促す前の答えを使う (「OK」を答えにしない) */
   const keptResult = (stopped: 'answer' | 'steps' | 'time', error?: string): LoopResult | null => {
-    const a = (kept && text(kept.answer)) || beforeFix;   // ★ 12-21 書き直しを頼んだ後に尽きた・落ちたときは、頼む前の答え
+    const k = kept && text(kept.answer);
+    const a = k ? withCut(k, kept!.cut) : withCut(beforeFix, beforeFixCut);   // ★ 12-21 書き直しを頼んだ後に尽きた・落ちたときは、頼む前の答え
     return a ? { answer: a, stopped, steps, messages, ...(error ? { error } : {}) } : null;
   };
 
@@ -151,7 +158,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     try {
       const r = await o.port.chat(messages, [], nextTimeout(false, left()));
       record(steps.length + 1, r, true);
-      return { answer: text(r.message.content), stopped, steps, messages };
+      return { answer: withCut(text(r.message.content), !!r.cutByLength), stopped, steps, messages };
     } catch (err) {
       return { answer: null, stopped: 'error', steps, messages, error: err instanceof Error ? err.message : String(err) };
     }
@@ -171,17 +178,19 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     const calls = r.message.tool_calls ?? [];
     if (!calls.length) {
       let content = r.message.content ?? '';
+      let cut = !!r.cutByLength;
       // ★ 12-20 keepIfIgnored: 促しても呼ばなかった → 返事を捨てて促す前の答えに戻し、そのまま下の流れ (残りの促し・空なら最後の問い) に通す (監査 11 周目)
       if (kept && !calledNames.has(kept.name)) {
         s.keptAnswer = { dropped: content.trim().slice(0, 100) };
         content = kept.answer;
+        cut = kept.cut;
         kept = null;
       }
       const req = (o.requiredTools ?? []).find((t) => !requiredNudged.has(t.name) && !calledNames.has(t.name) && known.has(t.name));
       if (req) {
         requiredNudged.add(req.name);
         s.nudged = true;
-        if (req.keepIfIgnored) kept = { name: req.name, answer: content };   // ★ 空の答えも持つ (戻したら下の「空なら最後の問い」に乗る)
+        if (req.keepIfIgnored) kept = { name: req.name, answer: content, cut };   // ★ 空の答えも持つ (戻したら下の「空なら最後の問い」に乗る)
         messages.push({ role: 'assistant', content }, { role: 'user', content: req.nudge });
         continue;
       }
@@ -197,7 +206,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         const rewrite = text(content);
         const use = rewrite !== null && (acceptFix ? acceptFix(rewrite) : true);
         s.answerFix = use ? { used: 'rewrite', dropped: beforeFix.slice(0, 100) } : { used: 'before', dropped: content.trim().slice(0, 100) };
-        return { answer: use ? rewrite : beforeFix, stopped: 'answer', steps, messages };
+        return { answer: use ? withCut(rewrite, cut) : withCut(beforeFix, beforeFixCut), stopped: 'answer', steps, messages };
       }
       if (!text(content) && usedTool) return finalAnswer('answer');
       if (o.answerNudge && !answerNudged && text(content)) {
@@ -205,15 +214,26 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         const fix = o.answerNudge(content);
         if (fix) {
           beforeFix = text(content);
+          beforeFixCut = cut;
           acceptFix = fix.accept;
           s.nudged = true;
           messages.push({ role: 'assistant', content }, { role: 'user', content: fix.ask });
           continue;
         }
       }
-      return { answer: text(content), stopped: 'answer', steps, messages };
+      return { answer: withCut(text(content), cut), stopped: 'answer', steps, messages };
     }
-    usedTool = true;
+    // ★ 12-21 呼び出しの途中で書く長さの上限に当たった → 引数の JSON が切れている (読めないと {} になる)。呼ばずに、そう返す (監査 18 周目の 2)
+    if (r.cutByLength) {
+      messages.push({ role: 'assistant', content: r.message.content ?? '', tool_calls: calls });
+      for (const c of calls) {
+        const name = c.function?.name ?? '';
+        s.tools.push({ name, ok: false, args: (c.function?.arguments ?? {}) as Record<string, unknown>, head: 'cut' });
+        messages.push({ role: 'tool', tool_name: name, content: '(ハーネスから: この呼び出しは長すぎて途中で切れたので、呼んでいません。短く分けて呼び直してください)' });
+      }
+      continue;
+    }
+    usedTool = true;   // ★ 切れた呼び出しは道具が走っていないので数えない (監査 19 周目の 1)
 
     messages.push({ role: 'assistant', content: r.message.content ?? '', tool_calls: calls });
     for (const c of calls) {

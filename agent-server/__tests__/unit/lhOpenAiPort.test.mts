@@ -82,6 +82,25 @@ describe('makeOpenAiPort', () => {
     const port = makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, fetch: f });
     await expect(port.chat([{ role: 'user', content: 'q' }], [], 1000)).rejects.toThrow(/500.*boom/);
   });
+
+  describe('★ 12-21 1 回に書く長さの上限 (Gemma が画像 3 枚の文字起こしを 5 千トークン書き続け、180 秒で切れて全部失った)', () => {
+    it('既定は max_tokens 2500 を送る・maxTokens で変えられる', async () => {
+      const calls: Call[] = [];
+      await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, fetch: fakeFetch(() => okReply({ content: 'a' }), calls) }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, maxTokens: 500, fetch: fakeFetch(() => okReply({ content: 'a' }), calls) }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      expect(calls.map((c) => c.body.max_tokens)).toEqual([2500, 500]);
+    });
+
+    it('上限で止まった (finish_reason: length) ら cutByLength を立て、途中までの答えは返す', async () => {
+      const cut = { choices: [{ message: { role: 'assistant', content: '途中まで' }, finish_reason: 'length' }], usage: { prompt_tokens: 1, completion_tokens: 3000 } };
+      const r = await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, fetch: fakeFetch(() => cut) }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      expect(r.message.content).toBe('途中まで');
+      expect(r.cutByLength).toBe(true);
+      const done = { choices: [{ message: { role: 'assistant', content: 'a' }, finish_reason: 'stop' }] };
+      const r2 = await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, fetch: fakeFetch(() => done) }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      expect(r2.cutByLength).toBeFalsy();
+    });
+  });
 });
 
 describe('portFromEnv', () => {
@@ -94,6 +113,16 @@ describe('portFromEnv', () => {
   it('LH_LOCAL_API=openai なら OpenAI 互換の口 (LH_LOCAL_URL、LH_LOCAL_THINK=1 で考えを残す)', () => {
     const p = portFromEnv({ LH_LOCAL_API: 'openai', LH_LOCAL_URL: 'http://127.0.0.1:8090', LH_LOCAL_THINK: '1' }, { model: 'qwen4', numCtx: 32768 });
     expect(p).toMatchObject({ kind: 'openai', baseUrl: 'http://127.0.0.1:8090', think: true });
+  });
+  it('★ 12-21 LH_LOCAL_MAX_TOKENS で 1 回に書く長さの上限を変えられる (正の整数でなければ既定の 2500)', async () => {
+    const sent: unknown[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_u: string, init: { body: string }) => { sent.push(JSON.parse(init.body).max_tokens); return { ok: true, status: 200, json: async () => okReply({ content: 'a' }), text: async () => '' }; }) as unknown as typeof fetch;
+    try {
+      await portFromEnv({ LH_LOCAL_URL: 'http://x', LH_LOCAL_MAX_TOKENS: '6000' }, { model: 'm', numCtx: 8192 }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      await portFromEnv({ LH_LOCAL_URL: 'http://x', LH_LOCAL_MAX_TOKENS: 'abc' }, { model: 'm', numCtx: 8192 }).chat([{ role: 'user', content: 'q' }], [], 1000);
+    } finally { globalThis.fetch = realFetch; }
+    expect(sent).toEqual([6000, 2500]);
   });
   it('LH_LOCAL_API=openai で LH_LOCAL_URL が無ければ止める (どこに聞くか分からない)', () => {
     expect(() => portFromEnv({ LH_LOCAL_API: 'openai' }, { model: 'm', numCtx: 8192 })).toThrow(/LH_LOCAL_URL/);

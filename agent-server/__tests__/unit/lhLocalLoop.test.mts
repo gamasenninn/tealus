@@ -148,12 +148,12 @@ describe('runLocalLoop', () => {
   });
 
   describe('★ 12-21 最初の 1 回だけ時間切れを長く (依頼が 1.3 万トークンだと最初の読み込みだけで 50〜64 秒・12-20 に 90 秒切れが 2 回)', () => {
-    it('既定: 最初の 1 回は 180 秒、2 回目からは 90 秒', async () => {
+    it('既定: 最初の 1 回は 180 秒、2 回目からは 120 秒', async () => {
       const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
       const loopReply = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
       await runLocalLoop({ system: 's', request: 'q', port: scripted([loopReply, { content: '答え' }], seen), tools: tools(), now: clock().now });
       expect(seen[0].timeoutMs).toBe(180_000);
-      expect(seen[1].timeoutMs).toBe(90_000);
+      expect(seen[1].timeoutMs).toBe(120_000);
     });
 
     it('最初の 1 回も全体の枠 (最後の分を引いた残り) より長くしない', async () => {
@@ -173,6 +173,66 @@ describe('runLocalLoop', () => {
     });
   });
 
+  describe('★ 12-21 書く長さの上限で切れた答えには、切れたと書き添える (黙って途中で終わらせない)', () => {
+    function cutPort(replies: Array<{ content?: string; cut?: boolean; tool_calls?: ChatMessage['tool_calls'] }>): ModelPort {
+      let i = 0;
+      return {
+        model: 'fake',
+        async chat(): Promise<ChatResult> {
+          const r = replies[Math.min(i++, replies.length - 1)];
+          return { message: { role: 'assistant', content: r.content ?? '', ...(r.tool_calls ? { tool_calls: r.tool_calls } : {}) }, model: 'fake', promptTokens: 1, outputTokens: 1, seconds: 1, truncatedSuspect: false, ...(r.cut ? { cutByLength: true } : {}) };
+        },
+      };
+    }
+    const NOTE = /長くなったので.*切れています/;
+
+    it('道具なしで答えた 1 回が切れていたら、答えの後ろに書き添え・記録にも残す', async () => {
+      const r = await runLocalLoop({ system: 's', request: 'q', port: cutPort([{ content: '表の途中', cut: true }]), tools: tools(), now: clock().now });
+      expect(r.answer).toMatch(/^表の途中\n\n/);
+      expect(r.answer).toMatch(NOTE);
+      expect(r.steps[0].cutByLength).toBe(true);
+    });
+
+    it('切れていなければ書き添えない', async () => {
+      const r = await runLocalLoop({ system: 's', request: 'q', port: cutPort([{ content: '答え' }]), tools: tools(), now: clock().now });
+      expect(r.answer).toBe('答え');
+      expect(r.steps[0].cutByLength).toBeUndefined();
+    });
+
+    it('道具の呼び出しが上限で切れていたら呼ばずに「切れた・短く分けて」を返す (引数の JSON が途中で切れて {} で呼ぶのを防ぐ、監査 18 周目の 2)', async () => {
+      const calls: Array<{ name: string; args: unknown }> = [];
+      const seen: ChatMessage[][] = [];
+      let i = 0;
+      const replies = [{ tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }], cut: true }, { content: '答え' }];
+      const port: ModelPort = { model: 'fake', async chat(messages): Promise<ChatResult> {
+        seen.push(messages.map((m) => ({ ...m })));
+        const r = replies[Math.min(i++, replies.length - 1)];
+        return { message: { role: 'assistant', content: r.content ?? '', ...(r.tool_calls ? { tool_calls: r.tool_calls } : {}) }, model: 'fake', promptTokens: 1, outputTokens: 1, seconds: 1, truncatedSuspect: false, ...(r.cut ? { cutByLength: true } : {}) };
+      } };
+      const r = await runLocalLoop({ system: 's', request: 'q', port, tools: tools(undefined, calls), now: clock().now });
+      expect(calls).toHaveLength(0);
+      expect(seen[1].at(-1)).toMatchObject({ role: 'tool', tool_name: 'list_rooms', content: expect.stringMatching(/途中で切れ.*短く/) });
+      expect(r.steps[0].tools).toEqual([{ name: 'list_rooms', ok: false, args: {}, head: 'cut' }]);
+      expect(r.answer).toBe('答え');
+    });
+
+    it('最後の道具なしの 1 回 (手数切れ) が切れていても書き添える', async () => {
+      const call = [{ function: { name: 'list_rooms', arguments: {} } }];
+      const r = await runLocalLoop({ system: 's', request: 'q', maxSteps: 1, port: cutPort([{ tool_calls: call }, { content: 'まとめの途中', cut: true }]), tools: tools(), now: clock().now });
+      expect(r.stopped).toBe('steps');
+      expect(r.answer).toMatch(NOTE);
+    });
+
+    it('書き直し (answerNudge) を受け取った答えが切れていたら書き添える・頼む前の答えに戻すなら、その答えの切れ方で決める', async () => {
+      const nudge = () => ({ ask: '直して', accept: (s: string) => s.startsWith('直し') });
+      const a = await runLocalLoop({ system: 's', request: 'q', answerNudge: nudge, port: cutPort([{ content: '前の答え' }, { content: '直しの途中', cut: true }]), tools: tools(), now: clock().now });
+      expect(a.answer).toMatch(/^直しの途中/);
+      expect(a.answer).toMatch(NOTE);
+      const b = await runLocalLoop({ system: 's', request: 'q', answerNudge: nudge, port: cutPort([{ content: '前の答え' }, { content: '承知しました', cut: true }]), tools: tools(), now: clock().now });
+      expect(b.answer).toBe('前の答え');
+    });
+  });
+
   describe('★ 12-21 画像を添えた次の 1 回も時間切れを長く (12-21 N6: 画像 3 枚を読む 2 回目が 90 秒で切れた)', () => {
     const media: ToolSpec = { type: 'function', function: { name: 'get_message_media', description: '画像', parameters: { type: 'object', properties: {} } } };
     function imageTools(): LoopTools {
@@ -186,16 +246,16 @@ describe('runLocalLoop', () => {
     const mediaCall = { tool_calls: [{ function: { name: 'get_message_media', arguments: { message_id: 'm1' } } }] };
     const roomsCall = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
 
-    it('画像が添わった次の 1 回は 180 秒、その次は 90 秒に戻る', async () => {
+    it('画像が添わった次の 1 回は 180 秒、その次は 120 秒に戻る', async () => {
       const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
       await runLocalLoop({ system: 's', request: 'q', port: scripted([roomsCall, mediaCall, roomsCall, { content: '答え' }], seen), tools: imageTools(), now: clock().now });
-      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 90_000, 180_000, 90_000]);
+      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 120_000, 180_000, 120_000]);
     });
 
-    it('画像の無い道具の次は 90 秒のまま', async () => {
+    it('画像の無い道具の次は 120 秒のまま', async () => {
       const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
       await runLocalLoop({ system: 's', request: 'q', port: scripted([roomsCall, { tool_calls: [{ function: { name: 'list_rooms', arguments: { q: 'b' } } }] }, { content: '答え' }], seen), tools: imageTools(), now: clock().now });
-      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 90_000, 90_000]);
+      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 120_000, 120_000]);
     });
 
     it('画像の後でも全体の枠 (最後の分を引いた残り) より長くしない', async () => {
@@ -213,10 +273,10 @@ describe('runLocalLoop', () => {
       expect(r.answer).toBe('まとめ');
     });
 
-    it('画像を読み終えた後の最後の 1 回は 90 秒のまま', async () => {
+    it('画像を読み終えた後の最後の 1 回は 120 秒のまま', async () => {
       const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
       await runLocalLoop({ system: 's', request: 'q', maxSteps: 2, port: scripted([mediaCall, roomsCall, { content: 'まとめ' }], seen), tools: imageTools(), now: clock().now });
-      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 180_000, 90_000]);
+      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 180_000, 120_000]);
     });
   });
 
