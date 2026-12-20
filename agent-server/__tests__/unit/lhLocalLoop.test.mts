@@ -173,6 +173,53 @@ describe('runLocalLoop', () => {
     });
   });
 
+  describe('★ 12-21 画像を添えた次の 1 回も時間切れを長く (12-21 N6: 画像 3 枚を読む 2 回目が 90 秒で切れた)', () => {
+    const media: ToolSpec = { type: 'function', function: { name: 'get_message_media', description: '画像', parameters: { type: 'object', properties: {} } } };
+    function imageTools(): LoopTools {
+      let pending: string[] = [];
+      return {
+        specs: [spec, media],
+        async call(name) { if (name === 'get_message_media') pending = ['b64a', 'b64b']; return name; },
+        takeImages() { const t = pending; pending = []; return t; },
+      };
+    }
+    const mediaCall = { tool_calls: [{ function: { name: 'get_message_media', arguments: { message_id: 'm1' } } }] };
+    const roomsCall = { tool_calls: [{ function: { name: 'list_rooms', arguments: {} } }] };
+
+    it('画像が添わった次の 1 回は 180 秒、その次は 90 秒に戻る', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      await runLocalLoop({ system: 's', request: 'q', port: scripted([roomsCall, mediaCall, roomsCall, { content: '答え' }], seen), tools: imageTools(), now: clock().now });
+      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 90_000, 180_000, 90_000]);
+    });
+
+    it('画像の無い道具の次は 90 秒のまま', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      await runLocalLoop({ system: 's', request: 'q', port: scripted([roomsCall, { tool_calls: [{ function: { name: 'list_rooms', arguments: { q: 'b' } } }] }, { content: '答え' }], seen), tools: imageTools(), now: clock().now });
+      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 90_000, 90_000]);
+    });
+
+    it('画像の後でも全体の枠 (最後の分を引いた残り) より長くしない', async () => {
+      const c = clock();
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      await runLocalLoop({ system: 's', request: 'q', port: scripted([mediaCall, { content: '答え' }], seen, c, 100_000), tools: imageTools(), now: c.now });
+      expect(seen[1].timeoutMs).toBe(110_000);   // 残り 140 秒から最後の分 30 秒を引く
+    });
+
+    it('画像の直後に手数が尽きたら、最後の 1 回 (画像も読む) を長く待つ', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      const r = await runLocalLoop({ system: 's', request: 'q', maxSteps: 1, port: scripted([mediaCall, { content: 'まとめ' }], seen), tools: imageTools(), now: clock().now });
+      expect(seen[1].tools).toEqual([]);
+      expect(seen[1].timeoutMs).toBe(180_000);
+      expect(r.answer).toBe('まとめ');
+    });
+
+    it('画像を読み終えた後の最後の 1 回は 90 秒のまま', async () => {
+      const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
+      await runLocalLoop({ system: 's', request: 'q', maxSteps: 2, port: scripted([mediaCall, roomsCall, { content: 'まとめ' }], seen), tools: imageTools(), now: clock().now });
+      expect(seen.map((s) => s.timeoutMs)).toEqual([180_000, 180_000, 90_000]);
+    });
+  });
+
   describe('★ 12-21 answerNudge: 答えを機械で見て、1 回だけ書き直しを頼む (終礼・夕礼のすり替え。書き添えを Gemma が読み流した)', () => {
     it('返した文があれば、答えの代わりにその文を足して続け、書き直しを答えにする (1 回だけ)', async () => {
       const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];

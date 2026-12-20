@@ -56,7 +56,9 @@ export interface LoopOptions {
   /**
    * ★ 12-21 最初の 1 回だけの時間切れ (既定 180 秒)。最初は依頼の全部 (DB の一覧などで 1.3 万トークン) をモデルが読み込むので
    * 50〜64 秒かかり、90 秒では 12-20 に 2 回切れた。2 回目からは読み込み済みの分が使い回されるので stepTimeoutMs のまま。
-   * 全体の枠 (budgetMs から最後の分を引いた残り) より長くはしない
+   * 全体の枠 (budgetMs から最後の分を引いた残り) より長くはしない。
+   * ★ 12-21 道具が画像を添えた次の 1 回 (最後の道具なしの 1 回も) もこの長さ。画像を読むのも新しい読み込みで、
+   * 12-21 N6 は画像 3 枚の次の 1 回が 90 秒で切れた (1 回目は 12 秒)
    */
   firstStepTimeoutMs?: number;
   maxToolChars?: number;
@@ -120,6 +122,14 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   let beforeFix: string | null = null;
   let acceptFix: ((rewrite: string) => boolean) | null = null;
   let answerNudged = false;
+  /** ★ 12-21 直前の手で画像を添えた (次のモデルの 1 回は画像を読み込むので firstStepTimeoutMs まで待つ) */
+  let imagesPending = false;
+  /** 次の 1 回の時間切れ: 最初の 1 回と画像を添えた次の 1 回は長く、ほかは stepTimeoutMs。どれも cap (残りの枠) より長くしない */
+  const nextTimeout = (first: boolean, cap: number) => {
+    const ms = first || imagesPending ? firstStepTimeoutMs : stepTimeoutMs;
+    imagesPending = false;
+    return Math.max(Math.min(ms, cap), 1_000);
+  };
 
   const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
     const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), tools: [] };
@@ -139,7 +149,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     if (k) return k;
     messages.push({ role: 'user', content: FINAL_ASK });
     try {
-      const r = await o.port.chat(messages, [], Math.max(Math.min(stepTimeoutMs, left()), 1_000));
+      const r = await o.port.chat(messages, [], nextTimeout(false, left()));
       record(steps.length + 1, r, true);
       return { answer: text(r.message.content), stopped, steps, messages };
     } catch (err) {
@@ -152,7 +162,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     if (n > 1 && room <= 0) return finalAnswer('time');
     let r;
     try {
-      r = await o.port.chat(messages, o.tools.specs, Math.max(Math.min(n === 1 ? firstStepTimeoutMs : stepTimeoutMs, room), 1_000));
+      r = await o.port.chat(messages, o.tools.specs, nextTimeout(n === 1, room));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return keptResult('answer', msg) ?? { answer: null, stopped: 'error', steps, messages, error: msg };
@@ -232,7 +242,10 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         s.tools.push({ name, ok: true, chars: out.length, args, head: out.slice(0, 300) });
         messages.push({ role: 'tool', tool_name: name, content: cut });
         const imgs = o.tools.takeImages?.() ?? [];
-        if (imgs.length) messages.push({ role: 'user', content: `(ハーネスから: 道具「${name}」が返した画像 ${imgs.length} 枚を添えます。中身を読んで答えに使ってください)`, images: imgs });
+        if (imgs.length) {
+          messages.push({ role: 'user', content: `(ハーネスから: 道具「${name}」が返した画像 ${imgs.length} 枚を添えます。中身を読んで答えに使ってください)`, images: imgs });
+          imagesPending = true;
+        }
       } catch (err) {
         s.tools.push({ name, ok: false, args });
         messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」が失敗しました: ${err instanceof Error ? err.message : String(err)}` });
