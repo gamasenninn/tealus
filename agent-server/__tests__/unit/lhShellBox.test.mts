@@ -806,6 +806,22 @@ describe('★ 12-20 小野さん「A」: 対話の CLI では置き場を会話�
   });
 });
 
+describe('★ 12-20 スキルの段階 1 の測り: 道具の説明から 2 文を外す形 (docs/18 §4.10)', () => {
+  test('外すのは PDF の字・式の 2 文だけ (ほかの説明は残る)。既定は今のまま', async () => {
+    expect(SPEC_FOR_TEST.description).toContain('IPAexG');
+    expect(SPEC_FOR_TEST.description).toContain('=SUM(B2:B6)');
+    expect(SPEC_FOR_TEST.descriptionNoHints).not.toContain('add_font');
+    expect(SPEC_FOR_TEST.descriptionNoHints).not.toContain('=SUM(B2:B6)');
+    expect(SPEC_FOR_TEST.descriptionNoHints).toContain('グラフの字は最初から日本語の字');
+    expect(SPEC_FOR_TEST.descriptionNoHints).toContain('put_file_in_work');
+    const base = { specs: [], call: async () => '' } as unknown as Bridge;
+    const on = withShell(base, { ws: opened() });
+    const off = withShell(base, { ws: opened(), specHints: false });
+    expect(on.specs[0].function.description).toBe(SPEC_FOR_TEST.description);
+    expect(off.specs[0].function.description).toBe(SPEC_FOR_TEST.descriptionNoHints);
+  });
+});
+
 describe('★ 12-20 監査 4 周目', () => {
   test('★ 前の問いで出したファイル (変えていない) は kept に返し、答えに名前が出ても「出来ていません」と言わない', async () => {
     const ws = opened();

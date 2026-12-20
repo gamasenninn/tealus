@@ -91,6 +91,21 @@ describe('runOnce', () => {
     expect(seen).toEqual([[AS, { localRun: false }], [AS, { userToken: 'JWT', localRun: true }]]);
   });
 
+  it('★ 12-20 スキル: 部屋の ID・作業場所・人の問いを引数で渡し、記録には名前などだけを残す (本文は写さない)', async () => {
+    const got: unknown[] = [];
+    const skills = { used: [{ name: 'pdf-ja', scope: 'global' as const, sha256: 'h'.repeat(64), mtime: '2026-12-20T06:00:00.000Z', hits: ['pdf'] }], dropped: [], broken: [] };
+    const runLocal: RunDeps['runLocal'] = async (a) => { got.push({ roomId: a.roomId, workspacePath: a.workspacePath, questions: a.questions }); return { answer: 'A', loop: { answer: 'A', stopped: 'answer', steps: [], messages: [] }, model: 'm', refused: [], skills } as unknown as Awaited<ReturnType<NonNullable<RunDeps['runLocal']>>>; };
+    const r1 = await runOnce({ ...args, local: true }, deps({ runLocal }).d);
+    await runOnce({ ...args, local: true }, deps({ runLocal }).d, { questions: ['前の問い', '今回'] });
+    expect(got).toEqual([
+      { roomId: ROOM, workspacePath: path.join(ws, 'agent', ROOM), questions: ['今日は何日?'] },
+      { roomId: ROOM, workspacePath: path.join(ws, 'agent', ROOM), questions: ['前の問い', '今回'] },
+    ]);
+    expect(r1.skills?.used[0].name).toBe('pdf-ja');
+    const meta = JSON.parse(fs.readFileSync(path.join(r1.recordDir, 'meta.json'), 'utf8'));
+    expect(meta.local.skills).toEqual(skills);
+  });
+
   it('★ --as の人が部屋のメンバーでなければ走らない', async () => {
     const { d, calls } = deps({ isRoomMember: async () => false });
     await expect(runOnce(args, d)).rejects.toThrow(/メンバー/);

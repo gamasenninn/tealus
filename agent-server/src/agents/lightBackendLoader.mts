@@ -55,6 +55,8 @@ export interface LightBackendArgs {
   knowledge?: boolean;
   /** そのうち社内 DB 用の表 (organon) も載せるか。書かなければ載せる。v2 だけが見る */
   dbKnowledge?: boolean;
+  /** ★ 12-20 LH のスキル (docs/18 §4.10): 頼んだ人が書いた問い (組み立てる前の素の文)。スキルを選ぶのに使う。v2 は見ない */
+  question?: string;
 }
 
 // method シグネチャとして定義し、抽出することで bivariant な引数チェックにする

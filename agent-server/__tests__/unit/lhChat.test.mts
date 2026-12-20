@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import {
-  historyBlock, composePrompt, parseLine, toolLine, freeName, defuseMentions, postText, chatMain,
+  historyBlock, composePrompt, parseLine, toolLine, freeName, defuseMentions, postText, chatMain, skillQuestions, skillsText,
   HISTORY_TURNS, HISTORY_TOTAL_CHARS, type ChatDeps, type Turn, type TurnResult,
 } from '../../src/lh/chat.mts';
 import type { CliState } from '../../src/lh/cliAuth.mts';
@@ -182,6 +182,37 @@ describe('chatMain', () => {
       const h = harness({ lines: ['表を作って', '/new', '/exit'] });
       expect(await chatMain(h.d)).toBe(0);
       expect(h.runs).toEqual(['表を作って']);
+    });
+  });
+
+  describe('★ 12-20 スキル (docs/18 §4.10)', () => {
+    it('スキルを選ぶ問いは、前の問い (6 回まで) + 今回だけ。AI の答えは入れない', () => {
+      const turns = Array.from({ length: 8 }, (_, i) => ({ q: `問${i}`, a: 'Excel で作りました' }));
+      expect(skillQuestions(turns, '今回')).toEqual(['問2', '問3', '問4', '問5', '問6', '問7', '今回']);
+    });
+
+    it('run に問いを渡す', async () => {
+      const seen: string[][] = [];
+      const h = harness({ run: async (a) => { seen.push(a.questions); return { answer: 'Excel を作りました', files: [], skippedFiles: [], recordDir: '/r' }; }, lines: ['表を作って', 'じゃあ先月も', '/exit'] });
+      await chatMain(h.d);
+      expect(seen).toEqual([['表を作って'], ['表を作って', 'じゃあ先月も']]);
+    });
+
+    it('/skills: 使える物・使えない物・直前に使った物', async () => {
+      const h = harness({
+        run: async () => ({ answer: 'a', files: [], skippedFiles: [], recordDir: '/r', skills: { used: [{ name: 'pdf-ja', scope: 'global', hits: ['pdf'] }], dropped: [] } }),
+        lines: ['PDF にして', '/skills', '/exit'],
+      });
+      h.d.listSkills = () => ({ enabled: true, skills: [{ name: 'pdf-ja', scope: 'global', description: 'PDF の字', mtime: '2026-12-20T06:00:00.000Z', hasQuestions: false, when: ['pdf'] }], broken: [{ name: 'bad', scope: 'room', reason: '頭がありません' }] });
+      await chatMain(h.d);
+      const t = h.said.join(String.fromCharCode(10));
+      expect(t).toContain('pdf-ja [全部の部屋] PDF の字 (★ 測る問いが無い)');
+      expect(t).toContain('bad [この部屋] 頭がありません');
+      expect(t).toContain('直前の答えで使ったスキル: pdf-ja (当たった言葉: pdf)');
+    });
+
+    it('/skills: 切ってあるときはそう言う', () => {
+      expect(skillsText({ enabled: false, skills: [], broken: [] }, undefined)).toContain('切ってあります');
     });
   });
 

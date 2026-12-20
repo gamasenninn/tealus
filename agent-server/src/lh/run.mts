@@ -79,7 +79,7 @@ export interface RunDeps {
   /** 試験用: 枠を差し替える */
   stageLimits?: StagedLimits;
   /** ★ 12-18 --local: ③ を手元のモデルで。鍵の URL (中継) と借りた道具 (読むだけの dbhub) を渡す */
-  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; onToolCall?: (name: string, args: Record<string, unknown>) => void; workspace?: Workspace }) => Promise<LocalRunResult>;
+  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; onToolCall?: (name: string, args: Record<string, unknown>) => void; workspace?: Workspace; roomId?: string; workspacePath?: string; questions?: string[] }) => Promise<LocalRunResult>;
   /** ① ④ のモデルの口 (道具なし)。--stages のときだけ使う */
   ask: (workingDirectory: string) => Ask;
   recordRoot: string;
@@ -87,9 +87,9 @@ export interface RunDeps {
 }
 
 /** ★ 12-20 対話の CLI (docs/18 §5.4) が使う: 道具を呼ぶ前の知らせ (--local のときだけ) */
-export interface RunHooks { onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (--local のときだけ使う) */ workspace?: Workspace }
+export interface RunHooks { onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (--local のときだけ使う) */ workspace?: Workspace; /** ★ 12-20 スキルを選ぶ人の問い (CLI は前の問い + 今回。無ければ --prompt だけ) */ questions?: string[] }
 
-export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): Promise<{ answer: string | null; recordDir: string; posts: Post[]; files: OutputFile[]; skippedFiles: string[] }> {
+export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): Promise<{ answer: string | null; recordDir: string; posts: Post[]; files: OutputFile[]; skippedFiles: string[]; skills?: LocalRunResult['skills'] }> {
   let key: { url: string };
   try {
     key = await d.fetchKey(args.as, { ...(args.userToken ? { userToken: args.userToken } : {}), localRun: args.local === true });
@@ -159,7 +159,7 @@ export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): 
   let local: LocalRunResult | undefined;
   if (args.local) {
     if (!d.runLocal) throw new Error('--local の口がありません');
-    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge, ...(hooks.onToolCall ? { onToolCall: hooks.onToolCall } : {}), ...(hooks.workspace ? { workspace: hooks.workspace } : {}) });
+    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge, ...(hooks.onToolCall ? { onToolCall: hooks.onToolCall } : {}), ...(hooks.workspace ? { workspace: hooks.workspace } : {}), roomId: args.room, workspacePath, questions: hooks.questions ?? [args.prompt] });
     answer = local.answer;
     for (const s of local.loop.steps) for (const t of s.tools) tools.push({ run: 1, kind: 'local', name: t.name, ok: t.ok });
     if (answer) await output.pushMessage(args.room, answer);
@@ -213,12 +213,14 @@ export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): 
       steps: local.loop.steps,
       ...(local.check ? { check: local.check } : {}),
       ...(local.added ? { added: local.added } : {}),
+      ...(local.skills ? { skills: local.skills } : {}),   // ★ 12-20 名前・sha256・更新時刻・当たった言葉だけ (本文は写さない)
+      ...(local.specHints === false ? { specHints: false } : {}),   // ★ 12-20 測りの形 ③ の印 (監査 8 周目)
     } } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
     tools,
     posts,
   }, null, 2));
-  return { answer, recordDir, posts, files: local?.files ?? [], skippedFiles: local?.skippedFiles ?? [] };
+  return { answer, recordDir, posts, files: local?.files ?? [], skippedFiles: local?.skippedFiles ?? [], ...(local?.skills ? { skills: local.skills } : {}) };
 }
 
 /** 本物の部品をつないだ依存 (重い部品は走らせるときだけ読む) */

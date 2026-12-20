@@ -20,10 +20,12 @@ import { splitMessage } from '../lib/splitMessage.mts';
 import { logger } from '../lib/logger.mts';
 import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
 
-export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (作るのも消すのも呼んだ側、docs/18 §5.4) */ workspace?: import('./shellBox.mts').Workspace }
+export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (作るのも消すのも呼んだ側、docs/18 §5.4) */ workspace?: import('./shellBox.mts').Workspace;
+  /** ★ 12-20 スキル (docs/18 §4.10): 部屋の ID・作業場所・人が書いた問い。どれも引数で受ける (依頼の文から拾わない)。questions が無ければスキルは使わない */
+  roomId?: string; workspacePath?: string; questions?: string[] }
 
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
-export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, workspace }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, workspace, roomId, workspacePath, questions }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
@@ -39,9 +41,18 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   const box = env.LH_LOCAL_SHELL === '1' ? await import('./shellBox.mts') : null;
   const ws = box ? (workspace ?? box.newWorkspace()) : null;
   const state = { ran: 0, removeFailed: false };
+  // ★ 12-20 スキル (docs/18 §4.10、LH_LOCAL_SKILLS=1 のときだけ。測るまで既定 OFF)。読むのは依頼のたび
+  const sk = env.LH_LOCAL_SKILLS === '1' && questions?.length ? await import('./skills.mts') : null;
+  const skillSet = sk ? sk.loadSkills({ ...(roomId ? { roomId } : {}), ...(workspacePath ? { workspacePath } : {}) }) : null;
+  const picked = sk && skillSet ? sk.chooseSkills(skillSet, questions ?? []) : null;
+  const skills = sk && skillSet && picked ? { used: sk.skillRecords(picked.chosen), dropped: picked.dropped, broken: skillSet.broken } : undefined;
+  for (const b of skillSet?.broken ?? []) logger.warn(`[LH] 使えないスキル ${b.scope}:${b.name}: ${b.reason}`);
   try {
-    const r = await runLocalAnswer({
+    const r0 = await runLocalAnswer({
       request,
+      ...(sk && picked?.chosen.length ? { skills: { block: sk.skillsBlock(picked.chosen), names: picked.chosen.map((c) => c.skill.name) } } : {}),
+      // ★ 12-20 段階 1 の測り (docs/18 §4.10): 道具の説明の文 (PDF の字・式) を外す形 (LH_SKILLS_NO_SPEC_HINTS=1)
+      ...(env.LH_SKILLS_NO_SPEC_HINTS === '1' ? { specHints: false } : {}),
       port,
       ...(onToolCall ? { onToolCall } : {}),
       check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
@@ -75,6 +86,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
         }
       },
     });
+    const r = { ...r0, ...(skills ? { skills } : {}), ...(env.LH_SKILLS_NO_SPEC_HINTS === '1' ? { specHints: false as const } : {}) };
     // ★ 監査 1 周目: 箱を 1 回も動かしていない便には何もしない (ふつうの問いの答えに「出来ていません」を付けない)
     if (!box || !ws || state.ran === 0) return r;
     // ★ 箱を止められなかった便のファイルは出さない (まだ書いている途中かもしれない)
@@ -153,7 +165,7 @@ async function realDeps(): Promise<LhBackendDeps> {
 
 /** 差し替え口 'lh' の形 (LightBackendArgs + 出口) */
 export async function processLightLH(args: LightBackendArgs & { output?: LhOutput }, deps?: LhBackendDeps): Promise<string | null> {
-  const { roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true } = args;
+  const { roomId, prompt, workspacePath, suppressAutoPost = false, knowledge = true, dbKnowledge = true, question } = args;
   let out: LhOutput;
   if (args.output) out = args.output;
   else {
@@ -165,7 +177,8 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
     const d = deps ?? await realDeps();
     const requesterId = d.requester();
     if (!requesterId) throw new Error('頼んだ人が分からないので走らせません');
-    const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge });
+    // ★ 12-20 スキル: 部屋の ID・作業場所・素の問いは引数で渡す (依頼の文から拾わない、docs/18 §4.10)
+    const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge, roomId, ...(workspacePath ? { workspacePath } : {}), ...(question ? { questions: [question] } : {}) });
     const answer = r.answer?.trim() ? r.answer : null;
     logger.info(`[LH] room=${roomId} model=${r.model} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars`);
     // ★ 委譲 (部屋に出さない) ではファイルも出さない。答えにはそう書き添える (監査 1 周目の任意 5)

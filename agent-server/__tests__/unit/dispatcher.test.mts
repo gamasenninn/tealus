@@ -239,6 +239,11 @@ describe('Dispatcher', () => {
         expect(lh().mock.calls[0][0].prompt).toContain('売上をまとめて');
       });
 
+      test('★ 12-20 スキル: 人が書いた素の問い (名指しを外した文) を question で渡す', async () => {
+        await dispatch({ message: { id: 'm1', content: '@アシスタント 売上をまとめて', sender: { id: 'user1' } }, room, agentId: 'agent1', agentName: 'アシスタント' });
+        expect(lh().mock.calls[0][0].question).toBe('売上をまとめて');
+      });
+
       test('★ /deep は断る (外の AI を呼ばない)', async () => {
         const botApi = require('../../src/lib/botApi');
         await dispatch({ message: { id: 'm1', content: '@アシスタント /deep 設計して', sender: { id: 'user1' } }, room, agentId: 'agent1', agentName: 'アシスタント' });

@@ -530,12 +530,21 @@ const SPEC = {
     parameters: { type: 'object', properties: { code: { type: 'string', description: 'Python の台本の全文' } }, required: ['code'] },
   },
 };
+/**
+ * ★ 12-20 スキルの段階 1 の測り (docs/18 §4.10): 道具の説明から、スキルに移せる 2 文 (PDF の字・式) を外した形。
+ * 外すのは (a) 説明の文だけ。(b) formulaNotes・(c) PDF_NO_GLYPH の書き添えは残す
+ */
+export const SPEC_HINT_SENTENCES = [
+  'PDF の日本語は fpdf2 で add_font("IPAexG", fname="/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf") してから使う。',
+  '表の合計などを式にするときは openpyxl でセルに "=SUM(B2:B6)" のような文字を入れる (pandas の to_excel では値になる)。',
+];
+const SPEC_NO_HINTS = { ...SPEC, function: { ...SPEC.function, description: SPEC_HINT_SENTENCES.reduce((d, h) => d.replace(h, ''), SPEC.function.description) } };
 /** 箱の中の日本語の字のファイル (PDF に使う) */
 const IPAEX_TTF = '/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf';
 /** fpdf2 が「この字はその字体に無い」で落ちたときの文 */
 const PDF_NO_GLYPH = /FPDFUnicodeEncodingException|outside the range of characters supported by the font/;
 /** テストが道具の説明と数える台本を見るため */
-export const SPEC_FOR_TEST = { description: SPEC.function.description, inspect: INSPECT };
+export const SPEC_FOR_TEST = { description: SPEC.function.description, inspect: INSPECT, descriptionNoHints: SPEC_NO_HINTS.function.description };
 
 /**
  * ★ 12-19 案 C (小野さん「A,B,C とも」): 依頼が「式で」作ってほしいと言っているか。10 問の 4 で Gemma 26B が「式で」を落として値だけを書いた。
@@ -638,13 +647,13 @@ export interface ShellState { ran: number; removeFailed: boolean }
 function cut(s: string, n: number): string { return s.length > n ? `${s.slice(0, n)}\n…(${s.length - n} 字を省いた)` : s; }
 
 /** 橋にシェルの道具 run_python を足す (③ にだけ渡す。run_python は橋に渡さず箱で動かす)。置き場は最初の 1 回で開く */
-export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; /** ★ 案 C: 依頼が「式で」と言っている */ wantFormula?: boolean; state?: ShellState }): Bridge {
+export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; /** ★ 案 C: 依頼が「式で」と言っている */ wantFormula?: boolean; state?: ShellState; /** ★ 12-20 false なら説明の 2 文を外す (スキルの測り) */ specHints?: boolean }): Bridge {
   let step = 0;
   const lim = o.limits ?? DEFAULT_LIMITS;
   const docker = o.docker ?? realDocker;
   return {
     ...bridge,
-    specs: [...bridge.specs, SPEC],
+    specs: [...bridge.specs, o.specHints === false ? SPEC_NO_HINTS : SPEC],
     async call(name, args) {
       if (name !== 'run_python') return bridge.call(name, args);
       const code = typeof args.code === 'string' ? args.code : '';

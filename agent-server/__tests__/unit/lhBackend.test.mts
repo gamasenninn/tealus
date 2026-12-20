@@ -25,6 +25,15 @@ function setup(over: Partial<LhBackendDeps> = {}) {
 }
 
 describe('processLightLH', () => {
+  it('★ 12-20 スキル: 部屋の ID・作業場所・素の問いを引数で渡す (依頼の文からは拾わない)', async () => {
+    const s = setup();
+    await processLightLH({ roomId: 'room-1', prompt: '組み立てた依頼', workspacePath: '/w/agent/room-1', question: '請求書を PDF で', output: s.output }, s.deps);
+    expect(s.calls[0]).toMatchObject({ roomId: 'room-1', workspacePath: '/w/agent/room-1', questions: ['請求書を PDF で'] });
+    const t = setup();
+    await processLightLH({ roomId: 'room-1', prompt: '組み立てた依頼', workspacePath: '/w', output: t.output }, t.deps);
+    expect(t.calls[0].questions).toBeUndefined();   // 素の問いが無ければスキルは選ばない
+  });
+
   it('答えを部屋に出し、頼んだ人の鍵で道具を開く。途中表示は最後に空へ戻す', async () => {
     const s = setup();
     const r = await processLightLH({ roomId: 'room-1', prompt: '依頼', workspacePath: '/w', output: s.output }, s.deps);

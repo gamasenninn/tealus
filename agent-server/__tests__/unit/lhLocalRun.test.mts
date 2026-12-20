@@ -117,6 +117,15 @@ describe('runLocalAnswer', () => {
     expect(seen[0][0].content.endsWith('## 業務 DB の手引き')).toBe(true);
   });
 
+  it('★ 12-20 スキル: 選ばれた本文を依頼の後ろ (指示の前) に足し、記録に名前を残す', async () => {
+    const seen: ChatMessage[][] = [];
+    const port: ModelPort = { model: 'm', async chat(m) { seen.push(m); return { message: { role: 'assistant', content: 'a' }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+    const r = await runLocalAnswer({ request: '<<依頼>>', port, openBridge: async () => bridge(), skills: { block: '<<スキルの本文>>', names: ['pdf-ja'] } });
+    const c = seen[0][0].content;
+    expect(c.startsWith('<<依頼>><<スキルの本文>>')).toBe(true);
+    expect(r.added).toContain('スキル pdf-ja');
+  });
+
   it('★ モデルの口が投げても道具の子は閉じる', async () => {
     const port: ModelPort = { model: 'm', async chat() { throw new Error('落ちた'); } };
     const b = bridge();

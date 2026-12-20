@@ -11,6 +11,7 @@ import {
 } from './cliAuth.mts';
 import { restrictDir, type Workspace } from './shellBox.mts';
 import { runOnce, defaultDeps } from './run.mts';
+import * as skillsMod from './skills.mts';
 
 export async function chatReal(): Promise<number> {
   const config = await import('../config.mts');
@@ -59,9 +60,14 @@ export async function chatReal(): Promise<number> {
     login: (server) => browserLogin(server, { fetch: fetchFn, open: openBrowser, say: (l) => process.stdout.write(`${l}\n`) }),
     whoami: (server, token) => whoami(server, token, fetchFn),
     rooms: (server, token) => listMyRooms(server, token, fetchFn),
-    run: async ({ room, user, token, prompt, onTool }) => {
-      const r = await runOnce({ room: room.id, as: user.id, asName: user.display_name, local: true, prompt, userToken: token }, deps, { onToolCall: (name) => onTool(name), ...(currentWs() ? { workspace: currentWs()! } : {}) });
-      return { answer: r.answer, files: r.files, skippedFiles: r.skippedFiles, recordDir: r.recordDir };
+    run: async ({ room, user, token, prompt, onTool, questions }) => {
+      const r = await runOnce({ room: room.id, as: user.id, asName: user.display_name, local: true, prompt, userToken: token }, deps, { onToolCall: (name) => onTool(name), questions, ...(currentWs() ? { workspace: currentWs()! } : {}) });
+      return { answer: r.answer, files: r.files, skippedFiles: r.skippedFiles, recordDir: r.recordDir, ...(r.skills ? { skills: { used: r.skills.used.map((u) => ({ name: u.name, scope: u.scope, hits: u.hits })), dropped: r.skills.dropped } } : {}) };
+    },
+    // ★ 12-20 /skills (docs/18 §4.10): 読むのは打つたび
+    listSkills: (room) => {
+      const l = skillsMod.loadSkills({ roomId: room.id, workspacePath: deps.workspacePathFor(room.id) });
+      return { enabled: process.env.LH_LOCAL_SKILLS === '1', broken: l.broken, skills: l.skills.map((s) => ({ name: s.name, scope: s.scope, description: s.description, mtime: s.mtime, hasQuestions: s.hasQuestions, when: s.when })) };
     },
     isMember: (room, user) => botApi.isRoomMember(room.id, user.id),
     postMessage: async (room, text) => { await botApi.pushMessage(room.id, text); },

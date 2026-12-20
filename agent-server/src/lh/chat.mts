@@ -46,7 +46,7 @@ export function composePrompt(turns: Turn[], q: string): string {
 }
 
 export type Line = { kind: 'empty' } | { kind: 'ask'; text: string } | { kind: 'cmd'; name: string; arg: string };
-export const COMMANDS = ['help', 'room', 'new', 'post', 'login', 'logout', 'exit'] as const;
+export const COMMANDS = ['help', 'room', 'new', 'post', 'skills', 'login', 'logout', 'exit'] as const;
 
 export function parseLine(raw: string): Line {
   const s = raw.trim();
@@ -96,7 +96,34 @@ export function postText(userName: string, q: string, answer: string): string {
   return defuseMentions(`(${userName} さんが CLI で LH に聞いた答え)\n問: ${q1}\n\n${answer}`);
 }
 
-export interface TurnResult { answer: string | null; files: OutputFile[]; skippedFiles: string[]; recordDir: string }
+/** ★ 12-20 スキル (docs/18 §4.10): 使った物 (名前・範囲・当たった言葉)。本文は入れない */
+export interface TurnSkills { used: Array<{ name: string; scope: 'room' | 'global'; hits: string[] }>; dropped: string[] }
+export interface TurnResult { answer: string | null; files: OutputFile[]; skippedFiles: string[]; recordDir: string; skills?: TurnSkills }
+/** /skills で見せる物 */
+export interface SkillListing { skills: Array<{ name: string; scope: 'room' | 'global'; description: string; mtime: string; hasQuestions: boolean; when: string[] }>; broken: Array<{ name: string; scope: 'room' | 'global'; reason: string }>; enabled: boolean }
+
+/** ★ 12-20 スキルを選ぶ人の問い: この起動の前の問い (会話の持ち越しと同じ 6 回まで) + 今回。AI の答えは入れない */
+export function skillQuestions(turns: Turn[], current: string): string[] {
+  return [...turns.slice(-HISTORY_TURNS).map((t) => t.q), current];
+}
+const SCOPE_LABEL = { room: 'この部屋', global: '全部の部屋' } as const;
+/** /skills の文 */
+export function skillsText(l: SkillListing, last: TurnSkills | undefined): string {
+  const lines: string[] = [];
+  if (!l.enabled) lines.push('(スキルは切ってあります。LH_LOCAL_SKILLS=1 のときだけ使います)');
+  lines.push(l.skills.length ? '使えるスキル:' : '使えるスキルはありません。');
+  for (const s of l.skills) lines.push(`  ${s.name} [${SCOPE_LABEL[s.scope]}] ${s.description}${s.hasQuestions ? '' : ' (★ 測る問いが無い)'}
+    いつ使う: ${s.when.join(', ') || '(なし = 自動では選ばない)'}・更新 ${s.mtime}`);
+  if (l.broken.length) {
+    lines.push('使えないスキル:');
+    for (const b of l.broken) lines.push(`  ${b.name} [${SCOPE_LABEL[b.scope]}] ${b.reason}`);
+  }
+  if (last) {
+    lines.push(last.used.length ? `直前の答えで使ったスキル: ${last.used.map((u) => `${u.name} (当たった言葉: ${u.hits.join(', ')})`).join('、')}` : '直前の答えで使ったスキル: なし');
+    if (last.dropped.length) lines.push(`  字数の上限で外した物: ${last.dropped.join('、')}`);
+  }
+  return lines.join(String.fromCharCode(10));
+}
 
 export interface ChatDeps {
   say: (line: string) => void;
@@ -110,7 +137,9 @@ export interface ChatDeps {
   whoami: (server: string, token: string) => Promise<CliUser | null>;
   rooms: (server: string, token: string) => Promise<CliRoom[]>;
   /** token = 本人のログインの鍵 (鍵の口で本人を確かめてもらうため) */
-  run: (a: { room: CliRoom; user: CliUser; token: string; prompt: string; onTool: (name: string) => void }) => Promise<TurnResult>;
+  run: (a: { room: CliRoom; user: CliUser; token: string; prompt: string; onTool: (name: string) => void; /** ★ 12-20 スキルを選ぶ人の問い */ questions: string[] }) => Promise<TurnResult>;
+  /** ★ 12-20 /skills: この部屋で使えるスキル */
+  listSkills?: (room: CliRoom) => SkillListing;
   /** その人がその部屋のメンバーか (★ /post の前に確かめる。AI の名前で出すので、本人が入っていない部屋には出さない) */
   isMember: (room: CliRoom, user: CliUser) => Promise<boolean>;
   /** 部屋に文を 1 つ出す (AI の名前。本番の /lh と同じ出口) */
@@ -134,6 +163,7 @@ const HELP = [
   '  /room    部屋を選び直す',
   '  /new     会話を消して最初から',
   '  /post    直前の答え (とファイル) を部屋に出す',
+  '  /skills  この部屋で使えるスキルと、直前の答えで使ったスキル',
   '  /login   ログインし直す',
   '  /logout  ログインを消す',
   '  /exit    終わる',
@@ -230,6 +260,10 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     if (line.kind === 'cmd') {
       if (line.name === 'exit') return 0;
       if (line.name === 'help') d.say(HELP);
+      else if (line.name === 'skills') {
+        if (!d.listSkills || !state.room) d.say('スキルの一覧を出せません。');
+        else { try { d.say(skillsText(d.listSkills(state.room), last?.r.skills)); } catch (err) { d.say(`スキルを読めません: ${err instanceof Error ? err.message : String(err)}`); } }
+      }
       else if (line.name === 'new') { turns = []; last = null; await d.box?.reset(); d.say('会話を消しました。'); }
       // ★ 12-20: 部屋を替えたら箱も空にする (前の部屋の添付を次の部屋の答えに混ぜない)
       else if (line.name === 'room') { if (await chooseRoom()) { turns = []; last = null; await d.box?.reset(); } }
@@ -279,7 +313,7 @@ export async function chatMain(d: ChatDeps): Promise<number> {
       const note = await d.box?.begin();
       if (note) d.say(note);
       d.say('考えています…');
-      r = await d.run({ room: state.room!, user, token: state.token!, prompt: composePrompt(turns, line.text), onTool: (name) => d.say(`  · ${toolLine(name)}`) });
+      r = await d.run({ room: state.room!, user, token: state.token!, prompt: composePrompt(turns, line.text), questions: skillQuestions(turns, line.text), onTool: (name) => d.say(`  · ${toolLine(name)}`) });
     } catch (err) {
       d.say(`走らせられませんでした: ${err instanceof Error ? err.message : String(err)}`);
       continue;

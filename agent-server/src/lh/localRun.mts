@@ -347,7 +347,7 @@ export async function dbWordPlaces(call: ToolCall, objects: DbObject[], words: s
   return words.map((w) => (found.get(w)!.length ? `- 「${w}」: ${found.get(w)!.join(', ')}` : `- 「${w}」: どの表の値にも出てこない`));
 }
 
-export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult; /** ★ 12-19 シェルの箱で出来たファイル (runLocalReal が取り出す) */ files?: OutputFile[]; skippedFiles?: string[] }
+export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult; /** ★ 12-19 シェルの箱で出来たファイル (runLocalReal が取り出す) */ files?: OutputFile[]; skippedFiles?: string[]; /** ★ 12-20 スキル (docs/18 §4.10): 使った物 (名前・sha256・更新時刻・当たった言葉)・予算で落とした物・使えない物。本文は入れない */ skills?: { used: import('./skills.mts').SkillRecord[]; dropped: string[]; broken: import('./skills.mts').BrokenSkill[] }; /** ★ 12-20 測りの形の印: 道具の説明の 2 文を外した */ specHints?: false }
 
 export async function runLocalAnswer(o: {
   request: string;
@@ -361,6 +361,10 @@ export async function runLocalAnswer(o: {
   check?: boolean;
   /** ★ 12-18: 依頼の言葉が出てこない投稿だと知らせる (wordNote) */
   wordNote?: boolean;
+  /** ★ 12-20 スキル (docs/18 §4.10): ハーネスが選んだやり方。依頼の後ろに足す */
+  skills?: { block: string; names: string[] };
+  /** ★ 12-20 段階 1 の測り: false なら道具の説明から PDF の字・式の文を外す */
+  specHints?: boolean;
   /** ★ 12-18: 部屋の目録を依頼の後ろに足す (roomInventory) */
   inventory?: boolean;
   /** ★ 12-19: 目がある (画像を見せる)。指示を替え、画像の依頼では get_message_media を促す */
@@ -379,7 +383,7 @@ export async function runLocalAnswer(o: {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();
   const withCalc = o.calculator ? withCalculator(opened) : opened;
-  const withBox = o.shell ? withShell(withCalc, { ...o.shell, wanted: wantedKinds(askOrAll(o.request)), wantFormula: wantsFormula(askOrAll(o.request)) }) : withCalc;
+  const withBox = o.shell ? withShell(withCalc, { ...o.shell, ...(o.specHints === false ? { specHints: false } : {}), wanted: wantedKinds(askOrAll(o.request)), wantFormula: wantsFormula(askOrAll(o.request)) }) : withCalc;
   const boxRoom = /現在のルーム ID: (\S+)/.exec(o.request)?.[1];
   const bridge = o.shell?.keyUrl && boxRoom ? withRoomFiles(withBox, { keyUrl: o.shell.keyUrl, roomId: boxRoom, ws: o.shell.ws, replyTo: replyTargetId(o.request) }) : withBox;
   try {
@@ -407,6 +411,11 @@ export async function runLocalAnswer(o: {
       const places = await dbWordPlaces(call, objects, requestedWords(o.request).filter((w) => !DB_ASK_WORDS.has(w)));
       added.push(...places.map((p) => `言葉の場所 ${p}`));
       if (places.length) request += `\n\n## 依頼の言葉が DB のどこにあるか (ハーネスが数えた。値に含む件数)\n件数のある表・列から引くこと。どこにも無い言葉は、その名前の列や値が無いということ\n${places.join('\n')}`;
+    }
+    // ★ 12-20 スキル: 依頼の後ろに足す (③ は instructionsAfterRequest の形。小さいモデルは後ろの方が効いた、12-18)
+    if (o.skills?.block) {
+      request += o.skills.block;
+      added.push(...o.skills.names.map((n) => `スキル ${n}`));
     }
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),

@@ -473,7 +473,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
     await updateStatus(agentId, roomId, 'processing');
     try {
       const lightReq = await assembleLightRequest({ roomId, message, userPrompt: lo.prompt, workspacePath: context.workspace_path });
-      await processLightLH({ roomId, prompt: lightReq.prompt, workspacePath: context.workspace_path, agentId, knowledge: lightReq.knowledge, dbKnowledge: lightReq.dbKnowledge });
+      await processLightLH({ roomId, prompt: lightReq.prompt, workspacePath: context.workspace_path, agentId, knowledge: lightReq.knowledge, dbKnowledge: lightReq.dbKnowledge, question: lo.prompt });
     } finally {
       await updateStatus(agentId, roomId, 'idle');
     }
@@ -656,6 +656,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           mcpServers,
           knowledge: lightReq.knowledge,
           dbKnowledge: lightReq.dbKnowledge,
+          question: userPrompt,   // ★ 12-20 LH のスキルを選ぶ素の文 (v2 は見ない)
         });
       } finally {
         await updateStatus(agentId, roomId, 'idle');
