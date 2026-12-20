@@ -26,6 +26,8 @@ export interface LoopStep {
   final?: boolean;
   /** この手の答えを使わず、道具を呼ぶよう促した */
   nudged?: boolean;
+  /** ★ 12-20 keepIfIgnored: この手の返事を捨て、促す前の答えに戻した (捨てた返事の頭 100 字) */
+  keptAnswer?: { dropped: string };
   tools: Array<{ name: string; ok: boolean; chars?: number; args?: Record<string, unknown>; /** 結果の頭 300 字 (記録を読むため) */ head?: string }>;
 }
 
@@ -56,7 +58,7 @@ export interface LoopOptions {
    */
   nudge?: string;
   /** ★ 12-19: この道具を呼ばずに答えたら、1 つにつき 1 回だけ促す (ほかの道具を使っていても。並べた順に) */
-  requiredTools?: Array<{ name: string; nudge: string }>;
+  requiredTools?: Array<{ name: string; nudge: string; /** ★ 12-20 促しても呼ばなかったら、促す前の答えを使う (促しは「要るなら呼んで」の条件つき。返事の「承知しました」で答えを潰さない) */ keepIfIgnored?: boolean }>;
   /** 促す回数の上限 (既定 1)。12-18 local 2 回目: 1 回目の促しに「検索します」と書くだけで呼ばない便が 10 問中 4 問 */
   maxNudges?: number;
   /**
@@ -97,6 +99,8 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const calledNames = new Set<string>();
   const requiredNudged = new Set<string>();
   const called = new Set<string>();
+  /** ★ 12-20 keepIfIgnored の促しの前の答え (その道具を呼ばずに次も答えたら、こちらを答えにする) */
+  let kept: { name: string; answer: string } | null = null;
 
   const record = (n: number, r: { seconds: number; promptTokens: number; outputTokens: number; truncatedSuspect: boolean }, final = false): LoopStep => {
     const s: LoopStep = { step: n, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, truncatedSuspect: r.truncatedSuspect, ...(final ? { final } : {}), tools: [] };
@@ -105,7 +109,13 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   };
   const text = (s: string) => (s.trim() ? s.trim() : null);
 
+  /** ★ 監査 11 周目: 促しのあとで時間・手数が尽きた / 呼び出しが落ちたときは、促す前の答えを使う (「OK」を答えにしない) */
+  const keptResult = (stopped: 'answer' | 'steps' | 'time', error?: string): LoopResult | null =>
+    kept && text(kept.answer) ? { answer: text(kept.answer), stopped, steps, messages, ...(error ? { error } : {}) } : null;
+
   async function finalAnswer(stopped: 'answer' | 'steps' | 'time'): Promise<LoopResult> {
+    const k = keptResult(stopped);
+    if (k) return k;
     messages.push({ role: 'user', content: FINAL_ASK });
     try {
       const r = await o.port.chat(messages, [], Math.max(Math.min(stepTimeoutMs, left()), 1_000));
@@ -123,27 +133,36 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     try {
       r = await o.port.chat(messages, o.tools.specs, Math.max(Math.min(stepTimeoutMs, room), 1_000));
     } catch (err) {
-      return { answer: null, stopped: 'error', steps, messages, error: err instanceof Error ? err.message : String(err) };
+      const msg = err instanceof Error ? err.message : String(err);
+      return keptResult('answer', msg) ?? { answer: null, stopped: 'error', steps, messages, error: msg };
     }
     const s = record(n, r);
     const calls = r.message.tool_calls ?? [];
     if (!calls.length) {
+      let content = r.message.content ?? '';
+      // ★ 12-20 keepIfIgnored: 促しても呼ばなかった → 返事を捨てて促す前の答えに戻し、そのまま下の流れ (残りの促し・空なら最後の問い) に通す (監査 11 周目)
+      if (kept && !calledNames.has(kept.name)) {
+        s.keptAnswer = { dropped: content.trim().slice(0, 100) };
+        content = kept.answer;
+        kept = null;
+      }
       const req = (o.requiredTools ?? []).find((t) => !requiredNudged.has(t.name) && !calledNames.has(t.name) && known.has(t.name));
       if (req) {
         requiredNudged.add(req.name);
         s.nudged = true;
-        messages.push({ role: 'assistant', content: r.message.content ?? '' }, { role: 'user', content: req.nudge });
+        if (req.keepIfIgnored) kept = { name: req.name, answer: content };   // ★ 空の答えも持つ (戻したら下の「空なら最後の問い」に乗る)
+        messages.push({ role: 'assistant', content }, { role: 'user', content: req.nudge });
         continue;
       }
       if (o.nudge && !usedTool && nudges < (o.maxNudges ?? 1)) {
         nudges++;
         s.nudged = true;
-        messages.push({ role: 'assistant', content: r.message.content ?? '' }, { role: 'user', content: o.nudge });
+        messages.push({ role: 'assistant', content }, { role: 'user', content: o.nudge });
         continue;
       }
       // ★ 12-18: 道具のあとに空の答え (gemma4:e4b で出た) → 「ここまでで答えて」を 1 回
-      if (!text(r.message.content) && usedTool) return finalAnswer('answer');
-      return { answer: text(r.message.content), stopped: 'answer', steps, messages };
+      if (!text(content) && usedTool) return finalAnswer('answer');
+      return { answer: text(content), stopped: 'answer', steps, messages };
     }
     usedTool = true;
 
@@ -165,6 +184,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         continue;
       }
       called.add(key);
+      kept = null;   // ★ 道具が本当に走ったら、その後の答えを使う (知らない道具・同じ呼び出しのくり返しでは消さない、監査 11 周目)
       try { o.onToolCall?.(name, args); } catch { /* 知らせが落ちても進める */ }
       try {
         const raw = await o.tools.call(name, args);

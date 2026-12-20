@@ -140,9 +140,14 @@ export function wordNote(request: string): (name: string, args: Record<string, u
   };
 }
 
+/** ★ 12-20 箱があるときの画像の促し: 読む依頼なら取らせ、作る依頼なら謝らずにそのまま答えさせる */
+export const IMAGE_NUDGE_SHELL = '(ハーネスから) 依頼に画像・写真の言葉があります。部屋の画像・写真を読む依頼なら、まだ取っていないので get_message_media で取ってから答えてください (取った画像はこの AI が見られます)。画像を新しく作る依頼なら、取る物は無いので、道具を呼ばずに「OK」とだけ返してください (さっきの答えがそのまま出ます)。';
 /** ★ 12-19: 目 (LH_LOCAL_VISION) があるとき、画像の依頼で必ず呼ばせる道具と促し。指示を替えても呼ばない回があるので、ループでも 1 回促す */
-export function imageRequirement(request: string, vision: boolean): { name: string; nudge: string } | undefined {
+export function imageRequirement(request: string, vision: boolean, shell = false): { name: string; nudge: string; keepIfIgnored?: boolean } | undefined {
   if (!vision || !/画像|写真|スクショ|スクリーンショット/.test(askOrAll(request))) return undefined;
+  // ★ 12-20 シェル 10 問の 9: 「QR コードの画像を作って」でも「まだ画像を取っていません」と促し、答えが「ご指摘の通り…」の謝りに変わった。
+  //   言い方で「読む/作る」を見分けると漏れる (監査 10 周目、両方向に 12 問) ので、箱があるときは促しの文を条件つきにする (促しは 1 回だけ)
+  if (shell) return { name: 'get_message_media', nudge: IMAGE_NUDGE_SHELL, keepIfIgnored: true };
   return { name: 'get_message_media', nudge: '依頼は画像のことです。まだ画像を取っていません。get_message_media で画像を取ってから答えてください (取った画像はこの AI が見られます)。' };
 }
 
@@ -419,7 +424,7 @@ export async function runLocalAnswer(o: {
     }
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),
-      requiredTools: [imageRequirement(o.request, o.vision === true), calcRequirement(o.request, o.calculator === true, !!o.shell)].filter((t): t is { name: string; nudge: string } => !!t),
+      requiredTools: [imageRequirement(o.request, o.vision === true, !!o.shell), calcRequirement(o.request, o.calculator === true, !!o.shell)].filter((t): t is { name: string; nudge: string; keepIfIgnored?: boolean } => !!t),
       request,
       port: o.port,
       tools: bridge,
