@@ -180,7 +180,7 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
     // ★ 12-20 スキル: 部屋の ID・作業場所・素の問いは引数で渡す (依頼の文から拾わない、docs/18 §4.10)
     const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge, roomId, ...(workspacePath ? { workspacePath } : {}), ...(question ? { questions: [question] } : {}) });
     const answer = r.answer?.trim() ? r.answer : null;
-    logger.info(`[LH] room=${roomId} model=${r.model} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars`);
+    logger.info(`[LH] room=${roomId} model=${r.model} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars skills=${r.skills?.used.map((u) => u.name).join(",") || "なし"}`);   // ★ 12-20 本番でスキルが選ばれたかを記録から見る
     // ★ 委譲 (部屋に出さない) ではファイルも出さない。答えにはそう書き添える (監査 1 周目の任意 5)
     if (suppressAutoPost) return answer && r.files?.length ? `${answer}\n\n(作ったファイル ${r.files.map((f) => f.name).join('、')} は部屋に出していません)` : answer;
     if (!answer) await out.pushMessage(roomId, NO_ANSWER_MESSAGE);
