@@ -17,6 +17,8 @@ import type { OutputFile } from './shellBox.mts';
 import { splitMessage } from '../lib/splitMessage.mts';
 
 export const MAX_POST = 4_000;
+/** 部屋がこれより多ければ、名前の一部で絞ってから選ぶ */
+export const ROOM_FILTER_OVER = 15;
 
 export interface Turn { q: string; a: string }
 export const HISTORY_TURNS = 6;
@@ -105,7 +107,8 @@ export interface ChatDeps {
   login: (server: string) => Promise<{ token: string; user: CliUser }>;
   whoami: (server: string, token: string) => Promise<CliUser | null>;
   rooms: (server: string, token: string) => Promise<CliRoom[]>;
-  run: (a: { room: CliRoom; user: CliUser; prompt: string; onTool: (name: string) => void }) => Promise<TurnResult>;
+  /** token = 本人のログインの鍵 (鍵の口で本人を確かめてもらうため) */
+  run: (a: { room: CliRoom; user: CliUser; token: string; prompt: string; onTool: (name: string) => void }) => Promise<TurnResult>;
   /** その人がその部屋のメンバーか (★ /post の前に確かめる。AI の名前で出すので、本人が入っていない部屋には出さない) */
   isMember: (room: CliRoom, user: CliUser) => Promise<boolean>;
   /** 部屋に文を 1 つ出す (AI の名前。本番の /lh と同じ出口) */
@@ -173,6 +176,23 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     let rooms: CliRoom[];
     try { rooms = await d.rooms(state.server, state.token!); } catch (err) { d.say(err instanceof Error ? err.message : String(err)); return false; }
     if (!rooms.length) { d.say('入っている部屋がありません。'); return false; }
+    // ★ 12-20 小野さんの初回で 64 部屋が並んだ。多いときは名前の一部で絞ってから番号で選ぶ
+    if (rooms.length > ROOM_FILTER_OVER) {
+      const q = await d.ask(`部屋の名前の一部 (${rooms.length} 部屋。Enter で全部): `);
+      if (q === null) return false;
+      const word = q.trim().toLowerCase();
+      if (word) {
+        const hit = rooms.filter((r) => r.name.toLowerCase().includes(word));
+        if (!hit.length) { d.say(`「${q.trim()}」を名前に含む部屋がありません。`); return false; }
+        if (hit.length === 1) {
+          state.room = hit[0];
+          d.save(state);
+          d.say(`部屋: ${state.room.name}`);
+          return true;
+        }
+        rooms = hit;
+      }
+    }
     rooms.forEach((r, i) => d.say(`  ${String(i + 1).padStart(2)}. ${r.name}`));
     const raw = await d.ask('部屋の番号: ');
     if (raw === null) return false;
@@ -247,7 +267,7 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     let r: TurnResult;
     try {
       d.say('考えています…');
-      r = await d.run({ room: state.room!, user, prompt: composePrompt(turns, line.text), onTool: (name) => d.say(`  · ${toolLine(name)}`) });
+      r = await d.run({ room: state.room!, user, token: state.token!, prompt: composePrompt(turns, line.text), onTool: (name) => d.say(`  · ${toolLine(name)}`) });
     } catch (err) {
       d.say(`走らせられませんでした: ${err instanceof Error ? err.message : String(err)}`);
       continue;

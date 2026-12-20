@@ -82,6 +82,15 @@ describe('runOnce', () => {
     expect(calls.process).toBeUndefined();
   });
 
+  it('★ 12-20: 鍵の口には本人のログインの鍵を添え、手元の AI の印は --local のときだけ頼む', async () => {
+    const seen: unknown[] = [];
+    const fetchKey: RunDeps['fetchKey'] = async (id, o) => { seen.push([id, o]); return { url: 'http://127.0.0.1:4000/tealus-scoped/KEY' }; };
+    const local = { answer: 'A', loop: { answer: 'A', stopped: 'answer', steps: [], messages: [] }, model: 'm', refused: [] } as unknown as Awaited<ReturnType<NonNullable<RunDeps['runLocal']>>>;
+    await runOnce(args, deps({ fetchKey }).d);
+    await runOnce({ ...args, local: true, userToken: 'JWT' }, deps({ fetchKey, runLocal: async () => local }).d);
+    expect(seen).toEqual([[AS, { localRun: false }], [AS, { userToken: 'JWT', localRun: true }]]);
+  });
+
   it('★ --as の人が部屋のメンバーでなければ走らない', async () => {
     const { d, calls } = deps({ isRoomMember: async () => false });
     await expect(runOnce(args, d)).rejects.toThrow(/メンバー/);

@@ -16,18 +16,22 @@ import { createLhRequesterKeyRoute } from '../../src/routes/lhRequesterKey.mts';
 const TEST_USER = '11111111-1111-4111-8111-111111111111';
 const OTHER_USER = '22222222-2222-4222-8222-222222222222';
 
-function makeApp(over: { secret?: string; allowed?: string[] } = {}) {
+type Verified = { id: string; role?: string; is_bot?: boolean; must_change_password?: boolean } | null;
+function makeApp(over: { secret?: string; allowed?: string[]; verify?: (token: string) => Promise<Verified> } = {}) {
   const issued: string[] = [];
   const dryRuns: boolean[] = [];
+  const localRuns: boolean[] = [];
+  const verified: string[] = [];
   const app = express();
   app.use(express.json());
   app.use('/lh', createLhRequesterKeyRoute({
     secret: () => over.secret ?? 'aikotoba-0123456789abcdef',
     allowedUserIds: () => over.allowed ?? [TEST_USER],
-    issue: (id: string, opts: { dryRun: boolean }) => { issued.push(id); dryRuns.push(opts.dryRun); return 'tok-' + id.slice(0, 4); },
+    issue: (id: string, opts: { dryRun: boolean; localRun: boolean }) => { issued.push(id); dryRuns.push(opts.dryRun); localRuns.push(opts.localRun); return 'tok-' + id.slice(0, 4); },
     scopedBase: () => 'http://127.0.0.1:4000/tealus-scoped',
+    verifyUser: async (t: string) => { verified.push(t); return over.verify ? over.verify(t) : null; },
   }));
-  return { app, issued, dryRuns };
+  return { app, issued, dryRuns, localRuns, verified };
 }
 const post = (app: express.Express, body: unknown, headers: Record<string, string> = { 'x-lh-secret': 'aikotoba-0123456789abcdef' }) => {
   let r = request(app).post('/lh/requester-key');
@@ -97,5 +101,66 @@ describe('LH: CLI に頼んだ人の鍵を出す口', () => {
     expect((await post(app, {})).status).toBe(400);
     expect((await post(app, { user_id: 'not-a-uuid' })).status).toBe(400);
     expect(issued).toEqual([]);
+  });
+});
+
+describe('★ 12-20 小野さん「A」: 本人のログインの鍵を添えた頼みには、その本人の分だけ出す (docs/18 §9 の 9・§5.4)', () => {
+  const me = async (t: string): Promise<Verified> => (t === 'JWT-OTHER' ? { id: OTHER_USER, role: 'user', is_bot: false } : null);
+
+  it('★ 本人の鍵の持ち主が user_id と同じなら、試験の一覧に無くても出す (書かない鍵)', async () => {
+    const { app, issued, dryRuns, verified } = makeApp({ verify: me });
+    const res = await post(app, { user_id: OTHER_USER, user_token: 'JWT-OTHER' });
+    expect(res.status).toBe(200);
+    expect(issued).toEqual([OTHER_USER]);
+    expect(dryRuns).toEqual([true]);
+    expect(verified).toEqual(['JWT-OTHER']);
+  });
+
+  it('★ ほかの人の分は出さない (本人の鍵の持ち主と user_id が違う)', async () => {
+    const { app, issued } = makeApp({ verify: async () => ({ id: TEST_USER.replace('1111', '3333'), role: 'user' }) });
+    expect((await post(app, { user_id: OTHER_USER, user_token: 'JWT-X' })).status).toBe(403);
+    expect(issued).toEqual([]);
+  });
+
+  it('★ 本体が鍵を断った (null)・確かめが落ちた → 出さない', async () => {
+    const { app, issued } = makeApp({ verify: async () => null });
+    expect((await post(app, { user_id: OTHER_USER, user_token: 'JWT-BAD' })).status).toBe(403);
+    const b = makeApp({ verify: async () => { throw new Error('本体に届かない'); } });
+    expect((await post(b.app, { user_id: OTHER_USER, user_token: 'JWT-OTHER' })).status).toBe(502);   // 届かないは分ける (出さないのは同じ)
+    expect([...issued, ...b.issued]).toEqual([]);
+  });
+
+  it('★ 機械の口座・ゲストには出さない', async () => {
+    const bot = makeApp({ verify: async () => ({ id: OTHER_USER, role: 'user', is_bot: true }) });
+    expect((await post(bot.app, { user_id: OTHER_USER, user_token: 'J' })).status).toBe(403);
+    const guest = makeApp({ verify: async () => ({ id: OTHER_USER, role: 'guest', is_bot: false }) });
+    expect((await post(guest.app, { user_id: OTHER_USER, user_token: 'J' })).status).toBe(403);
+    const pw = makeApp({ verify: async () => ({ id: OTHER_USER, role: 'user', must_change_password: true }) });
+    expect((await post(pw.app, { user_id: OTHER_USER, user_token: 'J' })).status).toBe(403);
+    expect([...bot.issued, ...guest.issued, ...pw.issued]).toEqual([]);
+  });
+
+  it('★ 本人の鍵を添えても、合言葉とこのマシンの守りは同じ (先に断る・本体に聞かない)', async () => {
+    const { app, issued, verified } = makeApp({ verify: me });
+    expect((await post(app, { user_id: OTHER_USER, user_token: 'JWT-OTHER' }, { 'x-lh-secret': 'chigau-0123456789abcdef' })).status).toBe(403);
+    expect((await post(app, { user_id: OTHER_USER, user_token: 'JWT-OTHER' }, { 'x-lh-secret': 'aikotoba-0123456789abcdef', 'cf-ray': 'x' })).status).toBe(403);
+    expect(issued).toEqual([]);
+    expect(verified).toEqual([]);
+  });
+
+  it('user_token の形が違う (文字列でない・長すぎる) → 400', async () => {
+    const { app, issued } = makeApp({ verify: me });
+    expect((await post(app, { user_id: OTHER_USER, user_token: 123 })).status).toBe(400);
+    expect((await post(app, { user_id: OTHER_USER, user_token: 'x'.repeat(5000) })).status).toBe(400);
+    expect(issued).toEqual([]);
+  });
+
+  it('★ local_run: true のときだけ「手元の AI の印」つきで出す (無ければ印なし)', async () => {
+    const { app, localRuns } = makeApp({ verify: me });
+    await post(app, { user_id: TEST_USER });
+    await post(app, { user_id: TEST_USER, local_run: true });
+    await post(app, { user_id: OTHER_USER, user_token: 'JWT-OTHER', local_run: true });
+    await post(app, { user_id: TEST_USER, local_run: 'yes' });
+    expect(localRuns).toEqual([false, true, true, false]);
   });
 });

@@ -32,7 +32,7 @@ import { runStaged, type Ask, type StageLine, type StagedLimits } from './stages
 import type { LocalRunResult } from './localRun.mts';
 import type { OutputFile } from './shellBox.mts';
 
-export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noAssess?: boolean; local?: boolean; noApps?: boolean; prompt: string }
+export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noAssess?: boolean; local?: boolean; noApps?: boolean; prompt: string; /** ★ 12-20 対話の CLI: 本人のログインの鍵 (鍵の口で本人を確かめてもらう。コマンドの引数からは受けない) */ userToken?: string }
 
 export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
   let room = '', as = '', asName = '', until: string | undefined, toolsFrom: string | undefined, stages = false, noAssess = false, local = false, noApps = false;
@@ -63,7 +63,8 @@ export function parseRunArgs(argv: string[]): RunArgs | { error: string } {
 type Post = { kind: 'status'; status: string; message?: string } | { kind: 'message'; content: string };
 
 export interface RunDeps {
-  fetchKey: (userId: string) => Promise<{ url: string }>;
+  /** ★ 12-20: userToken = 本人のログインの鍵 (試験の口座でない本人に出してもらう)・localRun = 手元の AI の印を頼む (--local のときだけ) */
+  fetchKey: (userId: string, opts?: { userToken?: string; localRun?: boolean }) => Promise<{ url: string }>;
   isRoomMember: (roomId: string, userId: string) => Promise<boolean>;
   workspacePathFor: (roomId: string) => string;
   assemble: (a: { roomId: string; message: WebhookMessage; userPrompt: string; workspacePath: string; recentUntil?: string }) => Promise<{ prompt: string; knowledge: boolean; dbKnowledge: boolean }>;
@@ -91,7 +92,7 @@ export interface RunHooks { onToolCall?: (name: string, args: Record<string, unk
 export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): Promise<{ answer: string | null; recordDir: string; posts: Post[]; files: OutputFile[]; skippedFiles: string[] }> {
   let key: { url: string };
   try {
-    key = await d.fetchKey(args.as);
+    key = await d.fetchKey(args.as, { ...(args.userToken ? { userToken: args.userToken } : {}), localRun: args.local === true });
   } catch (err) {
     throw new Error(`頼んだ人の鍵がもらえないので走らせません (${err instanceof Error ? err.message : String(err)})`);
   }
@@ -233,15 +234,16 @@ export async function defaultDeps(): Promise<RunDeps> {
   const agentId = process.env.LH_AGENT_ID || (agents.length === 1 ? agents[0] : '');
   if (!agentId) throw new Error(`作業場所の agentId が 1 つに決まりません (${agents.length} 個)。LH_AGENT_ID で指定してください`);
   return {
-    fetchKey: async (userId) => {
+    fetchKey: async (userId, opts = {}) => {
       const secret = process.env.LH_CLI_SECRET || '';
       if (secret.length < 16) throw new Error('LH_CLI_SECRET が設定されていません');
       const r = await fetch(`http://127.0.0.1:${config.PORT}/lh/requester-key`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-lh-secret': secret },
-        body: JSON.stringify({ user_id: userId }),
+        body: JSON.stringify({ user_id: userId, ...(opts.userToken ? { user_token: opts.userToken } : {}), ...(opts.localRun ? { local_run: true } : {}) }),
       });
-      if (!r.ok) throw new Error(`鍵の口が ${r.status} を返しました`);
+      // ★ 12-20 監査 3 周目 任意: 断った理由も出す (13:36 の初回は「403」だけで、試験の口座だけだと分からなかった)
+      if (!r.ok) { const e = await r.json().catch(() => ({})) as { error?: unknown }; throw new Error(`鍵の口が ${r.status} を返しました${typeof e.error === 'string' ? ` (${e.error})` : ''}`); }
       const j = await r.json() as { url?: string };
       if (!j.url) throw new Error('鍵の口の答えに url がありません');
       return { url: j.url };

@@ -30,7 +30,15 @@ app.use(express.json({ limit: '1mb', verify: keepRawBody }));
 app.use('/lh', createLhRequesterKeyRoute({
   secret: () => config.LH_CLI_SECRET,
   allowedUserIds: () => config.LH_TEST_USER_IDS,
-  issue: (id, { dryRun }) => issueScopedToken(id, { dryRun }),
+  issue: (id, { dryRun, localRun }) => issueScopedToken(id, { dryRun, localRun }),
+  // ★ 12-20 小野さん「A」: 本人のログインの鍵の持ち主を本体に聞く (docs/18 §5.4)
+  verifyUser: async (userToken) => {
+    const r = await fetch(`${config.TEALUS_API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${userToken}` }, signal: AbortSignal.timeout(10_000) });
+    if (r.status === 401) return null;
+    if (!r.ok) throw new Error(`本体が ${r.status} を返しました`);
+    const j = await r.json() as { user?: { id?: unknown; role?: unknown; is_bot?: unknown; must_change_password?: unknown } };
+    return typeof j.user?.id === 'string' ? { id: j.user.id, role: String(j.user.role ?? ''), is_bot: j.user.is_bot === true, must_change_password: j.user.must_change_password === true } : null;
+  },
   scopedBase: () => `http://127.0.0.1:${config.PORT}/tealus-scoped`,
 }));
 app.use(cors());

@@ -71,12 +71,13 @@ describe('chatMain', () => {
   const user = { id: 'u1', login_id: 'E1', display_name: '田中' };
   const room = { id: 'r1', name: '業務' };
 
-  function harness(o: { state?: CliState | null; lines: string[]; whoami?: ChatDeps['whoami']; run?: ChatDeps['run']; login?: ChatDeps['login']; isMember?: ChatDeps['isMember']; postMessage?: ChatDeps['postMessage']; postFile?: ChatDeps['postFile'] }) {
+  function harness(o: { state?: CliState | null; lines: string[]; whoami?: ChatDeps['whoami']; run?: ChatDeps['run']; login?: ChatDeps['login']; isMember?: ChatDeps['isMember']; postMessage?: ChatDeps['postMessage']; postFile?: ChatDeps['postFile']; rooms?: Array<{ id: string; name: string }> }) {
     const said: string[] = [];
     const saved: CliState[] = [];
     const posts: string[] = [];
     const postedFiles: string[] = [];
     const runs: string[] = [];
+    const tokens: string[] = [];
     const written: string[] = [];
     let i = 0;
     const result: TurnResult = { answer: '合計は 956,000 円', files: [{ name: '集計.xlsx', data: Buffer.from('x') }], skippedFiles: [], recordDir: '/r' };
@@ -89,15 +90,15 @@ describe('chatMain', () => {
       clear: () => said.push('(clear)'),
       login: o.login ?? (async () => ({ token: 'NEW', user })),
       whoami: o.whoami ?? (async () => user),
-      rooms: async () => [room, { id: 'r2', name: '試験' }],
-      run: o.run ?? (async (a) => { runs.push(a.prompt); a.onTool('run_python'); return result; }),
+      rooms: async () => o.rooms ?? [room, { id: 'r2', name: '試験' }],
+      run: o.run ?? (async (a) => { runs.push(a.prompt); tokens.push(a.token); a.onTool('run_python'); return result; }),
       isMember: o.isMember ?? (async () => true),
       postMessage: o.postMessage ?? (async (_r, t) => { posts.push(t); }),
       postFile: o.postFile ?? (async (_r, f) => { postedFiles.push(f.name); }),
       outDir: '/out',
       writeFile: (f) => written.push(f),
     };
-    return { d, said, saved, posts, postedFiles, runs, written };
+    return { d, said, saved, posts, postedFiles, runs, tokens, written };
   }
 
   it('★ 続けて聞くと、2 回目の依頼に 1 回目の問いと答えが入る。ファイルは今のフォルダ', async () => {
@@ -108,6 +109,39 @@ describe('chatMain', () => {
     expect(h.runs[1].endsWith('じゃあ先月は?')).toBe(true);
     expect(h.said).toContain('  · Python を動かしています');
     expect(h.written[0]).toBe(path.join('/out', '集計.xlsx'));
+  });
+
+  it('★ 頼むときに本人のログインの鍵を渡す (鍵の口で本人を確かめてもらう)', async () => {
+    const h = harness({ lines: ['集計して', '/exit'] });
+    await chatMain(h.d);
+    expect(h.tokens).toEqual(['K']);
+  });
+
+  describe('★ 部屋が多いときは名前の一部で絞る (12-20 初回は 64 部屋)', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, name: i === 7 ? '内部エージェント改善' : i === 8 ? '業務メモ' : i === 9 ? '業務改善班' : `部屋${i}` }));
+
+    it('1 つに絞れたら、そのまま選ぶ', async () => {
+      const h = harness({ state: { server: 'https://t', token: 'K', user }, rooms: many, lines: ['エージェント', '/exit'] });
+      await chatMain(h.d);
+      expect(h.saved.at(-1)!.room).toEqual({ id: 'r7', name: '内部エージェント改善' });
+    });
+
+    it('いくつか当たれば、その中から番号で選ぶ', async () => {
+      const h = harness({ state: { server: 'https://t', token: 'K', user }, rooms: many, lines: ['業務', '2', '/exit'] });
+      await chatMain(h.d);
+      expect(h.said).toContain('   1. 業務メモ');
+      expect(h.said).not.toContain('   1. 部屋0');
+      expect(h.saved.at(-1)!.room).toEqual({ id: 'r9', name: '業務改善班' });
+    });
+
+    it('Enter だけなら全部を並べる・当たらなければ選ばない', async () => {
+      const h = harness({ state: { server: 'https://t', token: 'K', user }, rooms: many, lines: ['', '1', '/exit'] });
+      await chatMain(h.d);
+      expect(h.saved.at(-1)!.room).toEqual({ id: 'r0', name: '部屋0' });
+      const miss = harness({ state: { server: 'https://t', token: 'K', user }, rooms: many, lines: ['ない部屋'] });
+      expect(await chatMain(miss.d)).toBe(1);
+      expect(miss.said).toContain('「ない部屋」を名前に含む部屋がありません。');
+    });
   });
 
   it('★ /new で会話を消す', async () => {

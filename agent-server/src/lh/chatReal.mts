@@ -47,8 +47,8 @@ export async function chatReal(): Promise<number> {
     login: (server) => browserLogin(server, { fetch: fetchFn, open: openBrowser, say: (l) => process.stdout.write(`${l}\n`) }),
     whoami: (server, token) => whoami(server, token, fetchFn),
     rooms: (server, token) => listMyRooms(server, token, fetchFn),
-    run: async ({ room, user, prompt, onTool }) => {
-      const r = await runOnce({ room: room.id, as: user.id, asName: user.display_name, local: true, prompt }, deps, { onToolCall: (name) => onTool(name) });
+    run: async ({ room, user, token, prompt, onTool }) => {
+      const r = await runOnce({ room: room.id, as: user.id, asName: user.display_name, local: true, prompt, userToken: token }, deps, { onToolCall: (name) => onTool(name) });
       return { answer: r.answer, files: r.files, skippedFiles: r.skippedFiles, recordDir: r.recordDir };
     },
     isMember: (room, user) => botApi.isRoomMember(room.id, user.id),
