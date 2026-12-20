@@ -20,10 +20,10 @@ import { splitMessage } from '../lib/splitMessage.mts';
 import { logger } from '../lib/logger.mts';
 import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
 
-export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void }
+export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (作るのも消すのも呼んだ側、docs/18 §5.4) */ workspace?: import('./shellBox.mts').Workspace }
 
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
-export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, workspace }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
@@ -37,7 +37,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   const { partsFor } = await import('../lib/promptKnowledge.mts');
   // ★ 12-19 シェルの箱 (docs/18 §4.8、LH_LOCAL_SHELL=1 のときだけ)。依頼ごとに置き場 (メモリの volume・200MB) を最初の run_python で作り、終わったらファイルを取り出して消す
   const box = env.LH_LOCAL_SHELL === '1' ? await import('./shellBox.mts') : null;
-  const ws = box ? box.newWorkspace() : null;
+  const ws = box ? (workspace ?? box.newWorkspace()) : null;
   const state = { ran: 0, removeFailed: false };
   try {
     const r = await runLocalAnswer({
@@ -80,14 +80,18 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
     // ★ 箱を止められなかった便のファイルは出さない (まだ書いている途中かもしれない)
     if (state.removeFailed) return { ...r, files: [], skippedFiles: ['(箱を止められなかったので、ファイルは出しません)'] };
     const out = await box.copyOutputs(ws);
+    if (workspace) box.rememberOutputs(ws, out.files);   // ★ 12-20 次の問いで、変えていないファイルを出し直さない
     // ★ 12-19 答えに出てくるのに出来ていないファイルは、ハーネスが一言そえる (CLI の試しで「…_fixed.xlsx を作り直しました」と書いたが無かった)
-    const made = [...out.files.map((f) => f.name), ...out.skipped.map((s) => s.replace(/ \(.*\)$/, ''))];
+    // ★ 監査 4 周目: 前の問いで出した (変えていないので出し直さなかった) 物も「在る」に数える
+    const made = [...out.files.map((f) => f.name), ...(out.kept ?? []), ...out.skipped.map((s) => s.replace(/ \(.*\)$/, ''))];
     const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(askOrAll(request)), askOrAll(request)), out.files.map((f) => f.name)) : r.answer;
     return { ...r, answer, files: out.files, skippedFiles: out.skipped };
   } finally {
     // ★ 監査 3 周目: 箱を止められなかった便は、まだ走っている箱が置き場を使っているので今は消さない (番の箱は 30 分で自分で終わり、起動時の掃除が消す)
-    if (box && ws && state.removeFailed) logger.warn(`[LH] 箱を止められなかったので依頼の置き場を残します (起動時の掃除で消す): ${ws.volume}`);
-    else if (box && ws) {
+    if (box && ws && state.removeFailed) {
+      logger.warn(`[LH] 箱を止められなかったので依頼の置き場を残します (起動時の掃除で消す): ${ws.volume}`);
+      ws.broken = true;   // ★ 12-20 対話の CLI: この置き場ではもう箱を動かさない
+    } else if (box && ws && !workspace) {
       try {
         if (!(await box.closeWorkspace(ws))) logger.warn(`[LH] 依頼の置き場を消せません (30 分たった後の起動の掃除でもう一度試す): ${ws.volume}`);
       } catch (err) { logger.warn(`[LH] 依頼のフォルダを消せません (30 分たった後の起動の掃除でもう一度試す): ${err instanceof Error ? err.message : String(err)}`); }

@@ -125,6 +125,8 @@ export function withRoomFiles(bridge: Bridge, o: { keyUrl: string; roomId: strin
         const id = typeof args.message_id === 'string' ? args.message_id.trim() : '';
         if (!UUID.test(id)) return 'エラー: message_id が投稿の ID の形ではありません (list_room_files の message_id を使う)';
         const index = Number.isInteger(args.index) && (args.index as number) >= 0 ? (args.index as number) : 0;
+        // ★ 12-20 監査 4 周目 任意: 箱を止められなかった置き場には置かない (run_python と同じ)
+        if (o.ws.broken) return 'エラー: 前の箱を止められなかったので、この置き場にはもうファイルを置きません';
         if (count >= ROOM_FILES_MAX) return `エラー: この依頼で置けるファイルは ${ROOM_FILES_MAX} 個までの上限です。いま /work にある物で進めること`;
         const r = await read(`${o.keyUrl}/api/bot/messages/${id}/media?index=${index}`);
         if (!r.ok) return r.text;

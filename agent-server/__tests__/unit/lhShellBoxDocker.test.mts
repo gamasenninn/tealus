@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  runInBox, newWorkspace, openWorkspace, closeWorkspace, inspectWork, workFull, copyOutputs, realDocker, DEFAULT_LIMITS, BOX_LABEL,
+  runInBox, newWorkspace, openWorkspace, closeWorkspace, inspectWork, workFull, copyOutputs, realDocker, DEFAULT_LIMITS, BOX_LABEL, keepWorkspace, cleanupStale,
   type DockerRunner, type Workspace,
 } from '../../src/lh/shellBox.mts';
 import { withRoomFiles } from '../../src/lh/roomFiles.mts';
@@ -273,5 +273,35 @@ d('本物の Docker で柵が効く', () => {
       // 置いたまま変えていない 売上.csv は出し直さない
       expect((await copyOutputs(w)).files).toEqual([]);
     });
+  });
+});
+
+d('★ 12-20 小野さん「A」: 番の箱を替えても置き場の中身は残る・使っている置き場は掃除に消されない (docs/18 §5.4)', () => {
+  test('書く → 番の箱を替える → 中身がある → 古い時刻とみなしても掃除は置き場を消せない → 番の箱を止めると中身は消える', async () => {
+    const root = fs.mkdtempSync(path.join(os.homedir(), '.lhbox-keep-'));
+    const ws = newWorkspace(root);
+    try {
+      await openWorkspace(ws);
+      const w = await runInBox({ code: "open('/work/a.txt','w').write('x'*10)", ws, step: 1 });
+      expect(w.exitCode).toBe(0);
+      const old = ws.holder;
+      const t0 = Date.now();
+      expect(await keepWorkspace(ws, { now: t0 + 6 * 60_000 })).toBe('renewed');
+      expect(ws.holder).not.toBe(old);
+      expect((await inspectWork(ws))?.files).toEqual([['a.txt', 10]]);
+      // 33 分後の掃除: 置き場の名前は 30 分より古いが、新しい番の箱 (27 分) が付けているので docker volume rm が断る
+      // ★ 一覧はこの試しの物だけに絞る (時計を 33 分進めるので、本番の /lh が今使っている箱まで「古い」と消さないように)
+      const mine: DockerRunner = { async exec(args, o) { const r = await realDocker.exec(args, o); if ((args[0] === 'ps' || (args[0] === 'volume' && args[1] === 'ls')) && r.code === 0) return { ...r, stdout: r.stdout.split(/\s+/).filter((n) => n === ws.holder || n === ws.volume || n === old).join(' ') }; return r; } };
+      const swept = await cleanupStale(root, mine, { olderThanMs: 30 * 60_000, now: t0 + 33 * 60_000 });
+      expect(swept.volumes).toBe(0);
+      expect((await inspectWork(ws))?.files).toEqual([['a.txt', 10]]);
+      // 番の箱が終わったら (30 分使わなかった) lost
+      await realDocker.exec(['rm', '-f', ws.holder]);
+      expect(await keepWorkspace(ws)).toBe('lost');
+    } finally {
+      ws.opened = true;
+      await closeWorkspace(ws, { root });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

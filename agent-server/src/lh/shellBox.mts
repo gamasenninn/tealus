@@ -226,6 +226,8 @@ export interface Workspace {
   id: string; volume: string; holder: string; dir: string; opened: boolean;
   /** ★ 12-20 案 A: 部屋の添付から /work に置いたファイル (名前 → 中身の sha256)。変えていなければ部屋に出し直さない (roomFiles.mts) */
   placed?: Record<string, string>;
+  /** ★ 12-20 対話の CLI: 箱を止められなかった問いの後。この置き場ではもう箱を動かさない (まだ書いている箱がいるかもしれない) */
+  broken?: boolean;
 }
 function stamp(ws: Workspace, now: number): void {
   ws.id = `${Math.floor(now / 1000)}-${crypto.randomBytes(4).toString('hex')}`;
@@ -264,6 +266,43 @@ export async function openWorkspace(ws: Workspace, o: { docker?: DockerRunner; i
   ws.opened = true;
 }
 const EMPTY: ExecResult = { code: 0, stdout: '', stderr: '', timedOut: false, truncated: false };
+
+/** ★ 12-20 対話の CLI: 番の箱がこれより古ければ、問いを始めるときに替える (1 問は箱 8 回 × 75 秒 = 10 分までなので、残り 25 分あれば足りる) */
+export const RENEW_AFTER_MS = 5 * 60_000;
+/**
+ * ★ 12-20 小野さん「A」(docs/18 §5.4): 対話の CLI は置き場を起動のあいだ使い続ける。問いを始めるときに呼ぶ。
+ * - idle: まだ開いていない (最初の run_python で開く)
+ * - kept: 番の箱は新しい (または替えられなかったが、まだ動いている)
+ * - renewed: 同じ置き場に新しい番の箱を立て、古い方を消した。名前の時刻が新しくなるので起動時の掃除に消されない
+ *   (置き場は付けている箱があるあいだ docker volume rm が断る)
+ * - lost: 番の箱が終わっている (30 分使わなかった)。メモリの置き場は付けている箱が無くなると中身が消えるので、呼んだ側が新しい置き場にする
+ */
+export async function keepWorkspace(ws: Workspace, o: { docker?: DockerRunner; image?: string; now?: number } = {}): Promise<'idle' | 'kept' | 'renewed' | 'lost'> {
+  if (!ws.opened) return 'idle';
+  const docker = o.docker ?? realDocker;
+  const now = o.now ?? Date.now();
+  const st = await docker.exec(['inspect', '-f', '{{.State.Running}}', ws.holder], { timeoutMs: 15_000 }).catch(() => null);
+  // ★ 監査 4 周目 任意: 確かめられない (時間切れ・docker が投げた) だけでは lost にしない (生きている置き場を消してしまう)。
+  //   「そんな箱は無い」か Running が false のときだけ
+  if (!st || st.timedOut) return 'kept';
+  if (st.code !== 0) return /no such (object|container)/i.test(st.stderr) ? 'lost' : 'kept';
+  if (st.stdout.trim() !== 'true') return 'lost';
+  const born = boxCreatedMs(ws.holder);
+  if (born !== null && now - born < RENEW_AFTER_MS) return 'kept';
+  const name = `${BOX_PREFIX}${Math.floor(now / 1000)}-${crypto.randomBytes(4).toString('hex')}-hold`;
+  const h = await docker.exec(holderArgs({ name, volume: ws.volume, image: o.image ?? BOX_IMAGE }), { timeoutMs: 30_000 }).catch(() => null);
+  if (!h || h.code !== 0) { await removeBox(docker, name); return 'kept'; }
+  const old = ws.holder;
+  ws.holder = name;
+  await removeBox(docker, old);   // 消せなくても、古い番の箱は 30 分で自分から終わる
+  try { fs.utimesSync(ws.dir, new Date(now), new Date(now)); } catch { /* 無ければ、そのフォルダは 30 分の掃除の範囲に入らない */ }
+  return 'renewed';
+}
+/** ★ 12-20 対話の CLI: 出したファイルの中身を覚える。変えていなければ次の問いで出し直さない (copyOutputs は placed と同じに扱う) */
+export function rememberOutputs(ws: Workspace, files: OutputFile[]): void {
+  ws.placed ??= Object.create(null) as Record<string, string>;
+  for (const f of files) ws.placed[f.name] = crypto.createHash('sha256').update(f.data).digest('hex');
+}
 
 /** /work の様子: 直下のふつうのファイル (200 個まで) と空き。番の箱の中で数える */
 export interface WorkInfo { files: Array<[string, number]>; top: number; free: number; ifree: number; /** ★ 12-19 案 C: xlsx ごとの式の数 (数えられなかった物は載らない) */ formulas?: Record<string, number> }
@@ -338,9 +377,10 @@ export function safeName(n: string): boolean {
  * 出来たファイルを取り出す (/work の直下のふつうのファイルだけ。リンク・中のフォルダ・. で始まる物は出さない)。
  * ★ 取り出す前に箱の中で大きさを見る (docker cp は穴のあるファイルを実体にして C に書く。12-19 に 3GB で確かめた)。取り出した後も見る
  */
-export async function copyOutputs(ws: Workspace, docker: DockerRunner = realDocker, { maxFiles = 5, maxBytes = 20 * 1024 * 1024 } = {}): Promise<{ files: OutputFile[]; skipped: string[] }> {
+export async function copyOutputs(ws: Workspace, docker: DockerRunner = realDocker, { maxFiles = 5, maxBytes = 20 * 1024 * 1024 } = {}): Promise<{ files: OutputFile[]; skipped: string[]; /** ★ 12-20 監査 4 周目: /work に在るが、変えていないので出し直さなかった物 (「出来ていません」と言わないため) */ kept?: string[] }> {
   const files: OutputFile[] = [];
   const skipped: string[] = [];
+  const kept: string[] = [];
   const info = await inspectWork(ws, docker);
   if (!info) return { files, skipped: ws.opened ? ['(/work を読めなかったので、ファイルは出しません)'] : [] };
   for (const [name, size] of info.files) {
@@ -360,12 +400,13 @@ export async function copyOutputs(ws: Workspace, docker: DockerRunner = realDock
     // ★ 12-20 案 A: 部屋の添付から置いたまま変えていないファイルは出し直さない (元は部屋にある)
     if (ws.placed && Object.hasOwn(ws.placed, name) && ws.placed[name] === crypto.createHash('sha256').update(data).digest('hex')) {
       try { removeTree(dest); } catch { /* フォルダごと消す */ }
+      kept.push(name);
       continue;
     }
     if (files.length >= maxFiles) { try { removeTree(dest); } catch { /* 下で数える */ } skipped.push(`${name} (数の上限)`); continue; }
     files.push({ name, data });
   }
-  return { files, skipped };
+  return kept.length ? { files, skipped, kept } : { files, skipped };
 }
 
 async function removeVolume(docker: DockerRunner, volume: string): Promise<boolean> {
@@ -608,7 +649,7 @@ export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRun
       if (name !== 'run_python') return bridge.call(name, args);
       const code = typeof args.code === 'string' ? args.code : '';
       if (!code.trim()) return 'エラー: code (Python の台本) が空です';
-      if (o.state?.removeFailed) return 'エラー: 前の箱を止められなかったので、この依頼ではもう箱を動かしません';
+      if (o.state?.removeFailed || o.ws.broken) return 'エラー: 前の箱を止められなかったので、この依頼ではもう箱を動かしません';
       if (step >= MAX_RUNS) return `エラー: この依頼では箱をもう ${MAX_RUNS} 回動かしました。いま /work にある物で答えること`;
       try {
         await openWorkspace(o.ws, { docker, image: o.image, limits: lim });

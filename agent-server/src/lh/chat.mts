@@ -121,6 +121,11 @@ export interface ChatDeps {
   writeFile: (file: string, data: Buffer) => void;
   /** 回の途中か (Ctrl+C の扱いに使う) */
   setBusy?: (busy: boolean) => void;
+  /**
+   * ★ 12-20 小野さん「A」(docs/18 §5.4): シェルの箱の置き場を会話と同じ長さにする。
+   * begin = 問いの前 (番の箱を替える。中身が消えていたら知らせる文を返す)、reset = 置き場を消す (次の問いで新しく作る)
+   */
+  box?: { begin: () => Promise<string | null>; reset: () => Promise<void> };
 }
 
 const HELP = [
@@ -214,7 +219,9 @@ export async function chatMain(d: ChatDeps): Promise<number> {
   let last: { q: string; r: TurnResult } | null = null;
   // ★ 監査 1 周目 任意: 会話の持ち主。鍵が切れて別の人が入り直したら、前の人の会話と答えを捨てる
   let owner = state.user?.id;
-  const sameOwner = (u: CliUser) => { if (owner !== u.id) { turns = []; last = null; owner = u.id; } };
+  // ★ 12-20: 人が替わったら箱の置き場も消す (前の人の添付・作った物を次の人の答えに混ぜない)
+  const sameOwner = async (u: CliUser) => { if (owner !== u.id) { turns = []; last = null; owner = u.id; await d.box?.reset(); } };
+  try {
   for (;;) {
     const raw = await d.ask('> ');
     if (raw === null) return 0;
@@ -223,15 +230,16 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     if (line.kind === 'cmd') {
       if (line.name === 'exit') return 0;
       if (line.name === 'help') d.say(HELP);
-      else if (line.name === 'new') { turns = []; last = null; d.say('会話を消しました。'); }
-      else if (line.name === 'room') { if (await chooseRoom()) { turns = []; last = null; } }
-      else if (line.name === 'login') { if (await doLogin()) { turns = []; last = null; owner = state.user?.id; } }
+      else if (line.name === 'new') { turns = []; last = null; await d.box?.reset(); d.say('会話を消しました。'); }
+      // ★ 12-20: 部屋を替えたら箱も空にする (前の部屋の添付を次の部屋の答えに混ぜない)
+      else if (line.name === 'room') { if (await chooseRoom()) { turns = []; last = null; await d.box?.reset(); } }
+      else if (line.name === 'login') { if (await doLogin()) { turns = []; last = null; owner = state.user?.id; await d.box?.reset(); } }
       else if (line.name === 'logout') { d.clear(); d.say('ログインを消しました。'); return 0; }
       else if (line.name === 'post') {
         if (!last?.r.answer) { d.say('出す答えがありません。'); continue; }
         const user = await ensureUser();
         if (!user) continue;
-        sameOwner(user);
+        await sameOwner(user);
         if (!last || !state.room) { d.say('人が替わったので、前の人の答えは出しません。'); continue; }
         const room = state.room;
         const toPost = last;
@@ -263,11 +271,13 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     }
     const user = await ensureUser();
     if (!user) continue;
-    sameOwner(user);
+    await sameOwner(user);
     if (!state.room && !(await chooseRoom())) continue;
     d.setBusy?.(true);
     let r: TurnResult;
     try {
+      const note = await d.box?.begin();
+      if (note) d.say(note);
       d.say('考えています…');
       r = await d.run({ room: state.room!, user, token: state.token!, prompt: composePrompt(turns, line.text), onTool: (name) => d.say(`  · ${toolLine(name)}`) });
     } catch (err) {
@@ -289,5 +299,9 @@ export async function chatMain(d: ChatDeps): Promise<number> {
       last = { q: line.text, r };
       d.say('  (/post で部屋に出せます)');
     }
+  }
+  } finally {
+    // ★ 12-20: 終わるとき (/exit・/logout・Ctrl+D) に箱の置き場を消す
+    await d.box?.reset();
   }
 }

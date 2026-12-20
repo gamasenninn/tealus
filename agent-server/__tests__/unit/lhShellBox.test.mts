@@ -11,7 +11,7 @@ import path from 'node:path';
 import {
   boxArgs, volumeArgs, holderArgs, runInBox, makeWorkDir, removeWorkDir, newWorkspace, openWorkspace, closeWorkspace, inspectWork, workFull, copyOutputs,
   cleanupStale, withShell, wantedKinds, wantsFormula, claimedButMissing, missingFilesNote, SPEC_FOR_TEST,
-  icaclsArgs, boxCreatedMs, workRoot, shellLogPath, harnessRoot, DEFAULT_LIMITS, BOX_PREFIX, BOX_LABEL, VOLUME_PREFIX, HOLD_SECONDS,
+  icaclsArgs, boxCreatedMs, workRoot, shellLogPath, harnessRoot, DEFAULT_LIMITS, BOX_PREFIX, BOX_LABEL, VOLUME_PREFIX, HOLD_SECONDS, keepWorkspace, rememberOutputs, RENEW_AFTER_MS,
   type DockerRunner, type ExecResult, type ShellLogEntry, type ShellState, type Workspace,
 } from '../../src/lh/shellBox.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
@@ -721,5 +721,109 @@ describe('★ 12-19 2 周目: PDF の日本語で字が無いと落ちたら、�
     expect(out).toMatch(/英語に/);
     const other = fakeDocker({ code: 1, stderr: 'NameError: name x is not defined' });
     expect(await withShell(base, { ws: newWorkspace(root), docker: other }).call('run_python', { code: 'x' })).not.toMatch(/ipaexg/);
+  });
+});
+
+describe('★ 12-20 小野さん「A」: 対話の CLI では置き場を会話と同じ長さにする (docs/18 §5.4)', () => {
+  const T0 = Date.UTC(2026, 11, 20, 5, 0, 0);
+  const runningDocker = (running: string | Error = 'true', newHolder: Partial<ExecResult> = {}) => {
+    const calls: string[][] = [];
+    const d: DockerRunner = {
+      async exec(args) {
+        calls.push(args);
+        if (args[0] === 'inspect') { if (running instanceof Error) throw running; return { ...OK, stdout: `${running}\n` }; }
+        if (args[0] === 'run' && args[1] === '-d') return { ...OK, stdout: 'id\n', ...newHolder };
+        return OK;
+      },
+    };
+    return { d, calls };
+  };
+  const openedAt = (ms: number): Workspace => { const ws = newWorkspace(root, ms); ws.opened = true; return ws; };
+
+  test('開いていない置き場には何もしない (最初の run_python で開く)', async () => {
+    const { d, calls } = runningDocker();
+    expect(await keepWorkspace(newWorkspace(root), { docker: d, now: T0 })).toBe('idle');
+    expect(calls).toEqual([]);
+  });
+
+  test('番の箱が 5 分より新しければそのまま', async () => {
+    const ws = openedAt(T0);
+    const { d, calls } = runningDocker();
+    expect(await keepWorkspace(ws, { docker: d, now: T0 + RENEW_AFTER_MS - 1_000 })).toBe('kept');
+    expect(calls.some((c) => c[0] === 'run')).toBe(false);
+  });
+
+  test('★ 5 分より古ければ、同じ置き場に新しい番の箱を立ててから古い方を消す (名前の時刻も新しく = 起動時の掃除に消されない)', async () => {
+    const ws = openedAt(T0);
+    const old = ws.holder;
+    const volume = ws.volume;
+    const { d, calls } = runningDocker();
+    const now = T0 + 20 * 60_000;
+    expect(await keepWorkspace(ws, { docker: d, now })).toBe('renewed');
+    const run = calls.findIndex((c) => c[0] === 'run' && c[1] === '-d');
+    const rm = calls.findIndex((c) => c[0] === 'rm' && c.includes(old));
+    expect(run).toBeGreaterThanOrEqual(0);
+    expect(rm).toBeGreaterThan(run);   // 先に立てる (置き場を付けている箱が途切れない)
+    expect(calls[run]).toEqual(holderArgs({ name: ws.holder, volume, image: 'tealus-lh-box:1' }));
+    expect(ws.volume).toBe(volume);
+    expect(ws.holder).not.toBe(old);
+    expect(ws.holder.startsWith(BOX_PREFIX)).toBe(true);
+    expect(boxCreatedMs(ws.holder)).toBe(Math.floor(now / 1000) * 1000);
+    expect(fs.statSync(ws.dir).mtimeMs).toBeGreaterThanOrEqual(now - 1_000);   // 取り出し先のフォルダも掃除に消されない
+  });
+
+  test('新しい番の箱を立てられなければ、古い方を残して続ける (まだ動いている)', async () => {
+    const ws = openedAt(T0);
+    const old = ws.holder;
+    const { d, calls } = runningDocker('true', { code: 1, stderr: 'no space' });
+    expect(await keepWorkspace(ws, { docker: d, now: T0 + 10 * 60_000 })).toBe('kept');
+    expect(ws.holder).toBe(old);
+    expect(calls.some((c) => c[0] === 'rm' && c.includes(old))).toBe(false);
+  });
+
+  test('★ 番の箱が終わっていれば (30 分使わなかった) lost = 中身はもう無い', async () => {
+    expect(await keepWorkspace(openedAt(T0), { docker: runningDocker('false').d, now: T0 + 40 * 60_000 })).toBe('lost');
+    expect(await keepWorkspace(openedAt(T0), { docker: runningDocker(new Error('spawn hang')).d, now: T0 })).toBe('kept');   // ★ 監査 4 周目: 確かめられないだけでは消さない
+  });
+
+  test('★ 出したファイルを覚え、変えていなければ次の問いで出し直さない (変えたら出す)', async () => {
+    const ws = opened();
+    rememberOutputs(ws, [{ name: 'a.xlsx', data: Buffer.alloc(3) }]);
+    const d = fakeDocker({}, undefined, { files: [['a.xlsx', 3], ['b.png', 5]], top: 2, free: 1e9, ifree: 1e4 });
+    const out = await copyOutputs(ws, d);
+    expect(out.files.map((f) => f.name)).toEqual(['b.png']);   // a.xlsx は同じ中身 (0 が 3 バイト)
+    const changed = await copyOutputs(ws, fakeDocker({}, undefined, { files: [['a.xlsx', 4]], top: 1, free: 1e9, ifree: 1e4 }));
+    expect(changed.files.map((f) => f.name)).toEqual(['a.xlsx']);
+  });
+
+  test('★ 箱を止められなかった置き場 (broken) では、もう箱を動かさない', async () => {
+    const ws = opened();
+    ws.broken = true;
+    const d = fakeDocker();
+    const b = withShell({ specs: [], call: async () => '' } as unknown as Bridge, { ws, docker: d });
+    expect(await b.call('run_python', { code: 'print(1)' })).toMatch(/前の箱を止められなかった/);
+    expect(d.calls.some((c) => c.args[0] === 'run')).toBe(false);
+  });
+});
+
+describe('★ 12-20 監査 4 周目', () => {
+  test('★ 前の問いで出したファイル (変えていない) は kept に返し、答えに名前が出ても「出来ていません」と言わない', async () => {
+    const ws = opened();
+    rememberOutputs(ws, [{ name: '集計.xlsx', data: Buffer.alloc(3) }]);
+    const out = await copyOutputs(ws, fakeDocker({}, undefined, { files: [['集計.xlsx', 3], ['月別.xlsx', 4]], top: 2, free: 1e9, ifree: 1e4 }));
+    expect(out.files.map((f) => f.name)).toEqual(['月別.xlsx']);
+    expect(out.kept).toEqual(['集計.xlsx']);
+    const made = [...out.files.map((f) => f.name), ...(out.kept ?? [])];
+    expect(claimedButMissing('集計.xlsx をもとに、月別.xlsx を作りました。', made, ['xlsx'], '別に月別の表も Excel で作って')).toEqual([]);
+  });
+
+  test('★ 番の箱を確かめられない (時間切れ・docker が投げた・ほかのエラー) だけでは lost にしない。「無い」「止まっている」だけ lost', async () => {
+    const ws = (() => { const w = newWorkspace(root); w.opened = true; return w; })();
+    const answer = (r: Partial<ExecResult> | Error): DockerRunner => ({ async exec(args) { if (args[0] === 'inspect') { if (r instanceof Error) throw r; return { ...OK, ...r }; } return OK; } });
+    expect(await keepWorkspace(ws, { docker: answer({ code: null, timedOut: true }), now: Date.now() })).toBe('kept');
+    expect(await keepWorkspace(ws, { docker: answer(new Error('spawn hang')), now: Date.now() })).toBe('kept');
+    expect(await keepWorkspace(ws, { docker: answer({ code: 1, stderr: 'Cannot connect to the Docker daemon' }), now: Date.now() })).toBe('kept');
+    expect(await keepWorkspace(ws, { docker: answer({ code: 1, stderr: 'Error: No such object: lh-box-1-hold' }), now: Date.now() })).toBe('lost');
+    expect(await keepWorkspace(ws, { docker: answer({ stdout: 'false\n' }), now: Date.now() })).toBe('lost');
   });
 });

@@ -76,7 +76,7 @@ describe('chatMain', () => {
   const user = { id: 'u1', login_id: 'E1', display_name: '田中' };
   const room = { id: 'r1', name: '業務' };
 
-  function harness(o: { state?: CliState | null; lines: string[]; whoami?: ChatDeps['whoami']; run?: ChatDeps['run']; login?: ChatDeps['login']; isMember?: ChatDeps['isMember']; postMessage?: ChatDeps['postMessage']; postFile?: ChatDeps['postFile']; rooms?: Array<{ id: string; name: string }> }) {
+  function harness(o: { state?: CliState | null; lines: string[]; whoami?: ChatDeps['whoami']; run?: ChatDeps['run']; login?: ChatDeps['login']; isMember?: ChatDeps['isMember']; postMessage?: ChatDeps['postMessage']; postFile?: ChatDeps['postFile']; rooms?: Array<{ id: string; name: string }>; box?: boolean; beginNote?: string | null }) {
     const said: string[] = [];
     const saved: CliState[] = [];
     const posts: string[] = [];
@@ -84,6 +84,7 @@ describe('chatMain', () => {
     const runs: string[] = [];
     const tokens: string[] = [];
     const written: string[] = [];
+    const boxLog: string[] = [];
     let i = 0;
     const result: TurnResult = { answer: '合計は 956,000 円', files: [{ name: '集計.xlsx', data: Buffer.from('x') }], skippedFiles: [], recordDir: '/r' };
     const d: ChatDeps = {
@@ -102,8 +103,9 @@ describe('chatMain', () => {
       postFile: o.postFile ?? (async (_r, f) => { postedFiles.push(f.name); }),
       outDir: '/out',
       writeFile: (f) => written.push(f),
+      ...(o.box ? { box: { begin: async () => { boxLog.push('begin'); return o.beginNote ?? null; }, reset: async () => { boxLog.push('reset'); } } } : {}),
     };
-    return { d, said, saved, posts, postedFiles, runs, tokens, written };
+    return { d, said, saved, posts, postedFiles, runs, tokens, written, boxLog };
   }
 
   it('★ 続けて聞くと、2 回目の依頼に 1 回目の問いと答えが入る。ファイルは今のフォルダ', async () => {
@@ -146,6 +148,40 @@ describe('chatMain', () => {
       const miss = harness({ state: { server: 'https://t', token: 'K', user }, rooms: many, lines: ['ない部屋'] });
       expect(await chatMain(miss.d)).toBe(1);
       expect(miss.said).toContain('「ない部屋」を名前に含む部屋がありません。');
+    });
+  });
+
+  describe('★ 12-20 小野さん「A」: 箱の置き場は会話と同じ長さ (docs/18 §5.4)', () => {
+    it('問いのたびに begin (番の箱を替える)、終わるときに reset (置き場を消す)。続けて聞くあいだは消さない', async () => {
+      const h = harness({ box: true, lines: ['表を作って', '列を足して', '/exit'] });
+      await chatMain(h.d);
+      expect(h.boxLog).toEqual(['begin', 'begin', 'reset']);
+    });
+
+    it('★ /new・/room で替えたとき・/login は置き場も消す (前の部屋の添付を混ぜない)', async () => {
+      const h = harness({ box: true, lines: ['表を作って', '/new', '/room', '2', '/login'] });
+      await chatMain(h.d);
+      expect(h.boxLog).toEqual(['begin', 'reset', 'reset', 'reset', 'reset']);   // 最後は Ctrl+D で終わるとき
+    });
+
+    it('★ 鍵が切れて別の人が入り直したら、置き場も消す', async () => {
+      const other = { id: 'u2', login_id: 'E2', display_name: '佐藤' };
+      let n = 0;
+      const h = harness({ box: true, whoami: async (_s, t) => (t === 'NEW' ? other : ++n <= 2 ? user : null), login: async () => ({ token: 'NEW', user: other }), lines: ['表を作って', '続けて', '1', '/exit'] });   // 人が替わると部屋も選び直す
+      await chatMain(h.d);
+      expect(h.boxLog).toEqual(['begin', 'reset', 'begin', 'reset']);
+    });
+
+    it('置き場の中身が消えていたら、begin の文をそのまま出す', async () => {
+      const h = harness({ box: true, beginNote: '(箱の中は空に戻りました)', lines: ['続けて', '/exit'] });
+      await chatMain(h.d);
+      expect(h.said).toContain('(箱の中は空に戻りました)');
+    });
+
+    it('箱が無い (LH_LOCAL_SHELL でない) ときも今までどおり動く', async () => {
+      const h = harness({ lines: ['表を作って', '/new', '/exit'] });
+      expect(await chatMain(h.d)).toBe(0);
+      expect(h.runs).toEqual(['表を作って']);
     });
   });
 
