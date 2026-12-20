@@ -30,6 +30,7 @@ import type { ProcessLightV2Args, LightV2ToolResult } from '../agents/lightV2.mt
 import { borrowTools } from './borrowTools.mts';
 import { runStaged, type Ask, type StageLine, type StagedLimits } from './stages.mts';
 import type { LocalRunResult } from './localRun.mts';
+import type { LoopEvent } from './localLoop.mts';
 import type { OutputFile, Workspace } from './shellBox.mts';
 
 export interface RunArgs { room: string; as: string; asName: string; until?: string; toolsFrom?: string; stages?: boolean; noAssess?: boolean; local?: boolean; noApps?: boolean; prompt: string; /** ★ 12-20 対話の CLI: 本人のログインの鍵 (鍵の口で本人を確かめてもらう。コマンドの引数からは受けない) */ userToken?: string }
@@ -79,7 +80,7 @@ export interface RunDeps {
   /** 試験用: 枠を差し替える */
   stageLimits?: StagedLimits;
   /** ★ 12-18 --local: ③ を手元のモデルで。鍵の URL (中継) と借りた道具 (読むだけの dbhub) を渡す */
-  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; onToolCall?: (name: string, args: Record<string, unknown>) => void; workspace?: Workspace; roomId?: string; workspacePath?: string; questions?: string[] }) => Promise<LocalRunResult>;
+  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; onToolCall?: (name: string, args: Record<string, unknown>) => void; onEvent?: (e: LoopEvent) => void; think?: boolean; workspace?: Workspace; roomId?: string; workspacePath?: string; questions?: string[] }) => Promise<LocalRunResult>;
   /** ① ④ のモデルの口 (道具なし)。--stages のときだけ使う */
   ask: (workingDirectory: string) => Ask;
   recordRoot: string;
@@ -87,7 +88,9 @@ export interface RunDeps {
 }
 
 /** ★ 12-20 対話の CLI (docs/18 §5.4) が使う: 道具を呼ぶ前の知らせ (--local のときだけ) */
-export interface RunHooks { onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (--local のときだけ使う) */ workspace?: Workspace; /** ★ 12-20 スキルを選ぶ人の問い (CLI は前の問い + 今回。無ければ --prompt だけ) */ questions?: string[] }
+export interface RunHooks { onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (--local のときだけ使う) */ workspace?: Workspace; /** ★ 12-20 スキルを選ぶ人の問い (CLI は前の問い + 今回。無ければ --prompt だけ) */ questions?: string[];
+  /** ★ 12-21 /debug: ループの途中の知らせ (--local のときだけ) */ onEvent?: (e: LoopEvent) => void;
+  /** ★ 12-21 /think: 考えを入れて聞く (--local のときだけ。条件が変わる) */ think?: boolean }
 
 export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): Promise<{ answer: string | null; recordDir: string; posts: Post[]; files: OutputFile[]; skippedFiles: string[]; skills?: LocalRunResult['skills'] }> {
   let key: { url: string };
@@ -159,7 +162,7 @@ export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): 
   let local: LocalRunResult | undefined;
   if (args.local) {
     if (!d.runLocal) throw new Error('--local の口がありません');
-    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge, ...(hooks.onToolCall ? { onToolCall: hooks.onToolCall } : {}), ...(hooks.workspace ? { workspace: hooks.workspace } : {}), roomId: args.room, workspacePath, questions: hooks.questions ?? [args.prompt] });
+    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge, ...(hooks.onToolCall ? { onToolCall: hooks.onToolCall } : {}), ...(hooks.onEvent ? { onEvent: hooks.onEvent } : {}), ...(hooks.think !== undefined ? { think: hooks.think } : {}), ...(hooks.workspace ? { workspace: hooks.workspace } : {}), roomId: args.room, workspacePath, questions: hooks.questions ?? [args.prompt] });
     answer = local.answer;
     for (const s of local.loop.steps) for (const t of s.tools) tools.push({ run: 1, kind: 'local', name: t.name, ok: t.ok });
     if (answer) await output.pushMessage(args.room, answer);
@@ -214,6 +217,7 @@ export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): 
       ...(local.check ? { check: local.check } : {}),
       ...(local.added ? { added: local.added } : {}),
       ...(local.skills ? { skills: local.skills } : {}),   // ★ 12-20 名前・sha256・更新時刻・当たった言葉だけ (本文は写さない)
+      ...(hooks.think !== undefined ? { think: hooks.think } : {}),   // ★ 12-21 /think で走らせた回を後で見分ける (監査 20 周目の 2)
       ...(local.specHints === false ? { specHints: false } : {}),   // ★ 12-20 測りの形 ③ の印 (監査 8 周目)
     } } : {}),
     ...(stageLines ? { stages: stageLines.map((l) => ({ stage: l.stage, ...(l.attempt ? { attempt: l.attempt } : {}), seconds: l.seconds, ok: l.ok })) } : {}),
@@ -273,7 +277,13 @@ export async function defaultDeps(): Promise<RunDeps> {
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   // ★ 12-20 対話の CLI (docs/18 §5.4)。引数なしでも chat (lh.cmd は引数なしで呼ぶ)
-  if (cmd === undefined || cmd === 'chat') return (await import('./chatReal.mts')).chatReal();
+  // ★ 12-21 lh --debug N (lh.cmd は引数を chat の後ろに渡す)
+  if (cmd === undefined || cmd === 'chat' || cmd.startsWith('--debug')) {
+    const { parseChatArgs } = await import('./chat.mts');
+    const c = parseChatArgs(cmd === 'chat' || cmd === undefined ? rest : argv);
+    if ('error' in c) { console.error(c.error); return 2; }
+    return (await import('./chatReal.mts')).chatReal(c);
+  }
   if (cmd !== 'run') {
     console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] [--stages | --no-assess | --local] [--no-apps] "依頼文"');
     return 2;

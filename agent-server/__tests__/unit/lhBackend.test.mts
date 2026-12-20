@@ -2,7 +2,7 @@
  * ★ 12-18 LH (docs/18 §7.3 ①): 本番の差し替え口から手元の AI を呼ぶ口 (processLightLH)。
  * 届くまでは本番で ON にしない。ここで確かめるのは出口の決まり (v2 と同じ) と「外に落とさず断る」(§4.9)
  */
-import { processLightLH, LH_UNAVAILABLE_MESSAGE } from '../../src/lh/localBackend.mts';
+import { processLightLH, LH_UNAVAILABLE_MESSAGE, envWithThink } from '../../src/lh/localBackend.mts';
 import type { LhBackendDeps } from '../../src/lh/localBackend.mts';
 import { loadLightBackend, resetForTest } from '../../src/agents/lightBackendLoader.mts';
 
@@ -131,5 +131,15 @@ describe('★ 12-19 シェルの箱で出来たファイル (docs/18 §4.8)', ()
     await processLightLH({ roomId: 'room-1', prompt: '依頼', output: { ...s.output, pushFile: async (_r, _b, name) => { sent.push(name); } } }, s.deps);
     expect(s.posts[0]).toMatch(/応答が取得できませんでした/);
     expect(sent).toEqual(['売上.xlsx']);
+  });
+});
+
+describe('★ 12-21 envWithThink (/think: この依頼だけ考えを入れる)', () => {
+  it('true/false で LH_LOCAL_THINK を上書きし、undefined なら env のまま。元の env は変えない', () => {
+    const env = { LH_LOCAL_THINK: '0', X: 'x' };
+    expect(envWithThink(env, true)).toEqual({ LH_LOCAL_THINK: '1', X: 'x' });
+    expect(envWithThink({ LH_LOCAL_THINK: '1' }, false).LH_LOCAL_THINK).toBe('0');
+    expect(envWithThink(env, undefined)).toBe(env);
+    expect(env.LH_LOCAL_THINK).toBe('0');
   });
 });

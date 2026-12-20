@@ -9,6 +9,7 @@ import { runLocalAnswer, localSystemPrompt, stripRequestId, localModel, localNum
 import { FIXED_DONE_WHEN } from '../../src/lh/stages.mts';
 import type { ModelPort, ChatMessage } from '../../src/lh/modelPort.mts';
 import type { Bridge } from '../../src/lh/toolBridge.mts';
+import type { LoopEvent } from '../../src/lh/localLoop.mts';
 
 function bridge(): Bridge & { closed: boolean } {
   const b = { closed: false, specs: [], refused: [] as string[], async call() { return ''; }, async close() { b.closed = true; } };
@@ -200,6 +201,16 @@ describe('runLocalAnswer', () => {
     const c = seen[0][0].content;
     expect(c.startsWith('<<依頼>><<スキルの本文>>')).toBe(true);
     expect(r.added).toContain('スキル pdf-ja');
+  });
+
+  it('★ 12-21 onEvent: 依頼に足した物を、ループの前に harness で知らせ、ループの知らせもそのまま渡す', async () => {
+    const ev: LoopEvent[] = [];
+    const port: ModelPort = { model: 'm', async chat() { return { message: { role: 'assistant', content: 'a' }, model: 'm', promptTokens: 1, outputTokens: 1, seconds: 0, truncatedSuspect: false }; } };
+    await runLocalAnswer({ request: '<<依頼>>', port, openBridge: async () => bridge(), skills: { block: '<<スキル>>', names: ['pdf-ja'] }, onEvent: (e) => ev.push(e) });
+    // 道具を使わずに答えるので、促し (2 回まで) も harness で出る
+    expect(ev.map((e) => e.kind)).toEqual(['harness', 'call', 'reply', 'harness', 'call', 'reply', 'harness', 'call', 'reply']);
+    expect(ev[0]).toEqual({ kind: 'harness', step: 0, note: '依頼に足した: スキル pdf-ja' });
+    expect(ev[3]).toMatchObject({ kind: 'harness', step: 1, note: expect.stringMatching(/^促し/) });
   });
 
   it('★ モデルの口が投げても道具の子は閉じる', async () => {

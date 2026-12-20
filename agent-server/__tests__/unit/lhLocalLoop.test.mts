@@ -3,7 +3,7 @@
  * ★ 手数と秒数に上限。尽きたら道具なしで「ここまでで分かったことで答えて」を 1 回だけ
  * ★ 道具の結果は長ければ切る・知らない道具は呼ばずにそう返す
  */
-import { runLocalLoop, type LoopTools } from '../../src/lh/localLoop.mts';
+import { runLocalLoop, type LoopTools, type LoopEvent } from '../../src/lh/localLoop.mts';
 import type { ChatMessage, ChatResult, ModelPort, ToolSpec } from '../../src/lh/modelPort.mts';
 
 function clock() { let t = 0; return { now: () => t, advance: (ms: number) => { t += ms; } }; }
@@ -170,6 +170,70 @@ describe('runLocalLoop', () => {
       expect(seen[0].timeoutMs).toBe(180_000);
       expect(seen[1].timeoutMs).toBe(60_000);   // 残り 90 秒から最後の分 30 秒を引く
       expect(r.stopped).toBe('time');
+    });
+  });
+
+  describe('★ 12-21 onEvent: ループの途中をその場で知らせる (対話の CLI の /debug。小野さん「いきなり答えが出るのでデバッグできない」)', () => {
+    const call = { tool_calls: [{ function: { name: 'list_rooms', arguments: { limit: 5 } } }] };
+
+    it('聞く → 返事 → 道具 → 結果 → 聞く → 返事 の順で知らせる (待つ秒数・量・結果の頭)', async () => {
+      const ev: LoopEvent[] = [];
+      await runLocalLoop({ system: 's', request: 'q', port: scripted([call, { content: '部屋は A と B' }]), tools: tools(), now: clock().now, onEvent: (e) => ev.push(e) });
+      expect(ev.map((e) => e.kind)).toEqual(['call', 'reply', 'tool', 'result', 'call', 'reply']);
+      expect(ev[0]).toMatchObject({ kind: 'call', step: 1, timeoutMs: 180_000, final: false });
+      expect(ev[1]).toMatchObject({ kind: 'reply', step: 1, promptTokens: 10, outputTokens: 2, cut: false, toolCalls: 1, text: '' });
+      expect(ev[2]).toEqual({ kind: 'tool', step: 1, name: 'list_rooms', args: { limit: 5 } });
+      expect(ev[3]).toEqual({ kind: 'result', step: 1, name: 'list_rooms', ok: true, chars: 8, head: '部屋A, 部屋B', images: 0 });
+      expect(ev[4]).toMatchObject({ kind: 'call', step: 2, timeoutMs: 120_000 });
+      expect(ev[5]).toMatchObject({ kind: 'reply', step: 2, toolCalls: 0, text: '部屋は A と B' });
+    });
+
+    it('聞くときの会話を渡す (レベル 3 でファイルに書く)。後で会話が伸びても、渡した分は変わらない', async () => {
+      const ev: LoopEvent[] = [];
+      await runLocalLoop({ system: '<<指示>>', request: '<<依頼>>', port: scripted([call, { content: '答え' }]), tools: tools(), now: clock().now, onEvent: (e) => ev.push(e) });
+      const calls = ev.filter((e): e is Extract<LoopEvent, { kind: 'call' }> => e.kind === 'call');
+      expect(calls[0].messages).toHaveLength(2);
+      expect(calls[1].messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool']);
+    });
+
+    it('ハーネスのしたこと (促し・くり返し・知らない道具・最後の「ここまでで答えて」) を harness で知らせる', async () => {
+      const ev: LoopEvent[] = [];
+      const same = { tool_calls: [{ function: { name: 'list_rooms', arguments: { limit: 5 } } }] };
+      await runLocalLoop({
+        system: 's', request: 'q', maxSteps: 4, nudge: '道具を使って', now: clock().now, tools: tools(), onEvent: (e) => ev.push(e),
+        port: scripted([{ content: '知りません' }, call, same, { tool_calls: [{ function: { name: 'nope', arguments: {} } }] }, { content: 'まとめ' }]),
+      });
+      const notes = ev.filter((e) => e.kind === 'harness').map((e) => (e as { note: string }).note);
+      expect(notes).toEqual([
+        expect.stringMatching(/促し.*道具を使って/),
+        expect.stringMatching(/同じ呼び出し.*list_rooms/),
+        expect.stringMatching(/知らない道具.*nope/),
+        expect.stringMatching(/手数.*ここまでで答えて/),
+      ]);
+    });
+
+    it('上限で切れた返事・切れた呼び出しを知らせ、返事に推論 (reasoning) があれば渡す', async () => {
+      const ev: LoopEvent[] = [];
+      const replies: Array<Partial<ChatResult>> = [
+        { message: { role: 'assistant', content: '', tool_calls: call.tool_calls }, cutByLength: true },
+        { message: { role: 'assistant', content: '表の途中' }, cutByLength: true, reasoning: '17×20=340…' },
+      ];
+      let i = 0;
+      const port: ModelPort = { model: 'fake', async chat() { return { model: 'fake', promptTokens: 1, outputTokens: 1, seconds: 1, truncatedSuspect: false, ...replies[i++] } as ChatResult; } };
+      await runLocalLoop({ system: 's', request: 'q', port, tools: tools(), now: clock().now, onEvent: (e) => ev.push(e) });
+      expect(ev.filter((e) => e.kind === 'reply').map((e) => (e as { cut: boolean }).cut)).toEqual([true, true]);
+      expect(ev.find((e) => e.kind === 'reply' && e.step === 2)).toMatchObject({ reasoning: '17×20=340…' });
+      const notes = ev.filter((e) => e.kind === 'harness').map((e) => (e as { note: string }).note);
+      expect(notes).toEqual([expect.stringMatching(/呼び出し.*切れた.*list_rooms/), expect.stringMatching(/答え.*切れた/)]);
+    });
+
+    it('モデルの口が落ちたら error で知らせる・知らせが投げても進める', async () => {
+      const ev: LoopEvent[] = [];
+      const port: ModelPort = { model: 'fake', async chat() { throw new Error('モデルの口: 時間切れ (120 秒、fake)'); } };
+      const r = await runLocalLoop({ system: 's', request: 'q', port, tools: tools(), now: clock().now, onEvent: (e) => { ev.push(e); throw new Error('画面が落ちた'); } });
+      expect(r.stopped).toBe('error');
+      expect(ev.map((e) => e.kind)).toEqual(['call', 'error']);
+      expect(ev[1]).toMatchObject({ step: 1, message: expect.stringMatching(/時間切れ/) });
     });
   });
 

@@ -4,6 +4,7 @@
  * ★ 出力の置き場は lh.cmd が渡す LH_CWD (コマンドを打ったフォルダ)。無ければ今のフォルダ
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { chatMain, type ChatDeps } from './chat.mts';
 import {
@@ -13,7 +14,30 @@ import { restrictDir, type Workspace } from './shellBox.mts';
 import { runOnce, defaultDeps } from './run.mts';
 import * as skillsMod from './skills.mts';
 
-export async function chatReal(): Promise<number> {
+/**
+ * ★ 12-21 /debug 3 の会話を 1 回 1 ファイルで書く (名前は日本時間の日時。同じ秒なら -2…)。
+ * フォルダを本人だけにできなければ書かずに投げる (ログインの鍵と同じ決まり、saveCliState)
+ */
+export const DEBUG_KEEP_MS = 7 * 24 * 3600_000;
+export function writeDebugFile(text: string, dir: string, restrict: (dir: string) => boolean, now: Date = new Date()): string {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!restrict(dir)) throw new Error(`${dir} を本人だけにできないので書きません`);
+  // ★ 監査 20 周目の 4: 部屋の中身と社内 DB の一覧が入るので、7 日より古い物は書くついでに消す (この形の名前の物だけ)
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!/^\d{8}-\d{6}(-\d+)?\.md$/.test(f)) continue;
+      try { if (now.getTime() - fs.statSync(path.join(dir, f)).mtimeMs > DEBUG_KEEP_MS) fs.rmSync(path.join(dir, f)); } catch { /* 消せなくても書く */ }
+    }
+  } catch { /* 一覧が読めなくても書く (監査 21 周目の任意) */ }
+  const stamp = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  for (let n = 1; n < 100; n++) {
+    const file = path.join(dir, `${stamp}${n === 1 ? '' : `-${n}`}.md`);
+    try { fs.writeFileSync(file, text, { flag: 'wx', mode: 0o600 }); return file; } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
+  }
+  throw new Error('会話のファイルの名前が決まりません');
+}
+
+export async function chatReal(o: { debug?: number } = {}): Promise<number> {
   const config = await import('../config.mts');
   const botApi = await import('../lib/botApi.mts');
   const deps = await defaultDeps();
@@ -60,8 +84,8 @@ export async function chatReal(): Promise<number> {
     login: (server) => browserLogin(server, { fetch: fetchFn, open: openBrowser, say: (l) => process.stdout.write(`${l}\n`) }),
     whoami: (server, token) => whoami(server, token, fetchFn),
     rooms: (server, token) => listMyRooms(server, token, fetchFn),
-    run: async ({ room, user, token, prompt, onTool, questions }) => {
-      const r = await runOnce({ room: room.id, as: user.id, asName: user.display_name, local: true, prompt, userToken: token }, deps, { onToolCall: (name) => onTool(name), questions, ...(currentWs() ? { workspace: currentWs()! } : {}) });
+    run: async ({ room, user, token, prompt, onTool, questions, onEvent, think }) => {
+      const r = await runOnce({ room: room.id, as: user.id, asName: user.display_name, local: true, prompt, userToken: token }, deps, { onToolCall: (name) => onTool(name), onEvent, ...(think ? { think: true } : {}) /* ★ 切っているときは渡さない = LH_LOCAL_THINK のまま (部屋の /lh と同じ条件、監査 20 周目の 1) */, questions, ...(currentWs() ? { workspace: currentWs()! } : {}) });
       return { answer: r.answer, files: r.files, skippedFiles: r.skippedFiles, recordDir: r.recordDir, ...(r.skills ? { skills: { used: r.skills.used.map((u) => ({ name: u.name, scope: u.scope, hits: u.hits })), dropped: r.skills.dropped } } : {}) };
     },
     // ★ 12-20 /skills (docs/18 §4.10): 読むのは打つたび
@@ -79,6 +103,9 @@ export async function chatReal(): Promise<number> {
     writeFile: (file, data) => fs.writeFileSync(file, data, { flag: 'wx' }),
     setBusy: (b) => { busy = b; if (!b) interrupts = 0; },
     ...(box ? { box } : {}),
+    ...(o.debug !== undefined ? { debugLevel: o.debug } : {}),
+    // ★ 12-21 /debug 3 (docs/18 §5.4): 部屋の中身が入るので、ログインの鍵と同じく本人だけ読めるフォルダに (絞れなければ書かない)
+    writeDebug: (text) => writeDebugFile(text, path.join(CLI_STATE_DIR, 'debug'), restrictDir),
   };
   try {
     return await chatMain(d);

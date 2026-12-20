@@ -22,10 +22,17 @@ import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
 
 export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (作るのも消すのも呼んだ側、docs/18 §5.4) */ workspace?: import('./shellBox.mts').Workspace;
   /** ★ 12-20 スキル (docs/18 §4.10): 部屋の ID・作業場所・人が書いた問い。どれも引数で受ける (依頼の文から拾わない)。questions が無ければスキルは使わない */
-  roomId?: string; workspacePath?: string; questions?: string[] }
+  roomId?: string; workspacePath?: string; questions?: string[];
+  /** ★ 12-21 対話の CLI の /debug: ループの途中の知らせ */ onEvent?: (e: import('./localLoop.mts').LoopEvent) => void;
+  /** ★ 12-21 対話の CLI の /think: この依頼だけ考えを入れて聞く (LH_LOCAL_THINK より優先。undefined なら env のまま) */ think?: boolean }
+
+/** ★ 12-21 /think: この依頼だけ LH_LOCAL_THINK を上書きした env (undefined ならそのまま。元の env は変えない) */
+export function envWithThink(env: NodeJS.ProcessEnv, think: boolean | undefined): NodeJS.ProcessEnv {
+  return think === undefined ? env : { ...env, LH_LOCAL_THINK: think ? '1' : '0' };
+}
 
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
-export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, workspace, roomId, workspacePath, questions }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, onEvent, think, workspace, roomId, workspacePath, questions }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
@@ -33,7 +40,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
   const { agentChildEnv } = await import('../lib/childEnv.mts');
   // ★ 12-18 夜: OpenAI 互換の口を足した。★ 12-19 既定は手元の llama.cpp (127.0.0.1:8090)、LH_LOCAL_API=ollama で Ollama
-  const port = portFromEnv(env, { model: localModel(env), numCtx: localNumCtx(env) });
+  const port = portFromEnv(envWithThink(env, think), { model: localModel(env), numCtx: localNumCtx(env) });
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
   const { partsFor } = await import('../lib/promptKnowledge.mts');
@@ -55,6 +62,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
       ...(env.LH_SKILLS_NO_SPEC_HINTS === '1' ? { specHints: false } : {}),
       port,
       ...(onToolCall ? { onToolCall } : {}),
+      ...(onEvent ? { onEvent } : {}),
       check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
       wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
       inventory: env.LH_LOCAL_INVENTORY === '1',

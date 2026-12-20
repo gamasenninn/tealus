@@ -35,6 +35,19 @@ export interface LoopStep {
   tools: Array<{ name: string; ok: boolean; chars?: number; args?: Record<string, unknown>; /** 結果の頭 300 字 (記録を読むため) */ head?: string }>;
 }
 
+/**
+ * ★ 12-21 ループの途中の知らせ (対話の CLI の /debug、docs/18 §5.4)。記録 (LoopStep) に残す物を、その場で流す。
+ * call = モデルに聞く前 (messages はその時の会話の写し) / reply = 返事 / tool = 道具を呼ぶ前 / result = 道具の結果 /
+ * harness = ハーネスのしたこと (促し・くり返し・切れた など) / error = モデルの口が落ちた
+ */
+export type LoopEvent =
+  | { kind: 'call'; step: number; timeoutMs: number; final: boolean; messages: ChatMessage[] }
+  | { kind: 'reply'; step: number; seconds: number; promptTokens: number; outputTokens: number; cut: boolean; toolCalls: number; text: string; reasoning?: string }
+  | { kind: 'tool'; step: number; name: string; args: Record<string, unknown> }
+  | { kind: 'result'; step: number; name: string; ok: boolean; chars: number; head: string; images: number }
+  | { kind: 'harness'; step: number; note: string }
+  | { kind: 'error'; step: number; message: string };
+
 export interface LoopResult {
   answer: string | null;
   stopped: 'answer' | 'steps' | 'time' | 'error';
@@ -88,6 +101,8 @@ export interface LoopOptions {
   answerNudge?: (answer: string) => { ask: string; accept: (rewrite: string) => boolean } | null;
   /** ★ 12-20 対話の CLI (docs/18 §5.4): 道具を呼ぶ前に知らせる (途中の 1 行に使う)。投げても止めない */
   onToolCall?: (name: string, args: Record<string, unknown>) => void;
+  /** ★ 12-21 途中の知らせ (LoopEvent)。投げても止めない */
+  onEvent?: (e: LoopEvent) => void;
 }
 
 /** 引数の並びによらない呼び出しの鍵 (同じ呼び出しのくり返しを見分ける) */
@@ -141,13 +156,33 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     return s;
   };
   const text = (s: string) => (s.trim() ? s.trim() : null);
+  /** ★ 12-21 途中の知らせ。投げても止めない */
+  const emit = (e: LoopEvent) => { try { o.onEvent?.(e); } catch { /* 知らせが落ちても進める */ } };
+  const note = (step: number, s: string) => emit({ kind: 'harness', step, note: s });
+  /** モデルに 1 回聞く (聞く前・返事・落ちたを知らせる) */
+  const ask = async (step: number, tools: ToolSpec[], timeoutMs: number, final: boolean) => {
+    emit({ kind: 'call', step, timeoutMs, final, messages: messages.slice() });
+    try {
+      const r = await o.port.chat(messages, tools, timeoutMs);
+      emit({ kind: 'reply', step, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, cut: !!r.cutByLength, toolCalls: r.message.tool_calls?.length ?? 0, text: r.message.content ?? '', ...(r.reasoning ? { reasoning: r.reasoning } : {}) });
+      return r;
+    } catch (err) {
+      emit({ kind: 'error', step, message: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
+  };
   /** ★ 12-21 長さの上限で切れた答えは、そう書き添えて返す (書き添えは返すときだけ。促し・書き直しの判定には素の答えを使う) */
-  const withCut = (a: string | null, cut: boolean) => (a && cut ? `${a}\n\n${CUT_NOTE}` : a);
+  const withCut = (a: string | null, cut: boolean) => {
+    if (!(a && cut)) return a;
+    note(steps.length, '答えが書く長さの上限で切れた (「切れています」を書き添えて返す)');
+    return `${a}\n\n${CUT_NOTE}`;
+  };
 
   /** ★ 監査 11 周目: 促しのあとで時間・手数が尽きた / 呼び出しが落ちたときは、促す前の答えを使う (「OK」を答えにしない) */
   const keptResult = (stopped: 'answer' | 'steps' | 'time', error?: string): LoopResult | null => {
     const k = kept && text(kept.answer);
     const a = k ? withCut(k, kept!.cut) : withCut(beforeFix, beforeFixCut);   // ★ 12-21 書き直しを頼んだ後に尽きた・落ちたときは、頼む前の答え
+    if (a) note(steps.length, `${error ? 'モデルの口が落ちた' : '手数・時間が尽きた'}ので、促す (書き直しを頼む) 前の答えを使う`);
     return a ? { answer: a, stopped, steps, messages, ...(error ? { error } : {}) } : null;
   };
 
@@ -155,8 +190,9 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     const k = keptResult(stopped);
     if (k) return k;
     messages.push({ role: 'user', content: FINAL_ASK });
+    note(steps.length, `${{ steps: '手数が尽きた', time: '時間の枠が残り少ない', answer: '道具の後の答えが空' }[stopped]}ので、道具なしで「ここまでで答えて」を聞く`);
     try {
-      const r = await o.port.chat(messages, [], nextTimeout(false, left()));
+      const r = await ask(steps.length + 1, [], nextTimeout(false, left()), true);
       record(steps.length + 1, r, true);
       return { answer: withCut(text(r.message.content), !!r.cutByLength), stopped, steps, messages };
     } catch (err) {
@@ -169,7 +205,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     if (n > 1 && room <= 0) return finalAnswer('time');
     let r;
     try {
-      r = await o.port.chat(messages, o.tools.specs, nextTimeout(n === 1, room));
+      r = await ask(n, o.tools.specs, nextTimeout(n === 1, room), false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return keptResult('answer', msg) ?? { answer: null, stopped: 'error', steps, messages, error: msg };
@@ -182,6 +218,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       // ★ 12-20 keepIfIgnored: 促しても呼ばなかった → 返事を捨てて促す前の答えに戻し、そのまま下の流れ (残りの促し・空なら最後の問い) に通す (監査 11 周目)
       if (kept && !calledNames.has(kept.name)) {
         s.keptAnswer = { dropped: content.trim().slice(0, 100) };
+        note(n, `促しても ${kept.name} を呼ばなかったので、促す前の答えに戻す`);
         content = kept.answer;
         cut = kept.cut;
         kept = null;
@@ -191,12 +228,14 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         requiredNudged.add(req.name);
         s.nudged = true;
         if (req.keepIfIgnored) kept = { name: req.name, answer: content, cut };   // ★ 空の答えも持つ (戻したら下の「空なら最後の問い」に乗る)
+        note(n, `促し (${req.name} を呼ばずに答えた): ${req.nudge.slice(0, 80)}`);
         messages.push({ role: 'assistant', content }, { role: 'user', content: req.nudge });
         continue;
       }
       if (o.nudge && !usedTool && nudges < (o.maxNudges ?? 1)) {
         nudges++;
         s.nudged = true;
+        note(n, `促し (道具を使わずに答えた): ${o.nudge.slice(0, 80)}`);
         messages.push({ role: 'assistant', content }, { role: 'user', content: o.nudge });
         continue;
       }
@@ -206,6 +245,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         const rewrite = text(content);
         const use = rewrite !== null && (acceptFix ? acceptFix(rewrite) : true);
         s.answerFix = use ? { used: 'rewrite', dropped: beforeFix.slice(0, 100) } : { used: 'before', dropped: content.trim().slice(0, 100) };
+        note(n, use ? '書き直しを受け取った' : '書き直しを受け取らず、頼む前の答えを使う');
         return { answer: use ? withCut(rewrite, cut) : withCut(beforeFix, beforeFixCut), stopped: 'answer', steps, messages };
       }
       if (!text(content) && usedTool) return finalAnswer('answer');
@@ -217,6 +257,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
           beforeFixCut = cut;
           acceptFix = fix.accept;
           s.nudged = true;
+          note(n, `書き直しを頼む: ${fix.ask.slice(0, 80)}`);
           messages.push({ role: 'assistant', content }, { role: 'user', content: fix.ask });
           continue;
         }
@@ -225,6 +266,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
     }
     // ★ 12-21 呼び出しの途中で書く長さの上限に当たった → 引数の JSON が切れている (読めないと {} になる)。呼ばずに、そう返す (監査 18 周目の 2)
     if (r.cutByLength) {
+      note(n, `道具の呼び出しが書く長さの上限で切れたので呼ばない: ${calls.map((c) => c.function?.name ?? '').join(', ')}`);
       messages.push({ role: 'assistant', content: r.message.content ?? '', tool_calls: calls });
       for (const c of calls) {
         const name = c.function?.name ?? '';
@@ -241,6 +283,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       const args = (c.function?.arguments ?? {}) as Record<string, unknown>;
       calledNames.add(name);
       if (!known.has(name)) {
+        note(n, `知らない道具なので呼ばない: ${name}`);
         s.tools.push({ name, ok: false, args });
         messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」はありません。使える道具: ${[...known].join(', ')}` });
         continue;
@@ -248,6 +291,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       // ★ 12-18: まったく同じ呼び出しは呼ばない (qwen3.5:9b が同じ検索を 6 回くり返して手数切れ)
       const key = callKey(name, args);
       if (called.has(key)) {
+        note(n, `さっきと同じ呼び出しなので呼ばない: ${name}`);
         s.tools.push({ name, ok: false, args, head: 'repeat' });
         messages.push({ role: 'tool', tool_name: name, content: `(ハーネスから: さっきと同じ呼び出しです。結果は変わりません。別の言葉・別の道具で探すか、ここまでで分かったことで答えてください)` });
         continue;
@@ -255,6 +299,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       called.add(key);
       kept = null;   // ★ 道具が本当に走ったら、その後の答えを使う (知らない道具・同じ呼び出しのくり返しでは消さない、監査 11 周目)
       try { o.onToolCall?.(name, args); } catch { /* 知らせが落ちても進める */ }
+      emit({ kind: 'tool', step: n, name, args });
       try {
         const raw = await o.tools.call(name, args);
         const out = o.annotate ? o.annotate(name, args, raw) : raw;
@@ -262,13 +307,18 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         s.tools.push({ name, ok: true, chars: out.length, args, head: out.slice(0, 300) });
         messages.push({ role: 'tool', tool_name: name, content: cut });
         const imgs = o.tools.takeImages?.() ?? [];
+        emit({ kind: 'result', step: n, name, ok: true, chars: out.length, head: out.slice(0, 300), images: imgs.length });
+        if (out.length > maxToolChars) note(n, `${name} の結果が長いので ${maxToolChars} 字で切ってモデルに渡す (全体は ${out.length} 字)`);
         if (imgs.length) {
           messages.push({ role: 'user', content: `(ハーネスから: 道具「${name}」が返した画像 ${imgs.length} 枚を添えます。中身を読んで答えに使ってください)`, images: imgs });
           imagesPending = true;
+          note(n, `画像 ${imgs.length} 枚を添える (次の 1 回は ${Math.round(firstStepTimeoutMs / 1000)} 秒まで待つ)`);
         }
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
         s.tools.push({ name, ok: false, args });
-        messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」が失敗しました: ${err instanceof Error ? err.message : String(err)}` });
+        emit({ kind: 'result', step: n, name, ok: false, chars: 0, head: msg.slice(0, 300), images: 0 });
+        messages.push({ role: 'tool', tool_name: name, content: `道具「${name}」が失敗しました: ${msg}` });
       }
     }
   }

@@ -100,6 +100,16 @@ describe('makeOpenAiPort', () => {
       const r2 = await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, fetch: fakeFetch(() => done) }).chat([{ role: 'user', content: 'q' }], [], 1000);
       expect(r2.cutByLength).toBeFalsy();
     });
+
+    it('★ 12-21 考え (reasoning_content) があれば reasoning で返す・無い/空なら付けない', async () => {
+      const withR = { choices: [{ message: { role: 'assistant', content: '391', reasoning_content: ' 17×20=340 ' } }] };
+      const r = await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, think: true, fetch: fakeFetch(() => withR) }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      expect(r.reasoning).toBe('17×20=340');
+      expect(r.message).toEqual({ role: 'assistant', content: '391' });
+      const blank = { choices: [{ message: { role: 'assistant', content: 'a', reasoning_content: '' } }] };
+      const r2 = await makeOpenAiPort({ baseUrl: 'http://x', model: 'm', numCtx: 8192, fetch: fakeFetch(() => blank) }).chat([{ role: 'user', content: 'q' }], [], 1000);
+      expect(r2.reasoning).toBeUndefined();
+    });
   });
 });
 

@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeServer, type CliRoom, type CliState, type CliUser } from './cliAuth.mts';
 import type { OutputFile } from './shellBox.mts';
+import type { LoopEvent } from './localLoop.mts';
+import type { ChatMessage } from './modelPort.mts';
 import { splitMessage } from '../lib/splitMessage.mts';
 
 export const MAX_POST = 4_000;
@@ -46,7 +48,7 @@ export function composePrompt(turns: Turn[], q: string): string {
 }
 
 export type Line = { kind: 'empty' } | { kind: 'ask'; text: string } | { kind: 'cmd'; name: string; arg: string };
-export const COMMANDS = ['help', 'room', 'new', 'post', 'skills', 'login', 'logout', 'exit'] as const;
+export const COMMANDS = ['help', 'room', 'new', 'post', 'skills', 'debug', 'think', 'login', 'logout', 'exit'] as const;
 
 export function parseLine(raw: string): Line {
   const s = raw.trim();
@@ -73,6 +75,59 @@ const TOOL_LABELS: Record<string, string> = {
   search_objects: '社内 DB の表を見ています',
 };
 export function toolLine(name: string): string { return TOOL_LABELS[name] ?? `道具 ${name} を使っています`; }
+
+/**
+ * ★ 12-21 /debug (docs/18 §5.4「途中を詳しく見る」): ループの知らせ 1 つを画面の行に。
+ * 0 = 出さない / 1 = 考え (/think のときだけある) だけ (道具の名前の行は onTool で今までどおり) / 2・3 = 1 回ごとに詳しく
+ */
+export const DEBUG_MAX = 3;
+const HEAD = 200;
+const oneLine = (s: string, n = HEAD) => cut(s.replace(/\s+/g, ' ').trim(), n);
+const indent = (s: string, pad: string) => s.split(/\r?\n/).map((l) => `${pad}${l}`);
+export function debugLines(e: LoopEvent, level: number): string[] {
+  if (level <= 0) return [];
+  const thought = e.kind === 'reply' && e.reasoning ? indent(`[考え] ${e.reasoning}`, '  ') : [];
+  if (level === 1) return thought;
+  switch (e.kind) {
+    case 'call': return [`  ▶ ${e.step} 手目: モデルに聞く (${Math.round(e.timeoutMs / 1000)} 秒まで${e.final ? '・道具なしの最後の 1 回' : ''})`];
+    case 'reply': return [
+      `  ◀ ${e.seconds} 秒・読んだ ${e.promptTokens}・書いた ${e.outputTokens} トークン${e.cut ? '・★ 書く長さの上限で切れた' : ''}${e.toolCalls ? `・道具を ${e.toolCalls} つ呼ぶ` : ''}`,
+      ...thought,
+      ...(e.text.trim() ? [`    返事の頭: ${oneLine(e.text)}`] : []),
+    ];
+    case 'tool': return [`    引数: ${oneLine(JSON.stringify(e.args))}`];
+    case 'result': return [`    → ${e.ok ? `${e.chars} 字${e.images ? `・画像 ${e.images} 枚` : ''}` : '失敗'}: ${oneLine(e.head)}`];
+    case 'harness': return [`  ◆ ${e.note}`];
+    case 'error': return [`  ✕ ${e.step} 手目: ${e.message}`];
+  }
+}
+
+/** ★ 12-21 /debug 3: モデルに渡した会話の全部 (画像は枚数だけ) と最後の返事を、ファイルに書く文に */
+export function conversationText(messages: ChatMessage[], last: { text: string; reasoning?: string } | null): string {
+  const parts = messages.map((m) => {
+    const head = `### ${m.role}${m.tool_name ? ` (${m.tool_name})` : ''}`;
+    const calls = (m.tool_calls ?? []).map((c) => `道具の呼び出し: ${c.function.name} ${JSON.stringify(c.function.arguments)}`);
+    const imgs = m.images?.length ? [`[画像 ${m.images.length} 枚]`] : [];
+    return [head, m.content, ...calls, ...imgs].filter((s) => s !== '').join('\n');
+  });
+  if (last) parts.push(['### 最後の返事', ...(last.reasoning ? ['[考え]', last.reasoning, ''] : []), last.text].join('\n'));
+  return `${parts.join('\n\n')}\n`;
+}
+
+/** ★ 12-21 起動の引数 (lh --debug 2) */
+export function parseChatArgs(argv: string[]): { debug?: number } | { error: string } {
+  const out: { debug?: number } = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const m = /^--debug(?:=(.*))?$/.exec(a);
+    if (!m) return { error: `知らない引数です: ${a} (使えるのは --debug 0〜${DEBUG_MAX})` };
+    const v = (m[1] ?? argv[++i])?.normalize('NFKC').trim();
+    const n = Number(v);
+    if (!v || !Number.isInteger(n) || n < 0 || n > DEBUG_MAX) return { error: `--debug には 0〜${DEBUG_MAX} の数を付けてください` };
+    out.debug = n;
+  }
+  return out;
+}
 
 /** 今のフォルダに置く名前。★ 名前の中の道 (.. や区切り) は落とし、同じ名前があれば「名前 (2).拡張子」 */
 export function freeName(dir: string, raw: string, exists: (p: string) => boolean = fs.existsSync): string {
@@ -137,7 +192,12 @@ export interface ChatDeps {
   whoami: (server: string, token: string) => Promise<CliUser | null>;
   rooms: (server: string, token: string) => Promise<CliRoom[]>;
   /** token = 本人のログインの鍵 (鍵の口で本人を確かめてもらうため) */
-  run: (a: { room: CliRoom; user: CliUser; token: string; prompt: string; onTool: (name: string) => void; /** ★ 12-20 スキルを選ぶ人の問い */ questions: string[] }) => Promise<TurnResult>;
+  run: (a: { room: CliRoom; user: CliUser; token: string; prompt: string; onTool: (name: string) => void; /** ★ 12-20 スキルを選ぶ人の問い */ questions: string[];
+    /** ★ 12-21 /debug: ループの途中の知らせ */ onEvent: (e: LoopEvent) => void; /** ★ 12-21 /think: 考えを入れて聞く */ think: boolean }) => Promise<TurnResult>;
+  /** ★ 12-21 起動のときのデバッグのレベル (lh --debug N。無ければ 1) */
+  debugLevel?: number;
+  /** ★ 12-21 /debug 3: 会話の全部をファイルに書き、場所を返す (本人だけ読めるフォルダ。絞れなければ投げる) */
+  writeDebug?: (text: string) => string;
   /** ★ 12-20 /skills: この部屋で使えるスキル */
   listSkills?: (room: CliRoom) => SkillListing;
   /** その人がその部屋のメンバーか (★ /post の前に確かめる。AI の名前で出すので、本人が入っていない部屋には出さない) */
@@ -164,6 +224,8 @@ const HELP = [
   '  /new     会話を消して最初から',
   '  /post    直前の答え (とファイル) を部屋に出す',
   '  /skills  この部屋で使えるスキルと、直前の答えで使ったスキル',
+  `  /debug N 途中をどこまで見せるか (0 答えだけ / 1 道具の名前 (既定) / 2 1 回ごとに詳しく / 3 2 + 渡した会話の全部をファイルに)`,
+  '  /think   モデルの考えを入れて聞く/切る (入れると遅くなり、答えも変わる)',
   '  /login   ログインし直す',
   '  /logout  ログインを消す',
   '  /exit    終わる',
@@ -247,6 +309,8 @@ export async function chatMain(d: ChatDeps): Promise<number> {
 
   let turns: Turn[] = [];
   let last: { q: string; r: TurnResult } | null = null;
+  let debugLevel = d.debugLevel ?? 1;
+  let think = false;
   // ★ 監査 1 周目 任意: 会話の持ち主。鍵が切れて別の人が入り直したら、前の人の会話と答えを捨てる
   let owner = state.user?.id;
   // ★ 12-20: 人が替わったら箱の置き場も消す (前の人の添付・作った物を次の人の答えに混ぜない)
@@ -260,6 +324,19 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     if (line.kind === 'cmd') {
       if (line.name === 'exit') return 0;
       if (line.name === 'help') d.say(HELP);
+      else if (line.name === 'debug') {
+        if (!line.arg) d.say(`いまのデバッグのレベル: ${debugLevel} (/debug 0〜${DEBUG_MAX} で変える)`);
+        else {
+          const v = line.arg.normalize('NFKC').trim();
+          const n = Number(v);
+          if (!/^\d$/.test(v) || n > DEBUG_MAX) d.say(`デバッグのレベルは 0〜${DEBUG_MAX} の数です。`);
+          else { debugLevel = n; d.say(`デバッグのレベルを ${n} にしました。`); }
+        }
+      }
+      else if (line.name === 'think') {
+        think = !think;
+        d.say(think ? '考えを入れて聞きます (遅くなり、答えもいつもと変わります。考えた分も 1 回に書く長さの上限に数えます)。もう一度 /think で切ります。' : '考えを切りました (いつもの条件に戻りました)。');
+      }
       else if (line.name === 'skills') {
         if (!d.listSkills || !state.room) d.say('スキルの一覧を出せません。');
         else { try { d.say(skillsText(d.listSkills(state.room), last?.r.skills)); } catch (err) { d.say(`スキルを読めません: ${err instanceof Error ? err.message : String(err)}`); } }
@@ -309,15 +386,33 @@ export async function chatMain(d: ChatDeps): Promise<number> {
     if (!state.room && !(await chooseRoom())) continue;
     d.setBusy?.(true);
     let r: TurnResult;
+    const level = debugLevel;
+    // ★ 12-21 /debug 3: 最後に聞いたときの会話と最後の返事 (回の終わりにファイルへ)
+    let sent: ChatMessage[] | null = null;
+    let lastReply: { text: string; reasoning?: string } | null = null;
+    const onEvent = (e: LoopEvent) => {
+      if (e.kind === 'call') { sent = e.messages; lastReply = null; }
+      if (e.kind === 'reply') lastReply = { text: e.text, ...(e.reasoning ? { reasoning: e.reasoning } : {}) };
+      for (const l of debugLines(e, level)) d.say(l);
+    };
     try {
       const note = await d.box?.begin();
       if (note) d.say(note);
+      if (think) d.say('(考えを入れて聞いています (遅くなり、答えもいつもと変わります)。/think で切れます)');
       d.say('考えています…');
-      r = await d.run({ room: state.room!, user, token: state.token!, prompt: composePrompt(turns, line.text), questions: skillQuestions(turns, line.text), onTool: (name) => d.say(`  · ${toolLine(name)}`) });
+      r = await d.run({ room: state.room!, user, token: state.token!, prompt: composePrompt(turns, line.text), questions: skillQuestions(turns, line.text), onTool: (name) => { if (level >= 1) d.say(`  · ${toolLine(name)}`); }, onEvent, think });
     } catch (err) {
       d.say(`走らせられませんでした: ${err instanceof Error ? err.message : String(err)}`);
       continue;
-    } finally { d.setBusy?.(false); }
+    } finally {
+      d.setBusy?.(false);
+      if (level >= 3 && sent) {
+        try {
+          if (!d.writeDebug) throw new Error('この CLI では書けません');
+          d.say(`  (渡した会話の全部: ${d.writeDebug(conversationText(sent, lastReply))})`);
+        } catch (err) { d.say(`  (会話のファイルを書けません: ${err instanceof Error ? err.message : String(err)})`); }
+      }
+    }
     d.say('');
     d.say(r.answer ?? '(答えが返りませんでした)');
     for (const f of r.files) {

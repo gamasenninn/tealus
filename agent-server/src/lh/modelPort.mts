@@ -29,6 +29,8 @@ export interface ChatResult {
   truncatedSuspect: boolean;
   /** ★ 12-21 1 回に書く長さの上限で止まった (OpenAI 互換の口の finish_reason: length)。途中までの答えは message に入っている */
   cutByLength?: boolean;
+  /** ★ 12-21 考え (think: true のときだけ。llama.cpp の reasoning_content)。対話の CLI の /think で画面に出す */
+  reasoning?: string;
 }
 
 export interface ModelPort {
@@ -214,7 +216,7 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
       }
       if (!res.ok) throw new Error(`モデルの口: OpenAI 互換の口が ${res.status} を返した (${(await res.text()).slice(0, 300)})`);
       const j = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string | null; tool_calls?: OaToolCall[] }; finish_reason?: string | null }>;
+        choices?: Array<{ message?: { content?: string | null; tool_calls?: OaToolCall[]; reasoning_content?: string | null }; finish_reason?: string | null }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       const msg = j.choices?.[0]?.message;
@@ -228,6 +230,7 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
         seconds: Math.round((now() - t0) / 100) / 10,
         truncatedSuspect: promptTokens >= o.numCtx,
         ...(j.choices?.[0]?.finish_reason === 'length' ? { cutByLength: true } : {}),
+        ...(msg?.reasoning_content?.trim() ? { reasoning: msg.reasoning_content.trim() } : {}),
       };
     } catch (err) {
       if (ac.signal.aborted && !(err instanceof Error && /時間切れ/.test(err.message))) {

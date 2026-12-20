@@ -10,7 +10,7 @@
  */
 import { FIXED_DONE_WHEN } from './stages.mts';
 import { todayLine } from '../lib/todayLine.mts';
-import { runLocalLoop, type LoopResult } from './localLoop.mts';
+import { runLocalLoop, type LoopResult, type LoopEvent } from './localLoop.mts';
 import type { ChatMessage, ModelPort } from './modelPort.mts';
 import type { Bridge } from './toolBridge.mts';
 import { withCalculator } from './calc.mts';
@@ -423,6 +423,8 @@ export async function runLocalAnswer(o: {
   /** ★ 12-19: シェルの箱 (run_python) を ③ に渡す。依頼の置き場は呼ぶ側が作って消す (runLocalReal) */
   /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */
   onToolCall?: (name: string, args: Record<string, unknown>) => void;
+  /** ★ 12-21 対話の CLI の /debug: ループの途中の知らせ (依頼に足した物も harness で知らせる) */
+  onEvent?: (e: LoopEvent) => void;
   shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState; /** ★ 12-20 案 A: 部屋の添付を /work に置く道具 (頼んだ人の鍵の中継の URL) */ keyUrl?: string };
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
@@ -463,6 +465,8 @@ export async function runLocalAnswer(o: {
       added.push(...o.skills.names.map((n) => `スキル ${n}`));
     }
     const track: WordTrack = { missing: new Set(), found: new Set() };   // ★ 12-21 wordNote が読んだ投稿ごとに見た言葉
+    const emit = (e: LoopEvent) => { try { o.onEvent?.(e); } catch { /* 知らせが落ちても進める */ } };
+    for (const a of added) emit({ kind: 'harness', step: 0, note: `依頼に足した: ${a}` });
     const loop = await runLocalLoop({
       system: localSystemPrompt(o.date ?? new Date(), bridge.specs.map((t) => t.function.name), { vision: o.vision }) + (o.knowledge ?? ''),
       requiredTools: [imageRequirement(o.request, o.vision === true, !!o.shell), calcRequirement(o.request, o.calculator === true, !!o.shell)].filter((t): t is { name: string; nudge: string; keepIfIgnored?: boolean } => !!t),
@@ -475,6 +479,7 @@ export async function runLocalAnswer(o: {
       maxNudges: 2,   // 12-18 fable B: 8 手 × 約 2,400 トークン + 前置きで 32k に収まる見積もり
       instructionsAfterRequest: true,
       ...(o.onToolCall ? { onToolCall: o.onToolCall } : {}),
+      ...(o.onEvent ? { onEvent: o.onEvent } : {}),
       // ★ 12-18: 依頼と違う日の投稿だと知らせる (dateNote)。依頼の言葉が出てこない投稿だと知らせる (wordNote、LH_LOCAL_WORDNOTE=1 の試し)
       annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request, track) : null),
       // ★ 12-21: 読んだ投稿のどれにも出てこなかった言葉を、答えが断らずに使っていたら 1 回だけ書き直させる (wordNote と同じ旗)

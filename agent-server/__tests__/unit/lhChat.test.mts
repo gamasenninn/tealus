@@ -5,9 +5,10 @@
 import path from 'node:path';
 import {
   historyBlock, composePrompt, parseLine, toolLine, freeName, defuseMentions, postText, chatMain, skillQuestions, skillsText,
-  HISTORY_TURNS, HISTORY_TOTAL_CHARS, type ChatDeps, type Turn, type TurnResult,
+  HISTORY_TURNS, HISTORY_TOTAL_CHARS, debugLines, conversationText, parseChatArgs, type ChatDeps, type Turn, type TurnResult,
 } from '../../src/lh/chat.mts';
 import type { CliState } from '../../src/lh/cliAuth.mts';
+import type { LoopEvent } from '../../src/lh/localLoop.mts';
 
 describe('chat の部品', () => {
   it('会話が無ければ問いそのまま', () => {
@@ -330,5 +331,145 @@ describe('chatMain', () => {
     await chatMain(h.d);
     expect(h.said.join('\n')).toContain('走らせられませんでした: メンバーではない');
     expect(h.runs[1]).toBe('二つ目');
+  });
+});
+
+describe('★ 12-21 /debug と /think (docs/18 §5.4「途中を詳しく見る」。小野さん「いきなり答えが出るのでデバッグできない」)', () => {
+  const user = { id: 'u1', login_id: 'E1', display_name: '田中' };
+  const room = { id: 'r1', name: '業務' };
+  const call = (step: number, final = false): LoopEvent => ({ kind: 'call', step, timeoutMs: 180_000, final, messages: [{ role: 'user', content: '依頼の全文' }, { role: 'user', content: '(画像を添えます)', images: ['AAAA', 'BBBB'] }] });
+  const events: LoopEvent[] = [
+    { kind: 'harness', step: 0, note: '依頼に足した: 部屋の目録 18 行' },
+    call(1),
+    { kind: 'reply', step: 1, seconds: 12.3, promptTokens: 5244, outputTokens: 147, cut: false, toolCalls: 1, text: '', reasoning: '画像を見る必要がある' },
+    { kind: 'tool', step: 1, name: 'get_message_media', args: { message_id: 'm1' } },
+    { kind: 'result', step: 1, name: 'get_message_media', ok: true, chars: 210, head: '[画像 (image/jpeg)。下に添えます]', images: 1 },
+    { kind: 'harness', step: 1, note: '画像 1 枚を添える (次の 1 回は 180 秒まで待つ)' },
+    call(2),
+    { kind: 'reply', step: 2, seconds: 80, promptTokens: 6400, outputTokens: 2500, cut: true, toolCalls: 0, text: '| 表の途中 |' },
+    { kind: 'error', step: 3, message: 'モデルの口: 時間切れ (120 秒、m)' },
+  ];
+
+  it('レベル 0 は何も出さない・1 は考え (あれば) だけ (道具の名前の行は今までどおり onTool で出る)', () => {
+    expect(events.flatMap((e) => debugLines(e, 0))).toEqual([]);
+    expect(events.flatMap((e) => debugLines(e, 1))).toEqual(['  [考え] 画像を見る必要がある']);
+  });
+
+  it('レベル 2 は 1 回ごとに: 聞く・返事 (秒・量・切れた)・引数・結果の頭・ハーネス・落ちた', () => {
+    const t = events.flatMap((e) => debugLines(e, 2)).join('\n');
+    expect(t).toContain('◆ 依頼に足した: 部屋の目録 18 行');
+    expect(t).toContain('▶ 1 手目: モデルに聞く (180 秒まで)');
+    expect(t).toContain('◀ 12.3 秒・読んだ 5244・書いた 147 トークン・道具を 1 つ呼ぶ');
+    expect(t).toContain('[考え] 画像を見る必要がある');
+    expect(t).toContain('引数: {"message_id":"m1"}');
+    expect(t).toContain('→ 210 字・画像 1 枚: [画像 (image/jpeg)。下に添えます]');
+    expect(t).toContain('◆ 画像 1 枚を添える');
+    expect(t).toContain('◀ 80 秒・読んだ 6400・書いた 2500 トークン・★ 書く長さの上限で切れた');
+    expect(t).toContain('返事の頭: | 表の途中 |');
+    expect(t).toContain('✕ 3 手目: モデルの口: 時間切れ');
+  });
+
+  it('レベル 2 の頭は 1 行・長ければ切る (画面を埋めない)', () => {
+    const long = debugLines({ kind: 'result', step: 1, name: 'x', ok: false, chars: 0, head: 'あ\nい'.repeat(200), images: 0 }, 2);
+    expect(long).toHaveLength(1);
+    expect(long[0]).toMatch(/^    → 失敗: あ い/);
+    expect(long[0].length).toBeLessThan(260);
+  });
+
+  it('レベル 3 のファイル: 渡した会話の全部 (画像は枚数だけ) と最後の返事', () => {
+    const t = conversationText([{ role: 'user', content: '依頼の全文' }, { role: 'assistant', content: '', tool_calls: [{ function: { name: 'x', arguments: { a: 1 } } }] }, { role: 'tool', tool_name: 'x', content: '結果の全文' }, { role: 'user', content: '添えます', images: ['AAAA'] }], { text: '答え', reasoning: '考え' });
+    expect(t).toContain('依頼の全文');
+    expect(t).toContain('結果の全文');
+    expect(t).toContain('### tool (x)');
+    expect(t).toContain('道具の呼び出し: x {"a":1}');
+    expect(t).toContain('[画像 1 枚]');
+    expect(t).not.toContain('AAAA');
+    expect(t).toMatch(/### 最後の返事\n\[考え\]\n考え\n\n答え/);
+  });
+
+  it('起動の引数: --debug N (0〜3)。違えば止める', () => {
+    expect(parseChatArgs([])).toEqual({});
+    expect(parseChatArgs(['--debug', '2'])).toEqual({ debug: 2 });
+    expect(parseChatArgs(['--debug=3'])).toEqual({ debug: 3 });
+    expect(parseChatArgs(['--debug', '5'])).toHaveProperty('error');
+    expect(parseChatArgs(['--debug'])).toHaveProperty('error');
+    expect(parseChatArgs(['--what'])).toHaveProperty('error');
+    // ★ 監査 20 周目の 3: 数の無い --debug= は 0 に化けさせない・全角の数は /debug と同じく受ける
+    expect(parseChatArgs(['--debug='])).toHaveProperty('error');
+    expect(parseChatArgs(['--debug', '２'])).toEqual({ debug: 2 });
+  });
+
+  function harness(lines: string[], o: { debugLevel?: number; writeDebug?: ChatDeps['writeDebug']; fail?: boolean } = {}) {
+    const said: string[] = [];
+    const runs: Array<{ think: boolean }> = [];
+    const files: string[] = [];
+    let i = 0;
+    const d: ChatDeps = {
+      say: (l) => said.push(l),
+      ask: async () => (i < lines.length ? lines[i++] : null),
+      defaultServer: 'http://localhost:3000',
+      load: () => ({ server: 'https://t', token: 'K', user, room }),
+      save: () => undefined, clear: () => undefined,
+      login: async () => ({ token: 'K', user }), whoami: async () => user, rooms: async () => [room],
+      run: async (a) => {
+        runs.push({ think: a.think });
+        a.onTool('get_message_media');
+        for (const e of events.slice(0, 8)) a.onEvent(e);
+        if (o.fail) throw new Error('落ちた');
+        return { answer: '答え', files: [], skippedFiles: [], recordDir: '/r' };
+      },
+      isMember: async () => true, postMessage: async () => undefined, postFile: async () => undefined,
+      outDir: '/out', writeFile: () => undefined,
+      writeDebug: o.writeDebug ?? ((text) => { files.push(text); return '/home/u/.tealus/lh-cli/debug/x.md'; }),
+      ...(o.debugLevel !== undefined ? { debugLevel: o.debugLevel } : {}),
+    };
+    return { d, said, runs, files };
+  }
+
+  it('既定はレベル 1 (今までどおり道具の名前の行)・/debug で今のレベルを出し、/debug 2 で詳しくする', async () => {
+    const h = harness(['/debug', '問い1', '/debug 2', '問い2', '/exit']);
+    await chatMain(h.d);
+    const t = h.said.join('\n');
+    expect(t).toContain('いまのデバッグのレベル: 1');
+    const [first, second] = t.split('デバッグのレベルを 2 にしました');
+    expect(first).toContain('· 添付を読んでいます');
+    expect(first).not.toContain('▶ 1 手目');
+    expect(second).toContain('▶ 1 手目');
+    expect(h.files).toHaveLength(0);
+  });
+
+  it('/debug 0 は答えだけ (道具の名前の行も出さない)・違う数は断る', async () => {
+    const h = harness(['/debug 0', '問い', '/debug 9', '/debug ', '/debug 1.0', '/exit']);
+    await chatMain(h.d);
+    const t = h.said.join('\n');
+    expect(t).not.toContain('添付を読んでいます');
+    expect(t).toContain('答え');
+    expect(t.match(/0〜3 の数です/g)).toHaveLength(2);   // 9 と 1.0 は断る (「/debug 」は今のレベルを出す)
+    expect(t).toContain('いまのデバッグのレベル: 0');
+  });
+
+  it('レベル 3 は、最後に聞いたときの会話の全部と最後の返事をファイルに書き、場所を出す (落ちた回も書く)', async () => {
+    const h = harness(['問い', '/exit'], { debugLevel: 3, fail: true });
+    await chatMain(h.d);
+    expect(h.files).toHaveLength(1);
+    expect(h.files[0]).toContain('依頼の全文');
+    expect(h.files[0]).toContain('| 表の途中 |');
+    expect(h.said.join('\n')).toContain('渡した会話の全部: /home/u/.tealus/lh-cli/debug/x.md');
+  });
+
+  it('レベル 3 でファイルを書けなければ、そう言って続ける', async () => {
+    const h = harness(['問い', '/exit'], { debugLevel: 3, writeDebug: () => { throw new Error('本人だけにできない'); } });
+    expect(await chatMain(h.d)).toBe(0);
+    expect(h.said.join('\n')).toContain('会話のファイルを書けません: 本人だけにできない');
+  });
+
+  it('/think で考えを入れる/切る。ON のあいだは問いのたびに「条件が変わる」と出す', async () => {
+    const h = harness(['問い1', '/think', '問い2', '/think', '問い3', '/exit']);
+    await chatMain(h.d);
+    expect(h.runs.map((r) => r.think)).toEqual([false, true, false]);
+    const t = h.said.join('\n');
+    expect(t).toContain('考えを入れて聞きます');
+    expect(t.match(/考えを入れて聞いています \(遅くなり/g)).toHaveLength(1);
+    expect(t).toContain('考えを切りました');
   });
 });

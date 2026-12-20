@@ -91,6 +91,23 @@ describe('runOnce', () => {
     expect(seen).toEqual([[AS, { localRun: false }], [AS, { userToken: 'JWT', localRun: true }]]);
   });
 
+  it('★ 12-21 /debug・/think: onEvent と think を手元の AI の口にそのまま渡す (無ければ渡さない)', async () => {
+    const got: Array<{ onEvent: boolean; think: boolean | undefined; hasThink: boolean }> = [];
+    const runLocal: RunDeps['runLocal'] = async (a) => { got.push({ onEvent: typeof a.onEvent === 'function', think: a.think, hasThink: 'think' in a }); return { answer: 'A', loop: { answer: 'A', stopped: 'answer', steps: [], messages: [] }, model: 'm', refused: [] } as unknown as Awaited<ReturnType<NonNullable<RunDeps['runLocal']>>>; };
+    const r1 = await runOnce({ ...args, local: true }, deps({ runLocal }).d, { onEvent: () => undefined, think: true });
+    // ★ 監査 20 周目の 2: /think で走らせた回は記録で見分けられる (渡さなかった回には書かない)。同じ時計なので記録の置き場が同じ → すぐ読む
+    expect(JSON.parse(fs.readFileSync(path.join(r1.recordDir, 'meta.json'), 'utf8')).local.think).toBe(true);
+    await runOnce({ ...args, local: true }, deps({ runLocal }).d, { think: false });
+    const r3 = await runOnce({ ...args, local: true }, deps({ runLocal }).d);
+
+    expect(JSON.parse(fs.readFileSync(path.join(r3.recordDir, 'meta.json'), 'utf8')).local).not.toHaveProperty('think');
+    expect(got).toEqual([
+      { onEvent: true, think: true, hasThink: true },
+      { onEvent: false, think: false, hasThink: true },
+      { onEvent: false, think: undefined, hasThink: false },
+    ]);
+  });
+
   it('★ 12-20 スキル: 部屋の ID・作業場所・人の問いを引数で渡し、記録には名前などだけを残す (本文は写さない)', async () => {
     const got: unknown[] = [];
     const skills = { used: [{ name: 'pdf-ja', scope: 'global' as const, sha256: 'h'.repeat(64), mtime: '2026-12-20T06:00:00.000Z', hits: ['pdf'] }], dropped: [], broken: [] };
