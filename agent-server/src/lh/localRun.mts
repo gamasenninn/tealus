@@ -372,6 +372,8 @@ export async function runLocalAnswer(o: {
   /** ★ 12-19: 依頼に出てくる部屋の名前に room_id を書き添える (mentionedRooms) */
   roomNames?: boolean;
   /** ★ 12-19: シェルの箱 (run_python) を ③ に渡す。依頼の置き場は呼ぶ側が作って消す (runLocalReal) */
+  /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */
+  onToolCall?: (name: string, args: Record<string, unknown>) => void;
   shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState; /** ★ 12-20 案 A: 部屋の添付を /work に置く道具 (頼んだ人の鍵の中継の URL) */ keyUrl?: string };
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
@@ -417,6 +419,7 @@ export async function runLocalAnswer(o: {
       nudge: LOCAL_NUDGE,
       maxNudges: 2,   // 12-18 fable B: 8 手 × 約 2,400 トークン + 前置きで 32k に収まる見積もり
       instructionsAfterRequest: true,
+      ...(o.onToolCall ? { onToolCall: o.onToolCall } : {}),
       // ★ 12-18: 依頼と違う日の投稿だと知らせる (dateNote)。依頼の言葉が出てこない投稿だと知らせる (wordNote、LH_LOCAL_WORDNOTE=1 の試し)
       annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request) : null),
     });

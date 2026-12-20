@@ -20,10 +20,10 @@ import { splitMessage } from '../lib/splitMessage.mts';
 import { logger } from '../lib/logger.mts';
 import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
 
-export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean }
+export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void }
 
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
-export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
@@ -43,6 +43,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge }: R
     const r = await runLocalAnswer({
       request,
       port,
+      ...(onToolCall ? { onToolCall } : {}),
       check: env.LH_LOCAL_CHECK === '1',   // ★ 12-18 確かめの試し (測るまで既定 OFF)
       wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
       inventory: env.LH_LOCAL_INVENTORY === '1',

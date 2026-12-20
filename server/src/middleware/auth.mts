@@ -38,6 +38,24 @@ export function generateToken(user: Pick<AuthUser, 'id' | 'login_id'>): string {
   );
 }
 
+/**
+ * ★ 12-20 コマンドのログイン (docs/11 §5.6): 押した人の鍵の「最初のログイン」(auth_at) を引き継いだ鍵を作る。
+ * 期限は「今から 7 日」と「auth_at から 30 日」の早い方 (refreshTokenIfDue と同じ式)。30 日を過ぎていれば null
+ * (新しいログインの道で 30 日の上限を黙って延ばさない。監査 1 周目の直すべき 2)
+ */
+export function generateTokenKeepingAuthAt(user: Pick<AuthUser, 'id' | 'login_id'>, authAt: number, nowSec: number = Math.floor(Date.now() / 1000)): string | null {
+  const exp = Math.min(nowSec + TOKEN_TTL_SEC, authAt + TOKEN_MAX_AGE_SEC);
+  if (exp <= nowSec) return null;
+  return jwt.sign({ id: user.id, login_id: user.login_id, auth_at: authAt, iat: nowSec, exp }, JWT_SECRET);
+}
+
+/** 確かめ済みの鍵の「最初のログイン」(auth_at、古い鍵は iat)。読めなければ null */
+export function authAtOf(token: string): number | null {
+  const d = jwt.decode(token) as { auth_at?: unknown; iat?: unknown } | null;
+  const v = typeof d?.auth_at === 'number' ? d.auth_at : d?.iat;
+  return typeof v === 'number' ? v : null;
+}
+
 interface VerifiedClaims { id: string; login_id?: string; iat?: number; exp?: number; auth_at?: number }
 
 /** 秒の時刻を JST の「MM-DD HH:mm」に (ログ用) */

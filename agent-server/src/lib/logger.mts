@@ -72,7 +72,8 @@ const fileTransports = IS_TEST ? [] : [
 export const logger = createLogger({
   level: process.env.NODE_ENV === 'production' ? 'warn' : 'debug',
   transports: [
-    new transports.Console({ format: consoleFormat }),
+    // ★ 12-20 LH の対話の CLI (bin/lh.cmd) は画面を会話に使うので、記録はファイルだけにする (AGENT_LOG_CONSOLE=off)
+    new transports.Console({ format: consoleFormat, silent: process.env.AGENT_LOG_CONSOLE === 'off' }),
     ...fileTransports,
   ],
 });

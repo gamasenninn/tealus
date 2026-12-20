@@ -63,6 +63,7 @@ import { router as versionRoutes } from './routes/version.mts';
 import { router as configRoutes } from './routes/config.mts';
 import { router as clientErrorRoutes } from './routes/clientErrors.mts';
 import { router as ssoRoutes } from './routes/sso.mts';
+import { router as cliLoginRoutes } from './routes/cliLogin.mts';
 import { agentUrl, rtcUrl } from './lib/upstream.mts';
 import { errorText } from './utils/logFormat.mts';
 import { installAsyncErrorCatch } from './middleware/asyncErrors.mts';
@@ -202,6 +203,7 @@ app.use('/api/version', versionRoutes);
 app.use('/api/client-errors', clientErrorRoutes);   // #525 画面のエラーを本体のログへ (認証不要)
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/sso', cliLoginRoutes);   // コマンドのログイン (docs/11 §5.6)。cli-token は鍵なしなので sso より前
 app.use('/api/sso', ssoRoutes);   // ブラウザから「Tealus でログイン」(docs/11 §5.5)
 app.use('/api/rooms', roomRoutes);
 app.use('/api/rooms/:id/messages', messageRoutes);

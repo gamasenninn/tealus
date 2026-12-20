@@ -7,6 +7,7 @@ import { useCallNotification } from './hooks/useCallNotification';
 import { useVisualViewportVars } from './hooks/useVisualViewportVars';
 import Login from './components/auth/Login';
 import SsoAppLogin from './components/auth/SsoAppLogin';
+import SsoCliLogin from './components/auth/SsoCliLogin';
 import MonitorPage from './components/monitor/MonitorPage';   // docs/19 モニター画面
 import HomeRoute from './components/home/HomeRoute';
 import TalkPage from './components/room-list/TalkPage';
@@ -118,6 +119,7 @@ function App() {
         <Route path="/login" element={<Login />} />
         {/* ブラウザから「Tealus でログイン」(docs/11 §5.5)。★ 自分でログインの有無を見るので PrivateRoute の外 */}
         <Route path="/sso/app-login" element={<SsoAppLogin />} />
+        <Route path="/sso/cli-login" element={<SsoCliLogin />} />
         {/* docs/19 モニター画面。★ ログイン必須の枠の外 (§5.2.1: 札で開く段が来ても先に /login へ飛ばさない)。ログインの有無はページが見る */}
         <Route path="/monitor" element={<MonitorPage />} />
         {/* 認証必須 routes は DesktopShell でラップ (#237 Phase 1)

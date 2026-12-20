@@ -87,6 +87,20 @@ describe('runLocalLoop', () => {
     expect(seen[2].messages.at(-1)!.content).toMatch(/ハーネスから.*さっきと同じ呼び出し/);
   });
 
+  it('★ 12-20 onToolCall: 呼ぶ道具だけを呼ぶ前に知らせる (知らない道具・くり返しは知らせない)。知らせが投げても進める', async () => {
+    const told: string[] = [];
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const call = { function: { name: 'list_rooms', arguments: { q: 'a' } } };
+    const r = await runLocalLoop({
+      system: 's', request: 'r', now: clock().now, tools: tools(undefined, calls),
+      port: scripted([{ tool_calls: [call, { function: { name: 'nope', arguments: {} } }] }, { tool_calls: [call] }, { content: '答え' }]),
+      onToolCall: (name) => { told.push(`${name}:${calls.length}`); throw new Error('画面が落ちた'); },
+    });
+    expect(told).toEqual(['list_rooms:0']);
+    expect(calls).toHaveLength(1);
+    expect(r.answer).toBe('答え');
+  });
+
   it('★ 12-18 annotate: 道具の結果にハーネスの書き添えを足せる', async () => {
     const seen: Array<{ messages: ChatMessage[]; tools: ToolSpec[]; timeoutMs: number }> = [];
     await runLocalLoop({

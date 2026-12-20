@@ -842,6 +842,11 @@ class ApiClient {
     return this.request<{ url: string }>('POST', '/sso/app-login', { aud, state });
   }
 
+  /** コマンドのログイン (docs/11 §5.6)。127.0.0.1 の戻り先 URL (合札つき) を返す */
+  getCliLogin(port: number, state: string, challenge: string) {
+    return this.request<{ url: string }>('POST', '/sso/cli-login', { port, state, challenge });
+  }
+
   /** #607 ホーム画面のタブの通行証つき入口 URL (docs/11 §5.4)。出せないときは投げる */
   getPortalAppPass(linkId: string) {
     return this.request<{ url: string }>('POST', `/rooms/portal-links/${linkId}/app-pass`, {});

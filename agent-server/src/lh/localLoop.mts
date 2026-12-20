@@ -66,6 +66,8 @@ export interface LoopOptions {
   instructionsAfterRequest?: boolean;
   /** ★ 12-18: 道具の結果にハーネスの書き添えを足す (例: 依頼と違う日の投稿だと知らせる。localRun の dateNote) */
   annotate?: (name: string, args: Record<string, unknown>, out: string) => string;
+  /** ★ 12-20 対話の CLI (docs/18 §5.4): 道具を呼ぶ前に知らせる (途中の 1 行に使う)。投げても止めない */
+  onToolCall?: (name: string, args: Record<string, unknown>) => void;
 }
 
 /** 引数の並びによらない呼び出しの鍵 (同じ呼び出しのくり返しを見分ける) */
@@ -163,6 +165,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
         continue;
       }
       called.add(key);
+      try { o.onToolCall?.(name, args); } catch { /* 知らせが落ちても進める */ }
       try {
         const raw = await o.tools.call(name, args);
         const out = o.annotate ? o.annotate(name, args, raw) : raw;
