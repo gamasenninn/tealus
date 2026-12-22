@@ -10,6 +10,30 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-22
+
+★ **ローカルハーネス (LH) の試せる形・「外に出さない」部屋の札・マルチトークの自由な置き方** — v0.15.0 から 4 日・37 コミット。アシスタントを社内の手元の AI (llama.cpp など) で動かす LH (docs/18) を、既定 OFF の試せる形でまとめた。部屋に「外に出さない」の札を付けられるようにした (migration 058、システム管理者だけ)。
+
+> **★ この版の影響範囲**: DB migration が **1 本** (`058`) — **再起動の前に `npm run migrate`** (流す前に新しい本体を起動すると、未適用の名前を出して起動しない)。client の再ビルド、本体と agent-server の再起動。`npm install` のし直しは要らない (依存は変わっていない)。★ LH の設定 (`LH_LOCAL_*`) を書かなければ、アシスタントの動きは今までどおり。ただし先頭に `/lh` と書いた頼みは、LH を動かしていなくても手元の AI の道に入り、答えられずに終わる (外には出ない。v0.15.0 ではふつうの頼みとして答えていた)。★ `AGENT_LIGHT_BACKEND` の打ち間違いの落ち先が `v1` から `v2` に変わった (下の Changed)。
+
+### Added
+- **「外に出さない」部屋の札** ([#692](https://github.com/gamasenninn/tealus/issues/692)、docs/18 §4.9) — migration 058 で `rooms.ai_local_only` (既定 false)。部屋の設定の「システム設定」のスイッチで付け外しする (Tealus のシステム管理者だけ。本体も 403 で断る)。札の部屋ではアシスタントが手元の AI (LH) だけで答え、外の AI には渡さない。LH が使えないときは外に落とさず答えられずに終わる (「応答が取得できませんでした」か「いま手元の AI (ローカル) が使えないので…」。どちらも外の AI には渡さない)。★ **守るのはアシスタントの応答だけ** —— 音声の文字起こし・整形、会話モード、読み上げ、リンクのプレビュー、`@cc-` の班への便は今までどおり外へ出る (画面のスイッチの下に同じ文を出す)。札の部屋ではメンバーにも読むだけの知らせを出す
+- **ローカルハーネス (LH)** (docs/18、既定 OFF。差し替え口 `lh` と札の読み手の一部は v0.15.0 から入っていた) — アシスタントの差し替え口 `AGENT_LIGHT_BACKEND=lh`、先頭に `/lh` を付けた 1 回だけ手元の AI で答える道、札の部屋。モデルの口は llama.cpp / OpenAI 互換 (`LH_LOCAL_API=openai`・`LH_LOCAL_URL`) と Ollama。画像を見せる口 (`LH_LOCAL_VISION=1`)、計算の促し、部屋の名前の書き添え (`LH_LOCAL_ROOMNAMES=1`)、1 回に書く長さの上限 (`LH_LOCAL_MAX_TOKENS`、既定 2500。切れたら途中まで返して書き添える)
+  - **シェルの箱** (`LH_LOCAL_SHELL=1`、docs/18 §4.8) — 手元の AI が書いた Python を、1 回ずつネットを閉じた Docker の箱で動かし、出来たファイル (Excel・PDF・画像) を部屋に渡す。型は `agent-server/lh-box/` (`docker build` が要る)。作業の置き場は依頼ごとのメモリ (200MB)。部屋の添付を箱の `/work` に置ける (本体の `GET /api/bot/rooms/:id/files`)
+  - **スキル** (`LH_LOCAL_SKILLS=1`、docs/18 §4.10) — 人が書いた手順 (`~/.tealus/local-harness/skills`) をハーネスが依頼に合わせて選んで渡す。記録の 1 行にはスキルの名前だけ残す
+  - ★ **Web 検索は入れない** (docs/18 §4.9。札の部屋と `/lh` は Tealus と社内の道具だけ)
+- **対話の CLI `lh`** (docs/18 §5.4) — 端末から LH と会話を続ける。`/post` で部屋に投稿、`/debug 0〜3` で途中を見る、`/think` で考えを入れる (`/POST`・全角の `／ｐｏｓｔ` もコマンドとして受ける)。本人のログインの鍵で動き、その人が入っている部屋だけを読む
+- **コマンドのログイン** (docs/11 §5.6) — ブラウザで「Tealus でログイン」を押して CLI に鍵を渡す。`server/.env` の `CLI_LOGIN=1` で開く (無ければ 2 つの口とも 404)。鍵の期限は最初のログインから 30 日を延ばさない
+- **マルチトークの置き方に「自由」** ([#694](https://github.com/gamasenninn/tealus/issues/694)) — 動かしただけで並べ直していたのを、置いた所に置いたままにできる
+
+### Changed
+- ★ **`AGENT_LIGHT_BACKEND` の打ち間違い・読めない自作 backend は、既定の `v2` に落として error を記録に出す** (#692、docs/setup-ai-agent.md §9.5-5) — 以前は黙って `v1` に落ち、warn だけだった (`LH` と大文字で書くと v1 で動いていた)。名前は大文字・前後の空白を無視して読む (`LH` は `lh`)。★ API キーだけで動かしていて、打ち間違いでたまたま v1 で動いていた所は v2 になる —— v1 を使うなら `AGENT_LIGHT_BACKEND=v1` と正しく書く
+- **Light v2 は、Codex のパソコン操作・ブラウザ操作のプラグイン 3 つ (`computer-use`・`unified-computer-use`・`browser`) を切って動く** ([#695](https://github.com/gamasenninn/tealus/issues/695)) — Codex のアプリが `~/.codex/config.toml` に足したプラグインを本番のアシスタントも引き継ぎ、`cua_repl` (画面の操作) が出ていた。`config.toml` に名前があるものだけを切る (無い名前は渡さない)。資料作りなどほかのプラグインは残る
+
+### Fixed
+- LH: 画像を添えた次の 1 回・最初の 1 回は、モデルの時間切れを 180 秒に (読み込みで切れていた)
+- LH: 画像の促しで作った答えを潰さない
+
 ## [0.15.0] - 2026-12-18
 
 ★ **RLS を効かせられるように・モニター画面・通話の歯止め・構造の見直し** — v0.14.0 から 17 日・約 230 コミット。部屋に入っていない人には DB が行を見せない仕組み (RLS、任意)、全部の部屋の流れを 1 枚で見るモニター画面 (#693)、通話とトランシーバーの歯止め、使わなくなった古い道の片づけ (`/mcp` 中継・読み上げを通話へ流す道・声の見本)。
@@ -1989,7 +2013,8 @@ OSS 公開準備の最終フェーズで実施した、採用者体験を磨く�
 - rtc-server と agent-server は同一モノリポ前提（相対 require を使用）
 - mcp-server は npm publish 未実施（[#187](https://github.com/gamasenninn/tealus/issues/187) で対応予定）
 
-[Unreleased]: https://github.com/gamasenninn/tealus/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/gamasenninn/tealus/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/gamasenninn/tealus/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/gamasenninn/tealus/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/gamasenninn/tealus/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/gamasenninn/tealus/compare/v0.12.0...v0.13.0

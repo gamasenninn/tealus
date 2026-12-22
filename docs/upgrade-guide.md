@@ -173,6 +173,38 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
 
 (まだありません)
 
+### → v0.16.0（ローカルハーネス (LH) / 「外に出さない」部屋の札 / マルチトークの自由な置き方）
+
+> **★ 影響範囲**: DB migration が **1 本** (`058`) — **再起動の前に `npm run migrate`**。client の再ビルド、本体と agent-server の再起動。`npm install` のし直しは要らない。
+> ★ LH の設定 (`LH_LOCAL_*`) を書かなければ、アシスタントの動きは今までどおり。ただし先頭に `/lh` と書いた頼みは、LH を動かしていなくても手元の AI の道に入り、答えられずに終わる (外には出ない。v0.15.0 ではふつうの頼みとして答えていた)。
+
+#### 1. ★★ migrate は再起動の前に (忘れると本体が起動しない)
+
+```bash
+cd server && npm run migrate      # 058 の 1 本が流れる (v0.15.0 は 057 まで)
+```
+
+- 出力に `Running migration: 058_rooms_ai_local_only.sql` と `1 件の migration を適用しました。` が出れば成功。2 回目は「適用済みです (未適用の migration はありません)」
+- 流す前に新しい本体を起動すると、未適用の名前を出して起動しません
+
+| 番号 | 中身 |
+|---|---|
+| 058 | `rooms.ai_local_only` (既定 false = 今までどおり)。true の部屋はアシスタントが手元の AI (LH) だけで答える。部屋の設定の「システム設定」のスイッチで付け外し (システム管理者だけ)。★ LH を動かしていない所では付けないこと (付けると、その部屋のアシスタントは答えられずに終わる (「応答が取得できませんでした」か「いま手元の AI (ローカル) が使えないので…」。どちらも外の AI には渡さない)) |
+
+#### 2. ★ `AGENT_LIGHT_BACKEND` の落ち先が変わった
+
+打ち間違い・読めない自作 backend は、**既定の `v2` に落として error を記録に出す** (以前は黙って `v1`)。名前は大文字・前後の空白を無視して読む。
+- 値を書いていない・`v2` と書いている所は変わらない
+- ★ API キーだけ (Codex の口座なし) で `v1` を使っているなら、`AGENT_LIGHT_BACKEND=v1` と正しく書いてあるかを確かめる。打ち間違いで v1 に落ちて動いていた所は、更新後 v2 (Codex) が答えるようになる (Codex が動かない所では答えられない)。起動の記録に `[LightBackend]` の error が出ていないかを見る
+
+#### 3. Light v2 は Codex のパソコン操作のプラグインを切って動く
+
+`~/.codex/config.toml` に `computer-use`・`unified-computer-use`・`browser` のプラグインがあれば、アシスタントの実行では切る (Codex のアプリ側の設定は変えない)。作業は要りません。
+
+#### 4. LH を試すとき (任意)
+
+docs/18 を読んでから。手元のモデル (llama.cpp の `llama-server` など) を立て、`agent-server/.env` に `LH_LOCAL_*` を書く。シェルの箱を使うなら `agent-server/lh-box/` を `docker build` しておく。コマンドのログイン (CLI `lh`) を使うなら `server/.env` に `CLI_LOGIN=1` (docs/11 §5.6) と、`agent-server/.env` に `LH_CLI_SECRET` (16 字以上。無いと鍵の口が 404)。
+
 ### → v0.15.0（RLS / モニター画面 / 通話の歯止め / 構造の見直し）
 
 > **★ 影響範囲**: **全員に作業があります。** DB migration が **5 本** (`053`〜`057`) — **再起動の前に `npm run migrate`**。server・agent-server・rtc-server の `npm install` のし直し (★ server は `heic-decode` が増えた = 飛ばすと本体が起動しない・agent-server は codex-sdk 0.177.4)、client の再ビルド、agent-server・rtc-server の再起動 (使っていれば courier の起こし直し・dashboard の作り直しも)。★ パッケージごとにフォルダを写して動かしている所は repo 直下の `shared/` も写す。
