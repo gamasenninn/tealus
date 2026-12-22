@@ -287,6 +287,117 @@ describe('MultiTalk — 閉じる・クリックでは並べ直さない', () =>
 });
 
 /**
+ * ★ 12-22 タスク 173 (小野さん): 整列した後はパネルが置き場を埋めるので、動かしただけで毎回並べ直していた。
+ *   ツールバーに「自由」を足し、自由のときは別のパネルの上で離しても差し込まず、離した所へ置く
+ */
+describe('MultiTalk — 自由に置く (タスク 173)', () => {
+  const tiled = [
+    { id: 1, roomId: 'r1', roomName: '営業', x: 0, y: 0, width: 600, height: 800 },
+    { id: 2, roomId: 'r2', roomName: '整備', x: 600, y: 0, width: 600, height: 800 },
+    // ★ 動かす役。jsdom では置き場の大きさが 0 で位置が 0 に寄せられるので、x が 0 のパネルを動かすと
+    //   「動かしていない (クリック)」扱いになり、確かめにならない (上の 10-06 の試しと同じ置き方)
+    { id: 3, roomId: 'r3', roomName: '新しい', x: 20, y: 20, width: 500, height: 700 },
+  ];
+  const saved = () => JSON.parse(localStorage.getItem('multiTalkPanels:me') || '[]') as Array<{ id: number; x: number; y: number; width: number; height: number }>;
+  const geomOf = (id: number) => { const p = saved().find((x) => x.id === id)!; return { x: p.x, y: p.y, width: p.width, height: p.height }; };
+  const panelOf = (container: HTMLElement, title: string) => container.querySelector(`iframe[title="${title}"]`)!.closest('.multi-panel') as HTMLElement;
+  const dragBar = (container: HTMLElement, title: string, toX: number) => {
+    const bar = panelOf(container, title).querySelector('.multi-panel-header')!;
+    fireEvent.mouseDown(bar, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(document, { clientX: (100 + toX) / 2, clientY: 100 });
+    fireEvent.mouseMove(document, { clientX: toX, clientY: 100 });
+    fireEvent.mouseUp(document, { clientX: toX, clientY: 100 });
+  };
+
+  beforeEach(() => {
+    localStorage.setItem('multiTalkPanels:me', JSON.stringify(tiled));
+    localStorage.removeItem('multiTalkLayout');
+  });
+
+  it('★ ツールバーに「自由に置く」がある。押すと選んだ印が付き、覚える', () => {
+    renderMulti();
+    const free = screen.getByTitle('自由に置く');
+    expect(free.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTitle('タイル整列').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(free);
+    expect(free.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTitle('タイル整列').getAttribute('aria-pressed')).toBe('false');
+    expect(localStorage.getItem('multiTalkLayout')).toBe('free');
+  });
+
+  it('★ 「自由に置く」を押しただけでは、パネルは動かない (並べ直さない)', () => {
+    renderMulti();
+    fireEvent.click(screen.getByTitle('自由に置く'));
+    expect(geomOf(1)).toEqual({ x: 0, y: 0, width: 600, height: 800 });
+    expect(geomOf(2)).toEqual({ x: 600, y: 0, width: 600, height: 800 });
+  });
+
+  it('★★ 自由のときは、別のパネルの上で離しても差し込まず、並びも残りのパネルもそのまま', () => {
+    localStorage.setItem('multiTalkLayout', 'free');
+    const { container } = renderMulti();
+    // 整備 (600〜1200) の左半分で離す。タイルなら整備の前へ差し込み [1, 3, 2] になり、全部が並べ直される
+    dragBar(container, '新しい', 700);
+    expect(saved().map((p) => p.id)).toEqual([1, 2, 3]);
+    expect(geomOf(1)).toEqual({ x: 0, y: 0, width: 600, height: 800 });
+    expect(geomOf(2)).toEqual({ x: 600, y: 0, width: 600, height: 800 });
+    // 動かしたパネルの大きさも変えない (並べ直していない)。★ 位置は jsdom では置き場の大きさが 0 なので確かめられない (bounds="parent")
+    expect(geomOf(3).width).toBe(500);
+    expect(geomOf(3).height).toBe(700);
+  });
+
+  it('★ 自由のときは、差し込みの線も出さない', () => {
+    localStorage.setItem('multiTalkLayout', 'free');
+    const { container } = renderMulti();
+    const bar = panelOf(container, '新しい').querySelector('.multi-panel-header')!;
+    fireEvent.mouseDown(bar, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(document, { clientX: 400, clientY: 100 });
+    fireEvent.mouseMove(document, { clientX: 700, clientY: 100 });
+    expect(container.querySelector('.multi-insert-line')).toBeNull();
+    fireEvent.mouseUp(document, { clientX: 700, clientY: 100 });
+  });
+
+  it('★ 自由からタイルに戻すと、選んだ印と覚えた値もタイルに戻る (差し込みは上の「10-06 の機能を壊さない」で確かめている)', () => {
+    localStorage.setItem('multiTalkLayout', 'free');
+    renderMulti();
+    expect(screen.getByTitle('自由に置く').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTitle('タイル整列'));
+    expect(localStorage.getItem('multiTalkLayout')).toBe('tile');
+    expect(screen.getByTitle('自由に置く').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTitle('タイル整列').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('★★ PWA の起動で、自由なら並べ直さない。置き場の外に出たパネルだけ内側へ寄せる (つかめなくならないよう)', () => {
+    vi.useFakeTimers();
+    try {
+      window.matchMedia = ((q: string) => ({ matches: q.includes('standalone'), media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never;
+      window.resizeTo = (() => {}) as never;
+      localStorage.setItem('multiTalkLayout', 'free');
+      localStorage.setItem('multiTalkPanels:me', JSON.stringify([
+        { id: 1, roomId: 'r1', roomName: '営業', x: 10, y: 10, width: 300, height: 300 },
+        // 前の大きな窓で置いた所。今の置き場 (1000×700) の外に出ている
+        { id: 2, roomId: 'r2', roomName: '整備', x: 1500, y: 900, width: 400, height: 400 },
+      ]));
+      const { container } = renderMulti();
+      const area = container.querySelector('.multi-panels') as HTMLElement;
+      Object.defineProperty(area, 'clientWidth', { configurable: true, value: 1000 });
+      Object.defineProperty(area, 'clientHeight', { configurable: true, value: 700 });
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(geomOf(1)).toEqual({ x: 10, y: 10, width: 300, height: 300 });   // 収まっている方は動かない
+      expect(geomOf(2)).toEqual({ x: 600, y: 300, width: 400, height: 400 });  // 外の方は内側へ寄るだけ (大きさはそのまま)
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('★ 横並びを選んでいるときは、横並びに選んだ印', () => {
+    localStorage.setItem('multiTalkLayout', 'columns');
+    renderMulti();
+    expect(screen.getByTitle('横並び整列').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTitle('タイル整列').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+/**
  * ★ #535 パネルは開いたときの部屋の名前を覚えていて、改名しても最小化した帯 (と title) が古い名前のままだった
  */
 describe('MultiTalk — 部屋の改名をパネルの名前に反映', () => {

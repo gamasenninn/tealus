@@ -6,7 +6,24 @@
  * 何もない所で離したときは今までどおり自由に置く。
  */
 import { describe, it, expect } from 'vitest';
-import { findInsertTarget, insertPanel, layoutPanels } from '../src/components/multi/panelOrder';
+import { findInsertTarget, insertPanel, layoutPanels, readPlacementMode } from '../src/components/multi/panelOrder';
+
+/**
+ * ★ 12-22 タスク 173: 整列した後はパネルが置き場を埋めるので、どこで離しても「別のパネルの上」になり、
+ *   動かしただけで毎回並べ直していた。「自由」を選んでいるときは、差し込まずに離した所へ置く
+ */
+describe('readPlacementMode — 置き方 (覚えた値の読み取り)', () => {
+  it('★ tile / columns / free はそのまま', () => {
+    expect(readPlacementMode('tile')).toBe('tile');
+    expect(readPlacementMode('columns')).toBe('columns');
+    expect(readPlacementMode('free')).toBe('free');
+  });
+  it('覚えていない・知らない値はタイル (今までの既定)', () => {
+    expect(readPlacementMode(null)).toBe('tile');
+    expect(readPlacementMode('')).toBe('tile');
+    expect(readPlacementMode('grid')).toBe('tile');
+  });
+});
 
 // 横並び 4 枚 (幅 200、間 8): A=4..204 B=212..412 C=420..620 D=628..828
 import type { PanelWindowState } from '../src/components/multi/panelWindow';

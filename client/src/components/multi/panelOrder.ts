@@ -11,6 +11,19 @@ export type InsertSide = 'before' | 'after';
 export interface InsertHint { targetId: number; side: InsertSide }
 export type LayoutMode = 'tile' | 'columns';
 
+/**
+ * 置き方 = 整列のやり方 2 つ + 「自由」(12-22 タスク 173)。
+ * ★ 整列した後はパネルが置き場を埋めるので、どこで離しても「別のパネルの上」になり、
+ *   動かしただけで毎回並べ直していた (差し込みと自由に置くがぶつかっていた)。
+ *   自由のときは差し込まず、離した所へ置く。並べ直しは tile / columns のときだけ
+ */
+export type PlacementMode = LayoutMode | 'free';
+
+/** localStorage 'multiTalkLayout' の値を読む。覚えていない・知らない値はタイル (今までの既定) */
+export function readPlacementMode(raw: string | null): PlacementMode {
+  return raw === 'columns' || raw === 'free' ? raw : 'tile';
+}
+
 type Panel = PanelWindowState & { id: number };
 
 /**

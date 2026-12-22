@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { Rnd } from 'react-rnd';
 import { useNavigate } from 'react-router-dom';
-import { LayoutGrid, X, Columns, PanelLeftClose, Menu, Maximize2, Minimize2, Square, MonitorSmartphone, GripHorizontal, ArrowDownToLine, ListChecks } from 'lucide-react';
+import { LayoutGrid, X, Columns, PanelLeftClose, Menu, Maximize2, Minimize2, Square, MonitorSmartphone, GripHorizontal, ArrowDownToLine, ListChecks, Move } from 'lucide-react';
 import { useMultiTalkStore, type MultiTalkRoomRef } from '../../stores/multiTalkStore';
 import { useRoomStore } from '../../stores/roomStore';
 import { useAuthStore } from '../../stores/authStore';
 import { MINIMIZED_HEIGHT, asNormal, toggleMinimize, toggleMaximize, onBarDoubleClick, fitIntoArea, type PanelWindowState } from './panelWindow';
 import TaskPage from '../tasks/TaskPage';
-import { findInsertTarget, insertPanel, layoutPanels, type InsertHint, type LayoutMode } from './panelOrder';
+import { findInsertTarget, insertPanel, layoutPanels, readPlacementMode, type InsertHint, type LayoutMode, type PlacementMode } from './panelOrder';
 import './MultiTalk.css';
 import { isGuest as isGuestRole } from '../../utils/permissions';
 
@@ -64,6 +64,12 @@ function MultiTalk() {
   const [interacting, setInteracting] = useState(false);
   // ★ ドラッグ中に「ここで離すと、この前 / 後ろに入る」を見せる (2026-10-06)
   const [dropHint, setDropHint] = useState<InsertHint | null>(null);
+  // ★ 12-22 タスク 173: 置き方 (タイル / 横並び / 自由)。自由のときは離した所へ置くだけで、差し込み・並べ直しをしない
+  const [placement, setPlacement] = useState<PlacementMode>(() => readPlacementMode(localStorage.getItem('multiTalkLayout')));
+  const choosePlacement = (mode: PlacementMode) => {
+    localStorage.setItem('multiTalkLayout', mode);
+    setPlacement(mode);
+  };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panelCounter = useRef(panels.length > 0 ? Math.max(...panels.map(x => x.id)) : 0);
 
@@ -208,10 +214,19 @@ function MultiTalk() {
   };
 
   // 現在の配置モードで再整列
+  // ★ 12-22 タスク 173: 自由のときは並べ直さない (人が置いた所を守る)。
+  //   ただし前の大きな窓で置いたパネルが置き場の外に残るとつかめなくなるので、はみ出た分だけ内側へ寄せる
+  //   (タスクの帯を出したときと同じ fitIntoArea。収まっているパネルは動かない。fable 監査 22 周目の任意 1)
   const rearrange = () => {
-    const mode = localStorage.getItem('multiTalkLayout') || 'tile';
-    if (mode === 'columns') arrangeColumns();
-    else arrangeTile();
+    const mode = readPlacementMode(localStorage.getItem('multiTalkLayout'));
+    if (mode !== 'free') { arrange(mode); return; }
+    const c = containerRef.current;
+    if (!c) return;
+    const cw = c.clientWidth, ch = c.clientHeight;
+    setPanels((prev) => {
+      const next = prev.map((p) => fitIntoArea(p, cw, ch));
+      return next.some((p, i) => p !== prev[i]) ? next : prev;
+    });
   };
 
   // 一括整列。★ 計算は panelOrder.layoutPanels (ドラッグで差し込んだ後の並べ直しと同じ)。
@@ -276,8 +291,13 @@ function MultiTalk() {
           {sidebarHidden ? <Menu size={18} /> : <PanelLeftClose size={18} />}
         </button>
         <div className="multi-toolbar-divider" />
-        <button onClick={() => { localStorage.setItem('multiTalkLayout', 'tile'); arrangeTile(); }} title="タイル整列"><LayoutGrid size={18} /></button>
-        <button onClick={() => { localStorage.setItem('multiTalkLayout', 'columns'); arrangeColumns(); }} title="横並び整列"><Columns size={18} /></button>
+        {/* ★ 12-22 タスク 173: 置き方を 3 つから選ぶ。選んでいるものに印 (タイル・横並びは押すたびに並べ直す) */}
+        <button className={placement === 'tile' ? 'active' : ''} aria-pressed={placement === 'tile'}
+          onClick={() => { choosePlacement('tile'); arrangeTile(); }} title="タイル整列"><LayoutGrid size={18} /></button>
+        <button className={placement === 'columns' ? 'active' : ''} aria-pressed={placement === 'columns'}
+          onClick={() => { choosePlacement('columns'); arrangeColumns(); }} title="横並び整列"><Columns size={18} /></button>
+        <button className={placement === 'free' ? 'active' : ''} aria-pressed={placement === 'free'}
+          onClick={() => choosePlacement('free')} title="自由に置く"><Move size={18} /></button>
         {/* ★ #507 開いている全パネルを一番下へ。中身は同じオリジンの iframe なので、部屋の画面の scroll:bottom を直接送る */}
         <button onClick={scrollAllToBottom} title="すべて最下部へ"><ArrowDownToLine size={18} /></button>
         {/* ★ docs/16 §5.1 右の帯にタスク一覧 (左の一覧を隠していても出し入れできるよう、ここにも置く) */}
@@ -309,6 +329,7 @@ function MultiTalk() {
             cancel=".multi-panel-btns"
             onDragStart={() => setInteracting(true)}
             onDrag={(e) => {
+              if (placement === 'free') return;   // ★ タスク 173: 自由のときは差し込まないので、線も出さない
               const pt = dropPoint(e as MouseEvent | TouchEvent);
               const hint = pt ? findInsertTarget(panels, panel.id, pt) : null;
               setDropHint(h => (h?.targetId === hint?.targetId && h?.side === hint?.side ? h : hint));
@@ -321,12 +342,13 @@ function MultiTalk() {
               if (Math.abs(d.x - panel.x) < DRAG_THRESHOLD && Math.abs(d.y - panel.y) < DRAG_THRESHOLD) return;
               // ★ 別のパネルの上で離したら、その前 / 後ろへ差し込んで、今の整列のやり方で並べ直す。
               //   何もない所なら今までどおり、そこに置く
-              const pt = dropPoint(e as MouseEvent | TouchEvent);
+              // ★ 12-22 タスク 173: 自由のときは、どこで離してもそこに置くだけ (整列した後は置き場が埋まっていて、
+              //   動かしただけで毎回並べ直していた)
+              const pt = placement === 'free' ? null : dropPoint(e as MouseEvent | TouchEvent);
               const hint = pt ? findInsertTarget(panels, panel.id, pt) : null;
               const c = containerRef.current;
-              if (hint && c) {
-                const mode = (localStorage.getItem('multiTalkLayout') || 'tile') as LayoutMode;
-                setPanels(prev => layoutPanels(insertPanel(prev, panel.id, hint), mode, c.clientWidth, c.clientHeight));
+              if (hint && c && placement !== 'free') {
+                setPanels(prev => layoutPanels(insertPanel(prev, panel.id, hint), placement, c.clientWidth, c.clientHeight));
                 return;
               }
               setPanels(prev => prev.map(p => p.id === panel.id ? { ...p, x: d.x, y: d.y } : p));
