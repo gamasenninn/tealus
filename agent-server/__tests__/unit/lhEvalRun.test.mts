@@ -5,7 +5,7 @@ import { describe, test, expect } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runEval, gradeEval, firstRowFromDbhub, type EvalDeps } from '../../src/lh/evalRun.mts';
+import { runEval, gradeEval, firstRowFromDbhub, parseEvalArgs, type EvalDeps } from '../../src/lh/evalRun.mts';
 import type { QuestionSet } from '../../src/lh/evalSet.mts';
 
 const set: QuestionSet = {
@@ -127,5 +127,40 @@ describe('firstRowFromDbhub (社内 DB の道具の返事から 1 行目)', () =
 
   test('★ JSON でない返事も断る', () => {
     expect(() => firstRowFromDbhub('Error: syntax')).toThrow(/Error: syntax/);
+  });
+});
+
+// ★ 12-22 合格の線と比べるため、同じ束を Codex でも流す (既定は手元の AI のまま)
+describe('parseEvalArgs --codex', () => {
+  test('既定は手元の AI', () => {
+    expect(parseEvalArgs(['q.json'])).toEqual({ file: 'q.json', rounds: 1, label: 'eval', codex: false });
+  });
+  test('--codex で Codex', () => {
+    expect(parseEvalArgs(['q.json', '--codex', '--label', 'x'])).toEqual({ file: 'q.json', rounds: 1, label: 'x', codex: true });
+  });
+});
+
+// ★ 監査 38 周目: Codex の回はファイルが返らない (試験は書かない鍵) → ファイルの決まりで下げない・どちらで流したかを残す
+describe('runEval backend', () => {
+  test('codex の回は 1 行ごとに印を残し、ファイルの決まりで下げない', async () => {
+    const { deps } = makeDeps({ calc: '5億4,000万円', db: '7件 1,234,500円', pdf: '合計 23,100 円' });
+    const noFiles: EvalDeps = { ...deps, runOne: async (q, s) => ({ ...(await deps.runOne(q, s)), files: [] }) };
+    const dir = await runEval(set, { rounds: 1, label: 'cx', backend: 'codex' }, noFiles);
+    const manifest = fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(manifest.every((l: { backend: string }) => l.backend === 'codex')).toBe(true);
+    const g = JSON.parse(fs.readFileSync(path.join(dir, 'grade.json'), 'utf8'));
+    const pdf = g.rows.find((r: { id: string }) => r.id === 'pdf');
+    expect(pdf.mark).toBe('○');
+    expect(pdf.reasons.join()).toMatch(/ファイルは見ない/);
+    expect(fs.readFileSync(path.join(dir, 'grade.md'), 'utf8')).toMatch(/流した先: codex/);
+  });
+  test('既定は local (手元の AI はファイルを見る)', async () => {
+    const { deps } = makeDeps({ calc: '5億4,000万円', db: '7件 1,234,500円', pdf: '合計 23,100 円' });
+    const noFiles: EvalDeps = { ...deps, runOne: async (q, s) => ({ ...(await deps.runOne(q, s)), files: [] }) };
+    const dir = await runEval(set, { rounds: 1, label: 'lo' }, noFiles);
+    const g = JSON.parse(fs.readFileSync(path.join(dir, 'grade.json'), 'utf8'));
+    expect(g.rows.find((r: { id: string }) => r.id === 'pdf').mark).toBe('△');
+    expect(fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8')).toMatch(/"backend":"local"/);
+    expect(fs.readFileSync(path.join(dir, 'grade.md'), 'utf8')).toMatch(/流した先: local/);
   });
 });

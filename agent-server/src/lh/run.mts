@@ -279,13 +279,14 @@ async function evalMain(cmd: 'eval' | 'grade', rest: string[]): Promise<number> 
   const ev = await import('./evalRun.mts');
   const { parseQuestionSet } = await import('./evalSet.mts');
   const d = await defaultDeps();
+  let local = true;   // eval --codex のときだけ false (本番と同じ Codex の枠を使う)
   const deps: import('./evalRun.mts').EvalDeps = {
     root: d.recordRoot,
     now: () => new Date(),
     log: (line) => console.log(line),
     protect: (dir) => restrictDir(path.dirname(dir)),   // runs/ と同じく本人だけ
     runOne: async (q, set) => {
-      const r = await runOnce({ room: set.room, as: set.as, asName: set.asName, prompt: q.prompt, local: true, ...(q.until ? { until: q.until } : {}), ...(q.toolsFrom ? { toolsFrom: q.toolsFrom } : {}) }, d);
+      const r = await runOnce({ room: set.room, as: set.as, asName: set.asName, prompt: q.prompt, local, ...(q.until ? { until: q.until } : {}), ...(q.toolsFrom ? { toolsFrom: q.toolsFrom } : {}) }, d);
       return { recordDir: r.recordDir, files: r.files.map((f) => f.name) };
     },
     queryFirstRow: async (toolsFrom, sql, dir) => {
@@ -312,10 +313,13 @@ async function evalMain(cmd: 'eval' | 'grade', rest: string[]): Promise<number> 
     return 0;
   }
   const a = ev.parseEvalArgs(rest);
-  if ('error' in a) { console.error(`${a.error}\n使い方: npm run lh -- eval <問いのファイル> [--rounds N] [--label 名前]`); return 2; }
+  if ('error' in a) { console.error(`${a.error}\n使い方: npm run lh -- eval <問いのファイル> [--rounds N] [--label 名前] [--codex]`); return 2; }
+  local = !a.codex;
   const set = parseQuestionSet(fs.readFileSync(a.file, 'utf8'));
   if ('error' in set) { console.error(set.error); return 2; }
-  const dir = await ev.runEval(set, { rounds: a.rounds, label: a.label }, deps);
+  // ★ docs/18 §8 の 2: Codex で測るときは先に便の数を言う (本番と同じ枠)
+  if (a.codex) console.log(`★ Codex で流します: ${set.questions.length} 問 × ${a.rounds} 回 = ${set.questions.length * a.rounds} 便 (本番と同じ枠)`);
+  const dir = await ev.runEval(set, { rounds: a.rounds, label: a.label, backend: a.codex ? 'codex' : 'local' }, deps);
   console.log(fs.readFileSync(path.join(dir, 'grade.md'), 'utf8'));
   console.log(`置き場: ${dir}`);
   return 0;

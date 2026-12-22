@@ -1,10 +1,11 @@
 /**
  * LH の問題の束を流して採点する (docs/18 §7.3 ②、12-22 小野さん「C」)。
  *
- *   npm run lh -- eval <問いのファイル> [--rounds N] [--label 名前]   全部の問いを手元の AI に流して採点する
+ *   npm run lh -- eval <問いのファイル> [--rounds N] [--label 名前] [--codex]   全部の問いを手元の AI (--codex なら Codex) に流して採点する
  *   npm run lh -- grade <eval の置き場>                                採点だけやり直す (流し直さない)
  *
  * ★ 流すのは `lh run --local` と同じ道 (runOnce)。試験の口座・書かない鍵・試験の部屋だけ
+ * ★ --codex は合格の線と比べるときだけ (本番と同じ枠。docs/18 §8 の 2: 先に便の数を言う)。書かない鍵なのでファイルは返らず、採点でファイルを見ない
  * ★ 置き場は ~/.tealus/local-harness/evals/<日本時間>-<名前>/ — questions.json (その回の問いの写し)・runs.jsonl (1 問 1 行)・grade.json・grade.md
  * ★ 社内 DB の正解は採点のときに DB から取る (expect_sql、読むだけで借りる)。取れなければその問いは 人 (× にしない)
  */
@@ -24,13 +25,16 @@ export interface EvalDeps {
   protect?(dir: string): void;
 }
 
-interface RunLine { id: string; group: string; round: number; recordDir?: string; seconds: number; files: string[]; error?: string }
+/** どちらで流したか。★ 監査 38 周目: codex の回は書かない鍵なのでファイルが返らない → 採点でファイルを見ない */
+export type Backend = 'local' | 'codex';
+interface RunLine { id: string; group: string; round: number; recordDir?: string; seconds: number; files: string[]; error?: string; backend?: Backend }
 
 function jstStamp(d: Date): string {
   return new Date(d.getTime() + 9 * 3600_000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
 }
 
-export async function runEval(set: QuestionSet, opts: { rounds: number; label: string }, deps: EvalDeps): Promise<string> {
+export async function runEval(set: QuestionSet, opts: { rounds: number; label: string; backend?: Backend }, deps: EvalDeps): Promise<string> {
+  const backend: Backend = opts.backend ?? 'local';
   const checked = parseQuestionSet(JSON.stringify(set));   // ★ 流す前に形を確かめる (CLI を通らない呼び方でも)
   if ('error' in checked) throw new Error(checked.error);
   const label = opts.label.replace(/[^\w぀-ヿ一-鿿-]/g, '_') || 'eval';
@@ -45,9 +49,9 @@ export async function runEval(set: QuestionSet, opts: { rounds: number; label: s
       let line: RunLine;
       try {
         const r = await deps.runOne(q, set);
-        line = { id: q.id, group: q.group, round, recordDir: r.recordDir, seconds: (deps.now().getTime() - started) / 1000, files: r.files };
+        line = { id: q.id, group: q.group, round, recordDir: r.recordDir, seconds: (deps.now().getTime() - started) / 1000, files: r.files, backend };
       } catch (err) {
-        line = { id: q.id, group: q.group, round, seconds: (deps.now().getTime() - started) / 1000, files: [], error: err instanceof Error ? err.message : String(err) };
+        line = { id: q.id, group: q.group, round, seconds: (deps.now().getTime() - started) / 1000, files: [], error: err instanceof Error ? err.message : String(err), backend };
       }
       fs.appendFileSync(manifest, JSON.stringify(line) + '\n');
       deps.log(`${round} 回目 ${q.id}: ${line.error ? `落ちた (${line.error})` : `${line.seconds.toFixed(1)} 秒`}`);
@@ -91,14 +95,17 @@ export async function gradeEval(dir: string, deps: EvalDeps): Promise<{ md: stri
     const q = q0.expect_sql ? fillChecks(q0, expected[q0.id] ?? {}) : q0;
     let answer: string | null = null;
     if (line.recordDir) { try { answer = fs.readFileSync(path.join(line.recordDir, 'answer.md'), 'utf8'); } catch { answer = null; } }
-    const g = gradeOne(q, { answer, files: line.files, seconds: line.seconds, ...(line.error ? { error: line.error } : {}) });
-    const reasons = [...g.reasons, ...(expectedErrors[q0.id] ? [`正解を取れなかった: ${expectedErrors[q0.id]}`] : [])];
+    const codex = line.backend === 'codex';
+    // ★ 監査 38 周目: Codex の試験は書かない鍵でファイルが返らない → ファイルの決まりは外して採点する
+    const g = gradeOne(codex && q.file ? { ...q, file: undefined } : q, { answer, files: line.files, seconds: line.seconds, ...(line.error ? { error: line.error } : {}) });
+    const reasons = [...g.reasons, ...(codex && q.file ? ['Codex の試験は書かない鍵なのでファイルは見ない'] : []),...(expectedErrors[q0.id] ? [`正解を取れなかった: ${expectedErrors[q0.id]}`] : [])];
     rows.push({ id: line.id, group: line.group, round: line.round, mark: g.mark, seconds: secondsOf(line), reasons, missing: g.missing, bad: g.bad });
   }
   const sum = summarize(rows);
   fs.writeFileSync(path.join(dir, 'grade.json'), JSON.stringify({ rows, summary: sum, expected, expectedErrors }, null, 2));
 
-  const md: string[] = [`# 採点 ${path.basename(dir)}`, '', '## 組ごと', '', '| 組 | ○ | △ | × | 人 | 秒 (中央値) |', '|---|---|---|---|---|---|'];
+  const backends = [...new Set(lines.map((l) => l.backend ?? '記録なし'))].join('・');
+  const md: string[] = [`# 採点 ${path.basename(dir)}`, '', `流した先: ${backends}`, '', '## 組ごと', '', '| 組 | ○ | △ | × | 人 | 秒 (中央値) |', '|---|---|---|---|---|---|'];
   for (const [g, c] of Object.entries(sum.groups)) md.push(`| ${g} | ○ ${c['○']} | △ ${c['△']} | × ${c['×']} | 人 ${c['人']} | ${c.medianSeconds} |`);
   md.push('', '## 問いごと', '', '| 問い | 組 | 回ごと | 秒 | 足りない / 入っていた / わけ |', '|---|---|---|---|---|');
   for (const q of parsed.questions) {
@@ -114,18 +121,19 @@ export async function gradeEval(dir: string, deps: EvalDeps): Promise<{ md: stri
 }
 
 /** コマンドの引数: eval <ファイル> [--rounds N] [--label 名前] */
-export function parseEvalArgs(argv: string[]): { file: string; rounds: number; label: string } | { error: string } {
-  let file = '', rounds = 1, label = 'eval';
+export function parseEvalArgs(argv: string[]): { file: string; rounds: number; label: string; codex: boolean } | { error: string } {
+  let file = '', rounds = 1, label = 'eval', codex = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--rounds') rounds = Number(argv[++i]);
     else if (a === '--label') label = argv[++i] ?? '';
+    else if (a === '--codex') codex = true;   // ★ 12-22 合格の線と比べるときだけ。本番と同じ Codex の枠を使う
     else if (!file) file = a;
     else return { error: `余分な引数: ${a}` };
   }
   if (!file) return { error: '問いのファイルが要ります' };
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > 10) return { error: '--rounds は 1〜10' };
-  return { file, rounds, label };
+  return { file, rounds, label, codex };
 }
 
 /** 社内 DB の道具 (dbhub の execute_sql) の返事の文から、最初の文の 1 行目を取る */
