@@ -41,11 +41,24 @@ describe('loadLightBackend (#292)', () => {
     loader.resetForTest();
   });
 
-  test("default (= undefined) → 'v1' alias 解決、processLight が function", () => {
+  test("default (= undefined) → 'v2' (config の既定と同じ。12-22 に v1 から変えた)", () => {
     const b = loader.loadLightBackend(undefined);
-    expect(b.name).toBe('v1');
+    expect(b.name).toBe('v2');
     expect(typeof b.processLight).toBe('function');
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("resolved alias 'v1'"));
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("resolved alias 'v2'"));
+  });
+
+  test("'v1' alias は今までどおり v1 (API キーだけの採用者向け)", () => {
+    const b = loader.loadLightBackend('v1');
+    expect(b.name).toBe('v1');
+  });
+
+  // ★ 12-22 (docs/18 §8 の 12、fable 監査 28 周目): 打ち間違いで黙って外の AI に落ちていた。大文字・前後の空白は名前として読む
+  test.each([['LH', 'lh'], [' lh ', 'lh'], ['V2', 'v2'], ['V1', 'v1']])("'%s' は大文字・空白を無視して '%s' と読む", (spec, name) => {
+    const b = loader.loadLightBackend(spec);
+    expect(b.name).toBe(name);
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   test("'v2' alias → lightV2 解決、processLight が function", () => {
@@ -55,26 +68,26 @@ describe('loadLightBackend (#292)', () => {
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("resolved alias 'v2'"));
   });
 
-  test("unknown alias 'v99' → silent fallback to 'v1' + warn log", () => {
+  test("★ 知らない値 'v99' → 既定の 'v2' に落とし、error で記録に残す (12-22 に v1・warn から変えた)", () => {
     const b = loader.loadLightBackend('v99');
-    expect(b.name).toBe('v1');
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("unknown spec 'v99'"));
+    expect(b.name).toBe('v2');
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("unknown spec 'v99'"));
   });
 
-  test('絶対 path で file 不在 → silent fallback to v1 + error log', () => {
+  test('絶対 path で file 不在 → fallback to v2 (既定) + error log', () => {
     const fakePath = path.join(os.tmpdir(), `does-not-exist-${Date.now()}.js`);
     const b = loader.loadLightBackend(fakePath);
-    expect(b.name).toBe('v1');
+    expect(b.name).toBe('v2');
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('file not found'));
   });
 
-  test('絶対 path で processLight export なし → silent fallback to v1 + error log', () => {
+  test('絶対 path で processLight export なし → fallback to v2 (既定) + error log', () => {
     // tmp file に processLight 無い module 作って絶対 path 指定
     const tmpFile = path.join(os.tmpdir(), `light-no-export-${Date.now()}.js`);
     fs.writeFileSync(tmpFile, 'module.exports = { somethingElse: () => {} };');
     try {
       const b = loader.loadLightBackend(tmpFile);
-      expect(b.name).toBe('v1');
+      expect(b.name).toBe('v2');
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('missing processLight export'));
     } finally {
       fs.unlinkSync(tmpFile);

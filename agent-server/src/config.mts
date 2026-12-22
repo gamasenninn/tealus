@@ -171,7 +171,7 @@ export const WORKSPACE_ROOT = path.resolve(process.env.AGENT_WORKSPACE_ROOT || '
 //   'v1':                    @openai/agents SDK (= API key mode 友好、サブスクなし user 向け)
 //   'v2' (default、6/9〜):   codex-sdk (= ChatGPT subscription 反映、サブスク user voice 反映)
 //   /abs/path/to/file.js:    自作 backend (processLight export 義務)
-// 不正値 / file 不在は silent fallback で 'v1' (= 起動止めない、log に warn、最終 safety net)
+// 不正値 / file 不在は既定の 'v2' に落とす (= 起動止めない、log に error)。名前は大文字・前後の空白を無視して読む (12-22)
 export const AGENT_LIGHT_BACKEND = process.env.AGENT_LIGHT_BACKEND || 'v2';
 
 // Webhook

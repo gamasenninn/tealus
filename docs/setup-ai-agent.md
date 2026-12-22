@@ -404,9 +404,11 @@ sample skeleton: `agent-server/src/agents/lightCustomExample.mts`
 
 ### 9.5-5. 不正値時の挙動 + 注意
 
-- `AGENT_LIGHT_BACKEND=v99` (= 不正値) → silent fallback to 'v1' + log warn (= agent-server 起動止めない)
-- 自作 backend で `processLight` export なし → silent fallback to 'v1' + log error
-- 自作 backend file 不在 → silent fallback to 'v1' + log error
+- `AGENT_LIGHT_BACKEND=v99` (= 不正値) → 既定の 'v2' に落とす + log error (= agent-server 起動止めない)
+- 名前は大文字・前後の空白を無視して読む (`LH` は `lh`、12-22)
+- 自作 backend で `processLight` export なし → 'v2' に落とす + log error
+- 自作 backend file 不在 → 'v2' に落とす + log error
+- ★ 12-22 まで落ち先は 'v1' (warn) だった。'v1' を使いたいときは `AGENT_LIGHT_BACKEND=v1` と書く
 - ★ ★ **絶対 path 自作 backend は agent-server 権限で任意コード実行**、env を信頼できる人以外に渡さない
 
 ### 9.5-6. 関連 issue

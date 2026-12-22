@@ -826,3 +826,61 @@ describe('RoomSettings — 読み上げる送り主', () => {
     });
   });
 });
+
+// ★ 12-22 LH の「外に出さない」の札 (docs/18 §4.9、#692、v0.16.0)。付け外しはシステム管理者だけ (本体も 403 で断る)
+describe('RoomSettings — 外に出さない (LH の札)', () => {
+  const room = (on: boolean) => ({ id: 'room-1', name: '社内の部屋', type: 'group', ai_local_only: on } as unknown as Room);
+  const box = () => screen.getByRole('checkbox', { name: /外に出さない/ });
+
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('システム管理者には出る。今の札の状態がチェックに出る', () => {
+    render(<RoomSettings {...baseProps} currentRoom={room(true)} isAdmin={true} isSysAdmin={true} />);
+    expect(box()).toBeChecked();
+  });
+
+  it('★ 部屋の管理者 (システム管理者でない) には出さない', () => {
+    render(<RoomSettings {...baseProps} currentRoom={room(false)} isAdmin={true} isSysAdmin={false} />);
+    expect(screen.queryByRole('checkbox', { name: /外に出さない/ })).toBeNull();
+  });
+
+  it('押すと ai_local_only を送り、チェックが変わる', async () => {
+    render(<RoomSettings {...baseProps} currentRoom={room(false)} isAdmin={true} isSysAdmin={true} />);
+    fireEvent.click(box());
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledWith('room-1', { ai_local_only: true }));
+    await waitFor(() => expect(box()).toBeChecked());
+  });
+
+  it('★ 保存に失敗したらチェックは変わらない (外れたように見せない)', async () => {
+    vi.mocked(api.updateRoom).mockRejectedValueOnce(new Error('「外に出さない」の切り替えはシステム管理者だけができます'));
+    render(<RoomSettings {...baseProps} currentRoom={room(true)} isAdmin={true} isSysAdmin={true} />);
+    fireEvent.click(box());
+    await waitFor(() => expect(api.updateRoom).toHaveBeenCalledWith('room-1', { ai_local_only: false }));
+    expect(box()).toBeChecked();
+  });
+
+  it('★ 付けるとき、守らないもの (文字起こし・会話モード・読み上げ・リンクのプレビュー・@cc-) と使えないもの (/deep・%部屋名) が画面の文で見える (title はスマホで出ないため)', () => {
+    render(<RoomSettings {...baseProps} currentRoom={room(false)} isAdmin={true} isSysAdmin={true} />);
+    const note = screen.getByTestId('local-only-note');
+    for (const w of ['文字起こし', '会話モード', '読み上げ', 'リンクのプレビュー', '@cc-', '/deep', '%部屋名']) expect(note.textContent).toContain(w);
+  });
+
+  it('★ 札の付いた部屋では、メンバー (システム管理者でない) にも読むだけの知らせが見える (docs/18 §4.9)', () => {
+    render(<RoomSettings {...baseProps} currentRoom={room(true)} isAdmin={false} isSysAdmin={false} />);
+    expect(screen.getByTestId('local-only-member')).toHaveTextContent('外に出さない');
+    expect(screen.getByTestId('local-only-member')).toHaveTextContent('/deep');
+    expect(screen.queryByRole('checkbox', { name: /外に出さない/ })).toBeNull();
+  });
+
+  it('札の無い部屋では、メンバーへの知らせは出ない', () => {
+    render(<RoomSettings {...baseProps} currentRoom={room(false)} isAdmin={false} isSysAdmin={false} />);
+    expect(screen.queryByTestId('local-only-member')).toBeNull();
+  });
+
+  it('部屋が変わったら、その部屋の札の状態に合わせ直す', () => {
+    const { rerender } = render(<RoomSettings {...baseProps} currentRoom={room(false)} isAdmin={true} isSysAdmin={true} />);
+    expect(box()).not.toBeChecked();
+    rerender(<RoomSettings {...baseProps} currentRoom={{ ...room(true), id: 'room-2' } as unknown as Room} isAdmin={true} isSysAdmin={true} />);
+    expect(box()).toBeChecked();
+  });
+});

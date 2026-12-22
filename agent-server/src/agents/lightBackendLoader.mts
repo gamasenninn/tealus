@@ -7,7 +7,9 @@
  * 既知 alias: 'v1' (= @openai/agents SDK) / 'v2' (= codex-sdk)
  * 自作 backend: 絶対 path で指定、processLight export 義務 (= contract)
  *
- * 不正値 / file 不在 / export なし は silent fallback to 'v1' + log warn/error。
+ * 不正値 / file 不在 / export なし は既定の 'v2' に落とし、log error に残す。
+ * ★ 12-22 (docs/18 §8 の 12、fable 監査 28 周目): 前は 'v1' に黙って (warn で) 落ちていた。'LH' の打ち間違いで外の AI (v1) が答えるので、
+ *   名前は大文字・前後の空白を無視して読み、知らない値は本番の既定 (config の 'v2') に合わせ、error で目立たせる
  * agent-server 起動を止めない (= production stability 担保、Deep agent DEEP_CODEX_AVAILABLE
  * detect + fallback pattern と整合)。
  */
@@ -23,6 +25,9 @@ import { errorText } from '../lib/logFormat.mts';
 // 従来通り require() で同期解決する。ESM (.mts) 環境では グローバル require が無いので
 // createRequire で明示的に用意する (= 挙動は旧 CommonJS require() と同一、CJS 専用の制約も同じ)。
 const require = createRequire(import.meta.url);
+
+/** 指定が無い・読めないときに使う backend (config.AGENT_LIGHT_BACKEND の既定と同じ) */
+const DEFAULT_BACKEND = 'v2';
 
 export const KNOWN_BACKENDS: Record<string, string> = {
   v1: '../agents/light',
@@ -85,40 +90,41 @@ let cached: LightBackend | null = null;
  */
 export function loadLightBackend(backendSpec: string | undefined): LightBackend {
   if (cached) return cached;
-  const spec = (backendSpec || 'v1').trim();
+  const spec = (backendSpec || DEFAULT_BACKEND).trim();
+  const alias = spec.toLowerCase();
 
   // 1. 既知 alias
-  if (KNOWN_BACKEND_IMPLS[spec]) {
-    cached = { name: spec, processLight: KNOWN_BACKEND_IMPLS[spec] };
-    logger.info(`[LightBackend] resolved alias '${spec}' → ${KNOWN_BACKENDS[spec]}`);
+  if (Object.hasOwn(KNOWN_BACKEND_IMPLS, alias)) {
+    cached = { name: alias, processLight: KNOWN_BACKEND_IMPLS[alias] };
+    logger.info(`[LightBackend] resolved alias '${alias}' → ${KNOWN_BACKENDS[alias]}`);
     return cached;
   }
 
   // 2. 絶対 path (自作 agent)
   if (path.isAbsolute(spec)) {
     if (!fs.existsSync(spec)) {
-      logger.error(`[LightBackend] file not found: '${spec}', fallback to 'v1'`);
-      return loadLightBackend('v1');
+      logger.error(`[LightBackend] file not found: '${spec}', fallback to '${DEFAULT_BACKEND}'`);
+      return loadLightBackend(DEFAULT_BACKEND);
     }
     try {
       const mod = require(spec) as CustomBackendModule;
       if (typeof mod.processLight !== 'function') {
-        logger.error(`[LightBackend] '${spec}' missing processLight export, fallback to 'v1'`);
-        return loadLightBackend('v1');
+        logger.error(`[LightBackend] '${spec}' missing processLight export, fallback to '${DEFAULT_BACKEND}'`);
+        return loadLightBackend(DEFAULT_BACKEND);
       }
       cached = { name: spec, processLight: mod.processLight as LightProcessFn };
       logger.info(`[LightBackend] resolved custom path '${spec}'`);
       return cached;
     } catch (err) {
       const message = errorText(err);
-      logger.error(`[LightBackend] require failed for '${spec}': ${message}, fallback to 'v1'`);
-      return loadLightBackend('v1');
+      logger.error(`[LightBackend] require failed for '${spec}': ${message}, fallback to '${DEFAULT_BACKEND}'`);
+      return loadLightBackend(DEFAULT_BACKEND);
     }
   }
 
-  // 3. 不正値 silent fallback
-  logger.warn(`[LightBackend] unknown spec '${spec}', fallback to 'v1' (known: ${Object.keys(KNOWN_BACKENDS).join(',')})`);
-  return loadLightBackend('v1');
+  // 3. 知らない値は既定へ (error で記録)
+  logger.error(`[LightBackend] unknown spec '${spec}', fallback to '${DEFAULT_BACKEND}' (known: ${Object.keys(KNOWN_BACKENDS).join(',')})`);
+  return loadLightBackend(DEFAULT_BACKEND);
 }
 
 /**

@@ -56,6 +56,8 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const [pushMuted, setPushMuted] = useState<boolean>(!!currentRoom?.push_muted);
   // #463 機械の投稿の通知 (ルームの管理者が選ぶ)。既定は鳴らさない
   const [machinePush, setMachinePush] = useState<boolean>(!!currentRoom?.push_machine_posts);
+  // ★ 12-22 LH の「外に出さない」の札 (docs/18 §4.9)。付け外しはシステム管理者だけ
+  const [localOnly, setLocalOnly] = useState<boolean>(!!currentRoom?.ai_local_only);
   const [appUrls, setAppUrls] = useState<AppUrl[]>(currentRoom?.app_urls || []);
   // ★ 改善ループ 76 (#649 C): 部屋の中身 (別の部屋・保存後の新しい版) が変わったら、手元の一覧も合わせ直す。
   //   以前は開いたときの props から 1 回だけ取っていたので、古い一覧を作り替えて丸ごと上書きしえた
@@ -82,6 +84,7 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   useEffect(() => { setIsAnnouncement(currentRoom?.is_announcement || false); }, [currentRoom?.id, currentRoom?.is_announcement]);
   useEffect(() => { setPushMuted(!!currentRoom?.push_muted); }, [currentRoom?.id, currentRoom?.push_muted]);
   useEffect(() => { setMachinePush(!!currentRoom?.push_machine_posts); }, [currentRoom?.id, currentRoom?.push_machine_posts]);
+  useEffect(() => { setLocalOnly(!!currentRoom?.ai_local_only); }, [currentRoom?.id, currentRoom?.ai_local_only]);
   const [newAppTitle, setNewAppTitle] = useState('');
   const [newAppUrl, setNewAppUrl] = useState('');
   const [editingAppIndex, setEditingAppIndex] = useState<number | null>(null);
@@ -380,9 +383,24 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const handleToggleAnnouncement = () =>
     patchRoom({ is_announcement: !isAnnouncement }, () => setIsAnnouncement(!isAnnouncement));
 
+  // ★ 保存できてから変える (失敗したら今の状態のまま = 外れたように見せない)
+  const handleToggleLocalOnly = () => {
+    const next = !localOnly;
+    return patchRoom({ ai_local_only: next }, () => setLocalOnly(next));
+  };
+
   return (
     <>
       {error && <div className="member-error">{error}</div>}
+
+      {/* ★ 12-22 docs/18 §4.9「部屋のメンバーには印が見える」。切り替えはシステム管理者だけ (下のシステム設定) */}
+      {localOnly && !isSysAdmin && (
+        <div className="room-settings-section" data-testid="local-only-member">
+          <p className="room-setting-note">
+            この部屋は「外に出さない」部屋です。アシスタントは社内の手元の AI だけで答えます。守るのはアシスタントの応答だけです。音声の文字起こし・整形、会話モード、読み上げ、リンクのプレビュー、@cc- の班への便は今までどおり外へ出ます。/deep・%部屋名・Web 検索は使えません。
+          </p>
+        </div>
+      )}
 
       {!hidePersonal && <div className="room-settings-section">
         <h3>個人設定</h3>
@@ -551,6 +569,14 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
             <input type="checkbox" checked={isAnnouncement} onChange={handleToggleAnnouncement} />
             <span>ホーム画面にお知らせとして表示</span>
           </label>
+          <label className="room-setting-toggle">
+            <input type="checkbox" checked={localOnly} onChange={handleToggleLocalOnly} aria-label="外に出さない (アシスタントは手元の AI だけで答える)" />
+            <span>外に出さない (アシスタントは手元の AI だけで答える)</span>
+          </label>
+          {/* ★ 12-22 監査 30 周目: 守る範囲を付ける人に見える文で (title はスマホで出ない)。docs/18 §4.9 の「守らない」 */}
+          <p className="room-setting-note" data-testid="local-only-note">
+            守るのはアシスタントの応答だけです。音声の文字起こし・整形、会話モード、読み上げ、リンクのプレビュー、@cc- の班への便は今までどおり外へ出ます。/deep・%部屋名・Web 検索は使えません。
+          </p>
         </div>
       )}
 

@@ -67,6 +67,8 @@ export interface Room {
   is_hidden?: boolean;
   /** #463 機械 (is_bot) の投稿でも通知を鳴らすか (ルームの管理者が選ぶ、既定 false) */
   push_machine_posts?: boolean;
+  /** ★ 12-22 LH の「外に出さない」の札 (docs/18 §4.9、migration 058)。true の部屋はアシスタントが手元の AI だけで答える。付け外しはシステム管理者だけ */
+  ai_local_only?: boolean;
   my_role?: string;
 }
 
