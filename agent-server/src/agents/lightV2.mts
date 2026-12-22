@@ -195,8 +195,38 @@ export function buildLightV2NoWriteCodexOptions(base: CodexOptions, userMcpNames
   return { ...base, config: { ...(base.config ?? {}), features: { shell_tool: false, unified_exec: false }, mcp_servers } };
 }
 
+/**
+ * ★ 12-22 タスク 170 (小野さん「3 つを切ろう」): Codex のアプリが利用者の ~/.codex/config.toml に足したプラグインのうち、
+ *   computer-use・unified-computer-use・browser の 3 つ。この 3 つをまとめて切ると、この PC の上でアプリやブラウザを操作する道具
+ *   (cua_repl) が消えた (12-22 実測。3 つのどれが出しているかは分けて測っていない)。v2 は CODEX_HOME を変えないので、切らないと本番に付く
+ *   (付いていた 20 便で呼ばれたのは 1 回・失敗)。
+ * - features.computer_use / browser_use = false では消えない
+ * - スライドと表計算の手引き (presentations・spreadsheets) は本番で読まれている。文書と PDF (documents・pdf) も同じ種類なので切らない
+ * - ★ 切るのは利用者の config.toml にある名前だけ (監査 26 周目)。アプリを入れていない機械では plugins を渡さない = 今までと同じ動き
+ *   (知らない名前を渡したときに Codex が落ちないかは確かめていない)
+ * - ★ 名前で切るので、Codex のアプリの更新で名前が変わると外れない。本番の記録に mcp__cua_repl が出たら見直す
+ * 詳しくは report/cua-repl-impact-20261222.md (非公開)
+ */
+export const LIGHTV2_DISABLED_PLUGINS = ['computer-use@openai-bundled', 'unified-computer-use@openai-bundled', 'browser@openai-bundled'] as const;
+
+/** 利用者の Codex の設定にあるプラグインの名前 (上の段の [plugins."<名前>"] だけ。下の段は拾わない) */
+export function parseCodexPluginNames(toml: string): string[] {
+  const names: string[] = [];
+  for (const m of toml.matchAll(/^\[plugins\."([^"]+)"\]\s*$/gm)) names.push(m[1]);
+  return names;
+}
+function readUserCodexPluginNames(): string[] {
+  try {
+    const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    return parseCodexPluginNames(fs.readFileSync(path.join(home, 'config.toml'), 'utf8'));
+  } catch { return []; }
+}
+
 export function buildLightV2CodexOptions(mcp_servers: Record<string, CodexConfigObject>): CodexOptions {
-  const codexOpts: CodexOptions = { config: { mcp_servers }, env: agentChildEnv() };
+  const installed = new Set(readUserCodexPluginNames());
+  const plugins: Record<string, CodexConfigObject> = {};
+  for (const name of LIGHTV2_DISABLED_PLUGINS) if (installed.has(name)) plugins[name] = { enabled: false } as CodexConfigObject;
+  const codexOpts: CodexOptions = { config: Object.keys(plugins).length ? { mcp_servers, plugins } : { mcp_servers }, env: agentChildEnv() };
   const useSubscription = config.LIGHTV2_AUTH === 'subscription';
   if (!useSubscription && config.OPENAI_API_KEY) {
     codexOpts.apiKey = config.OPENAI_API_KEY;

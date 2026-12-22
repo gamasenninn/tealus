@@ -23,8 +23,11 @@ jest.mock('../../src/lib/codexRollout.mts', () => ({ moveCodexRollout: jest.fn()
 jest.mock('../../src/lib/roomMcpConfig.mts', () => ({ loadRoomMcpServers: () => ({}) }));
 jest.mock('../../src/lib/globalMcpConfig.mts', () => ({ loadGlobalMcpServers: () => ({}) }));
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { moveCodexRollout } from '../../src/lib/codexRollout.mts';
-import { processLightV2, _setCodexForTest, parseCodexMcpServerNames, buildLightV2NoWriteCodexOptions, buildNoToolsCodexOptions, askCodexNoTools } from '../../src/agents/lightV2.mts';
+import { processLightV2, _setCodexForTest, parseCodexMcpServerNames, buildLightV2NoWriteCodexOptions, buildNoToolsCodexOptions, askCodexNoTools, parseCodexPluginNames } from '../../src/agents/lightV2.mts';
 
 const seen: { ctor?: any; thread?: any } = {};
 class FakeCodex {
@@ -107,6 +110,88 @@ describe('★ 12-16 ChatGPT 口座の連携 (codex_apps) を切る口 (小野さ
   it('渡さなければ本番と同じ (apps に触らない)', async () => {
     await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true });
     expect(seen.ctor.config.features.apps).toBeUndefined();
+  });
+});
+
+/**
+ * ★ 12-22 タスク 170 (小野さん「3 つを切ろう」): Codex のアプリが ~/.codex/config.toml に足したプラグインのうち、
+ *   computer-use・unified-computer-use・browser の 3 つを、ライトではいつも切る。
+ *   features.computer_use / browser_use では cua_repl (この PC を操作する道具) は消えず、3 つをまとめて名前で切ると消えた (12-22 実測、report/cua-repl-impact-20261222.md)。
+ * ★ 監査 26 周目: 切るのは利用者の config.toml にある名前だけ (アプリを入れていない機械では何も渡さない = 今までと同じ動き)。
+ *   知らない名前を渡したときに Codex が落ちないかは確かめていないため
+ * ★ 試験はこの機械の設定に寄らないよう、CODEX_HOME を使い捨てのフォルダに向ける
+ */
+describe('★ 12-22 この PC を操作する道具 (cua_repl) を出すプラグイン 3 つを切る', () => {
+  const OFF = {
+    'computer-use@openai-bundled': { enabled: false },
+    'unified-computer-use@openai-bundled': { enabled: false },
+    'browser@openai-bundled': { enabled: false },
+  };
+  const ALL = [
+    '[plugins."browser@openai-bundled"]', 'enabled = true',
+    '[plugins."presentations@openai-primary-runtime"]', 'enabled = true',
+    '[plugins."unified-computer-use@openai-bundled"]', 'enabled = true',
+    '[plugins."computer-use@openai-bundled"]', 'enabled = true',
+  ].join('\n');
+  const prevHome = process.env.CODEX_HOME;
+  let home = '';
+  const setConfig = (toml: string | null) => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-codex-home-'));
+    if (toml !== null) fs.writeFileSync(path.join(home, 'config.toml'), toml);
+    process.env.CODEX_HOME = home;
+  };
+  afterEach(() => {
+    if (prevHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = prevHome;
+    if (home) fs.rmSync(home, { recursive: true, force: true });
+    home = '';
+  });
+
+  it('設定のプラグインの名前を読む (引用符つきの段だけ。下の段は拾わない)', () => {
+    expect(parseCodexPluginNames(ALL + '\n[plugins."browser@openai-bundled".x]\n[mcp_servers.node_repl]')).toEqual([
+      'browser@openai-bundled', 'presentations@openai-primary-runtime', 'unified-computer-use@openai-bundled', 'computer-use@openai-bundled',
+    ]);
+    expect(parseCodexPluginNames('')).toEqual([]);
+  });
+
+  it('★★ 本番の形 (何も渡さない) で、3 つだけを切る。ほかのプラグイン (presentations など) には触らない', async () => {
+    setConfig(ALL);
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
+    expect(seen.ctor.config.plugins).toEqual(OFF);
+  });
+
+  it('★ 試験の書かない形・口座の連携を切る形でも、3 つは切ったまま', async () => {
+    setConfig(ALL);
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true, noWrite: true, noApps: true });
+    expect(seen.ctor.config.plugins).toEqual(OFF);
+    expect(seen.ctor.config.features).toEqual({ shell_tool: false, unified_exec: false, apps: false });
+  });
+
+  it('★ LH の道具なしの Codex (① ④) でも 3 つを切る', () => {
+    setConfig(ALL);
+    const o = buildNoToolsCodexOptions(['node_repl']) as { config: { plugins: unknown } };
+    expect(o.config.plugins).toEqual(OFF);
+  });
+
+  it('★ 設定にある分だけ切る (2 つしか無ければ 2 つ)', async () => {
+    setConfig('[plugins."computer-use@openai-bundled"]\nenabled = true\n[plugins."browser@openai-bundled"]\nenabled = true\n');
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
+    expect(seen.ctor.config.plugins).toEqual({ 'computer-use@openai-bundled': { enabled: false }, 'browser@openai-bundled': { enabled: false } });
+  });
+
+  it('★★ アプリを入れていない機械 (設定が無い・プラグインの段が無い) では plugins を渡さない = 今までと同じ', async () => {
+    setConfig(null);
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
+    expect(seen.ctor.config.plugins).toBeUndefined();
+    setConfig('model = "x"\n[mcp_servers.node_repl]\ncommand = "a"\n');
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
+    expect(seen.ctor.config.plugins).toBeUndefined();
+  });
+
+  it('MCP (tealus など) と、口座の連携 (features.apps) の既定はこれまでどおり (本番の形では features を渡さない)', async () => {
+    setConfig(ALL);
+    await processLightV2({ roomId: 'r', prompt: 'q', workspacePath: '', suppressAutoPost: true });
+    expect(seen.ctor.config.features).toBeUndefined();
+    expect(seen.ctor.config.mcp_servers).toBeDefined();
   });
 });
 
