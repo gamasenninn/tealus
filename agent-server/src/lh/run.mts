@@ -274,6 +274,53 @@ export async function defaultDeps(): Promise<RunDeps> {
   };
 }
 
+/** eval / grade の本物の部品 (手元の AI は runOnce --local、社内 DB は --tools-from と同じく読むだけで借りる) */
+async function evalMain(cmd: 'eval' | 'grade', rest: string[]): Promise<number> {
+  const ev = await import('./evalRun.mts');
+  const { parseQuestionSet } = await import('./evalSet.mts');
+  const d = await defaultDeps();
+  const deps: import('./evalRun.mts').EvalDeps = {
+    root: d.recordRoot,
+    now: () => new Date(),
+    log: (line) => console.log(line),
+    protect: (dir) => restrictDir(path.dirname(dir)),   // runs/ と同じく本人だけ
+    runOne: async (q, set) => {
+      const r = await runOnce({ room: set.room, as: set.as, asName: set.asName, prompt: q.prompt, local: true, ...(q.until ? { until: q.until } : {}), ...(q.toolsFrom ? { toolsFrom: q.toolsFrom } : {}) }, d);
+      return { recordDir: r.recordDir, files: r.files.map((f) => f.name) };
+    },
+    queryFirstRow: async (toolsFrom, sql, dir) => {
+      const borrowed = borrowTools(d.loadRoomTools(toolsFrom), dir);
+      const [name, def] = Object.entries(borrowed.servers)[0] ?? [];
+      if (!name || !def) throw new Error(`部屋 ${toolsFrom} から読むだけの DB の道具を借りられません`);
+      const { connectStdio } = await import('./toolBridge.mts');
+      const { agentChildEnv } = await import('../lib/childEnv.mts');
+      const client = await connectStdio(name, { command: String(def.command ?? ''), args: (def.args ?? []).map(String), env: { ...agentChildEnv(), ...((def.env ?? {}) as Record<string, string>) } });
+      try {
+        const res = await client.callTool({ name: 'execute_sql', arguments: { sql } });
+        const text = (res.content ?? []).map((c) => (c as { text?: string }).text ?? '').join('');
+        if (res.isError) throw new Error(`DB が断りました: ${text.slice(0, 200)}`);
+        return ev.firstRowFromDbhub(text);
+      } finally {
+        await client.close().catch(() => undefined);
+      }
+    },
+  };
+  if (cmd === 'grade') {
+    const dir = rest[0];
+    if (!dir || rest.length > 1) { console.error('使い方: npm run lh -- grade <eval の置き場>'); return 2; }
+    console.log((await ev.gradeEval(dir, deps)).md);
+    return 0;
+  }
+  const a = ev.parseEvalArgs(rest);
+  if ('error' in a) { console.error(`${a.error}\n使い方: npm run lh -- eval <問いのファイル> [--rounds N] [--label 名前]`); return 2; }
+  const set = parseQuestionSet(fs.readFileSync(a.file, 'utf8'));
+  if ('error' in set) { console.error(set.error); return 2; }
+  const dir = await ev.runEval(set, { rounds: a.rounds, label: a.label }, deps);
+  console.log(fs.readFileSync(path.join(dir, 'grade.md'), 'utf8'));
+  console.log(`置き場: ${dir}`);
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   // ★ 12-20 対話の CLI (docs/18 §5.4)。引数なしでも chat (lh.cmd は引数なしで呼ぶ)
@@ -284,6 +331,8 @@ async function main(argv: string[]): Promise<number> {
     if ('error' in c) { console.error(c.error); return 2; }
     return (await import('./chatReal.mts')).chatReal(c);
   }
+  // ★ 12-22 問題の束を流して採点する (docs/18 §7.3 ②、evalRun.mts)
+  if (cmd === 'eval' || cmd === 'grade') return evalMain(cmd, rest);
   if (cmd !== 'run') {
     console.error('使い方: npm run lh -- run --room <部屋の ID> --as <利用者の ID> [--as-name <表示名>] [--until <投稿 ID>] [--tools-from <部屋の ID>] [--stages | --no-assess | --local] [--no-apps] "依頼文"');
     return 2;
