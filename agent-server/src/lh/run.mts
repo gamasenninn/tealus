@@ -285,6 +285,8 @@ async function evalMain(cmd: 'eval' | 'grade', rest: string[]): Promise<number> 
     now: () => new Date(),
     log: (line) => console.log(line),
     protect: (dir) => restrictDir(path.dirname(dir)),   // runs/ と同じく本人だけ
+    // ★ 12-23 GPU の札 (docs/18 §6.12): 次の問いの前で札が外れるまで待つ
+    waitGpu: async () => { const g = await import('./gpuBusy.mts'); return g.waitGpuFree(g.gpuBusyDir(), { now: () => new Date(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: (l) => console.error(l) }); },
     runOne: async (q, set) => {
       const r = await runOnce({ room: set.room, as: set.as, asName: set.asName, prompt: q.prompt, local, ...(q.until ? { until: q.until } : {}), ...(q.toolsFrom ? { toolsFrom: q.toolsFrom } : {}) }, d);
       return { recordDir: r.recordDir, files: r.files.map((f) => f.name) };

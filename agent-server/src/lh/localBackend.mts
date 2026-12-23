@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import type { LocalRunResult } from './localRun.mts';
 import { splitMessage } from '../lib/splitMessage.mts';
 import { logger } from '../lib/logger.mts';
+import { assertGpuFree, gpuBusyDir, GpuBusyError, guardPort } from './gpuBusy.mts';
 import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
 
 export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (作るのも消すのも呼んだ側、docs/18 §5.4) */ workspace?: import('./shellBox.mts').Workspace;
@@ -33,6 +34,8 @@ export function envWithThink(env: NodeJS.ProcessEnv, think: boolean | undefined)
 
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
 export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, onEvent, think, workspace, roomId, workspacePath, questions }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+  // ★ 12-23 GPU の札 (docs/18 §6.12): Whisper が GPU を使っている間は始めない (待たせずに断る。lh eval は呼ぶ前に待つ)
+  assertGpuFree(gpuBusyDir(env), new Date(), (w) => logger.warn(w));
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
@@ -62,7 +65,8 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   for (const b of skillSet?.broken ?? []) logger.warn(`[LH] 使えないスキル ${b.scope}:${b.name}: ${b.reason}`);
   try {
     const answerWith = async (c: { model: string; vision: boolean }): Promise<LocalRunResult> => {
-    const port = portFromEnv(envWithThink(env, think), { model: c.model, numCtx: localNumCtx(env) });
+    // ★ 監査 44 周目: モデルを呼ぶ直前ごとにも札を見る (札の後に載せ直さない、docs/18 §6.12 の 5)
+    const port = guardPort(portFromEnv(envWithThink(env, think), { model: c.model, numCtx: localNumCtx(env) }), () => assertGpuFree(gpuBusyDir(env), new Date()));
     const release = twoModels ? await modelGate.acquire(c.model) : () => {};
     try {
     return await runLocalAnswer({
@@ -233,7 +237,8 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
   } catch (err) {
     logger.error(`[LH] room=${roomId} failed: ${err instanceof Error ? err.message : String(err)}`);
     if (suppressAutoPost) throw err;
-    await out.pushMessage(roomId, LH_UNAVAILABLE_MESSAGE).catch(() => {});
+    // ★ 12-23 GPU の札で断ったときは、そのわけを部屋に出す (docs/18 §6.12)
+    await out.pushMessage(roomId, err instanceof GpuBusyError ? err.message : LH_UNAVAILABLE_MESSAGE).catch(() => {});
     return null;
   } finally {
     await out.pushStatus(roomId, 'idle').catch(() => {});

@@ -58,6 +58,22 @@ describe('runEval', () => {
     expect(fs.readFileSync(path.join(dir, 'grade.md'), 'utf8')).toMatch(/普通.*○ 6/);
   });
 
+  test('★ 12-23 GPU の札: 手元の AI の回は問いの前ごとに待ち、待った秒を一覧に残す (codex の回は待たない)', async () => {
+    const { deps, ran } = makeDeps({ calc: '5億4,000万円', db: '7件、1,234,500円', pdf: '合計 23,100 円' });
+    const order: string[] = [];
+    let n = 0;
+    deps.waitGpu = async () => { order.push(`wait${ran.length}`); n++; return n === 2 ? 90 : 0; };
+    const dir = await runEval(set, { rounds: 1, label: 'gpu' }, deps);
+    expect(order).toEqual(['wait0', 'wait1', 'wait2']);   // 問いの前ごと
+    const manifest = fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').trim().split(String.fromCharCode(10)).map((l) => JSON.parse(l));
+    expect(manifest.map((m: { gpuWaited?: number }) => m.gpuWaited)).toEqual([undefined, 90, undefined]);
+    const c = makeDeps({ calc: 'x', db: 'x', pdf: 'x' });
+    let called = 0;
+    c.deps.waitGpu = async () => { called++; return 0; };
+    await runEval(set, { rounds: 1, label: 'cx', backend: 'codex' }, c.deps);
+    expect(called).toBe(0);
+  });
+
   test('★ 1 問が落ちても止めずに続け、その問いは ×', async () => {
     const { deps, ran } = makeDeps({ calc: new Error('時間切れ'), db: '7件 1234500円', pdf: '23,100 円' });
     const dir = await runEval(set, { rounds: 1, label: 'x' }, deps);

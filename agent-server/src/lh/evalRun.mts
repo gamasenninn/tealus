@@ -23,11 +23,13 @@ export interface EvalDeps {
   queryFirstRow(toolsFrom: string, sql: string, dir: string): Promise<Record<string, unknown>>;
   /** 置き場を作った後に呼ぶ (本物は本人だけが読めるように絞る。答えと社内 DB の値が入る) */
   protect?(dir: string): void;
+  /** ★ 12-23 GPU の札が外れるまで待つ (docs/18 §6.12)。待った秒数を返す。手元の AI の回だけ呼ぶ */
+  waitGpu?(): Promise<number>;
 }
 
 /** どちらで流したか。★ 監査 38 周目: codex の回は書かない鍵なのでファイルが返らない → 採点でファイルを見ない */
 export type Backend = 'local' | 'codex';
-interface RunLine { id: string; group: string; round: number; recordDir?: string; seconds: number; files: string[]; error?: string; backend?: Backend }
+interface RunLine { id: string; group: string; round: number; recordDir?: string; seconds: number; files: string[]; error?: string; backend?: Backend; /** ★ 12-23 GPU の札で待った秒 */ gpuWaited?: number }
 
 function jstStamp(d: Date): string {
   return new Date(d.getTime() + 9 * 3600_000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
@@ -45,13 +47,15 @@ export async function runEval(set: QuestionSet, opts: { rounds: number; label: s
   const manifest = path.join(dir, 'runs.jsonl');
   for (let round = 1; round <= opts.rounds; round++) {
     for (const q of set.questions) {
+      const gpuWaited = backend === 'local' && deps.waitGpu ? await deps.waitGpu() : 0;
+      const waitedPart = gpuWaited ? { gpuWaited } : {};
       const started = deps.now().getTime();
       let line: RunLine;
       try {
         const r = await deps.runOne(q, set);
-        line = { id: q.id, group: q.group, round, recordDir: r.recordDir, seconds: (deps.now().getTime() - started) / 1000, files: r.files, backend };
+        line = { id: q.id, group: q.group, round, recordDir: r.recordDir, seconds: (deps.now().getTime() - started) / 1000, files: r.files, backend, ...waitedPart };
       } catch (err) {
-        line = { id: q.id, group: q.group, round, seconds: (deps.now().getTime() - started) / 1000, files: [], error: err instanceof Error ? err.message : String(err), backend };
+        line = { id: q.id, group: q.group, round, seconds: (deps.now().getTime() - started) / 1000, files: [], error: err instanceof Error ? err.message : String(err), backend, ...waitedPart };
       }
       fs.appendFileSync(manifest, JSON.stringify(line) + '\n');
       deps.log(`${round} 回目 ${q.id}: ${line.error ? `落ちた (${line.error})` : `${line.seconds.toFixed(1)} 秒`}`);

@@ -4,6 +4,7 @@
  */
 import { processLightLH, LH_UNAVAILABLE_MESSAGE, envWithThink } from '../../src/lh/localBackend.mts';
 import type { LhBackendDeps } from '../../src/lh/localBackend.mts';
+import { GpuBusyError } from '../../src/lh/gpuBusy.mts';
 import { loadLightBackend, resetForTest } from '../../src/agents/lightBackendLoader.mts';
 
 function setup(over: Partial<LhBackendDeps> = {}) {
@@ -62,6 +63,13 @@ describe('processLightLH', () => {
     const s = setup({ runLocal: async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:11434'); } });
     expect(await processLightLH({ roomId: 'room-1', prompt: '依頼', output: s.output }, s.deps)).toBeNull();
     expect(s.posts).toEqual([LH_UNAVAILABLE_MESSAGE]);
+    expect(s.statuses[s.statuses.length - 1]).toBe('idle');
+  });
+
+  it('★ 12-23 GPU の札で断ったときは、そのわけを部屋に出す (docs/18 §6.12)', async () => {
+    const s = setup({ runLocal: async () => { throw new GpuBusyError('今はこの PC で 議事録の文字起こし (19:05 から) が動いているので、手元の AI は答えられません (中身は外の AI には渡していません)。終わってから頼み直してください'); } });
+    expect(await processLightLH({ roomId: 'room-1', prompt: '依頼', output: s.output }, s.deps)).toBeNull();
+    expect(s.posts).toEqual(['今はこの PC で 議事録の文字起こし (19:05 から) が動いているので、手元の AI は答えられません (中身は外の AI には渡していません)。終わってから頼み直してください']);
     expect(s.statuses[s.statuses.length - 1]).toBe('idle');
   });
 
