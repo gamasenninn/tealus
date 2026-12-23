@@ -12,6 +12,15 @@ export function agentUrl(): string {
   return process.env.AGENT_URL ? trim(process.env.AGENT_URL) : `http://localhost:${process.env.AGENT_PORT || 4000}`;
 }
 
+/**
+ * ★ 2026-12-23 遠くの機械の中継の口 /relay-api の中継先 (オブザーバー班の中継役)。
+ *   ほかと違って**既定は無い** (null = 口は閉じている)。中継役を置いた人だけが開ける
+ */
+export function relayUrl(): string | null {
+  const u = process.env.RELAY_URL?.trim();
+  return u ? trim(u) : null;
+}
+
 export function rtcUrl(): string {
   return process.env.RTC_URL ? trim(process.env.RTC_URL) : `http://localhost:${process.env.RTC_PORT || 3100}`;
 }

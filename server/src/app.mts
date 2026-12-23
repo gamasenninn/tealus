@@ -65,6 +65,7 @@ import { router as clientErrorRoutes } from './routes/clientErrors.mts';
 import { router as ssoRoutes } from './routes/sso.mts';
 import { router as cliLoginRoutes } from './routes/cliLogin.mts';
 import { agentUrl, rtcUrl } from './lib/upstream.mts';
+import { createRelayApi } from './lib/relayProxy.mts';
 import { errorText } from './utils/logFormat.mts';
 import { installAsyncErrorCatch } from './middleware/asyncErrors.mts';
 import { requesterAllowlist } from './services/requesterScope.mts';
@@ -178,6 +179,10 @@ app.use('/agent-api', createProxyMiddleware({
   },
 }));
 
+// ★ 2026-12-23 遠くの機械の中継の口 (オブザーバー班の頼み・小野さん了承)。中身を読まずに中継役へ渡すだけ (lib/relayProxy.mts)。
+//   express.json() と requestLog より前 (中身を読まない・Authorization を記録に書かない)。RELAY_URL が無ければ 404
+app.use('/relay-api', createRelayApi());
+
 // ★ 12-15 構造の見直し D-3 (小野さん「消す」): /mcp の中継 (#264 の試作、tealus-mcp の HTTP 待ち受けへ流す) は消した。
 //   AI の道具 (tealus-mcp) は各 PC の中で stdio で動かす (10-04 決定)。下の画面の除外には /mcp を残し、画面ではなく 404 を返す
 
@@ -262,7 +267,7 @@ app.use(express.static(clientDistPath, { setHeaders: applyStaticCacheHeaders }))
 // SPA fallback — all non-API routes return index.html
 const clientIndexPath = path.join(clientDistPath, 'index.html');
 app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/') || req.path.startsWith('/media/') || req.path.startsWith('/socket.io/') || req.path.startsWith('/system/') || req.path.startsWith('/agent-api/') || req.path.startsWith('/rtc/') || req.path === '/mcp' || req.path.startsWith('/mcp/')) {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/media/') || req.path.startsWith('/socket.io/') || req.path.startsWith('/system/') || req.path.startsWith('/agent-api/') || req.path.startsWith('/relay-api/') || req.path.startsWith('/rtc/') || req.path === '/mcp' || req.path.startsWith('/mcp/')) {
     return next();
   }
   // ★ 改善ループ 146: 拡張子つきの道 (sw.js・assets の .js/.css・画像など) で無いものは 404。
