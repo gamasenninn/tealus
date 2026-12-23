@@ -210,7 +210,7 @@ export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): 
     prompt: args.prompt, at: started.toISOString(), seconds,
     knowledge: req.knowledge, dbKnowledge: req.dbKnowledge, noWrite: true, ...(args.noApps ? { noApps: true } : {}), ...(args.noAssess ? { noAssess: true } : {}),
     ...(local ? { local: {
-      model: local.model, stopped: local.loop.stopped, ...(local.loop.error ? { error: local.loop.error } : {}), refused: local.refused, shown: local.shown ?? [],
+      model: local.model, ...(local.vision !== undefined ? { vision: local.vision } : {}), ...(local.imageRedo ? { imageRedo: true } : {}), stopped: local.loop.stopped, ...(local.loop.error ? { error: local.loop.error } : {}), refused: local.refused, shown: local.shown ?? [],
       maxPromptTokens: Math.max(0, ...local.loop.steps.map((s) => s.promptTokens)),
       truncatedSuspect: local.loop.steps.some((s) => s.truncatedSuspect),
       steps: local.loop.steps,

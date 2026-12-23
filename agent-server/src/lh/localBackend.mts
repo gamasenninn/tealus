@@ -36,11 +36,17 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   const config = await import('../config.mts');
   const { portFromEnv } = await import('./modelPort.mts');
   const { bridgeFromClients, connectStdio, LOCAL_TEALUS_TOOLS, LOCAL_DBHUB_TOOLS } = await import('./toolBridge.mts');
-  const { runLocalAnswer, localModel, localNumCtx, askOrAll } = await import('./localRun.mts');
+  const { runLocalAnswer, modelChoice, imageRedo, localNumCtx, askOrAll } = await import('./localRun.mts');
+  const { modelGate } = await import('./modelGate.mts');
   const { tealusMcpLaunch } = await import('../lib/tealusMcpLaunch.mts');
   const { agentChildEnv } = await import('../lib/childEnv.mts');
   // ★ 12-18 夜: OpenAI 互換の口を足した。★ 12-19 既定は手元の llama.cpp (127.0.0.1:8090)、LH_LOCAL_API=ollama で Ollama
-  const port = portFromEnv(envWithThink(env, think), { model: localModel(env), numCtx: localNumCtx(env) });
+  // ★ 12-23 文字は Glimmer・画像の便だけ Gemma (docs/18 §6.11)。便の最初に 1 回だけ決め、途中では替えない
+  //   画像のモデルがあるときは、違うモデルの便どうしを門で並ばせる (router の段ごとの入れ替えを避ける、modelGate.mts)
+  //   「画像」の言葉が無いのに画像が出てきた便は、便ごと画像のモデルでやり直す (imageRedo)
+  const twoModels = !!env.LH_LOCAL_VISION_MODEL?.trim();
+  let choice = modelChoice(request, env);
+  let lastBridge = null as { hiddenImages?: number } | null;   // 閉じた道具のつなぎ (見えない画像の数を読む)
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
   const { partsFor } = await import('../lib/promptKnowledge.mts');
@@ -55,7 +61,11 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   const skills = sk && skillSet && picked ? { used: sk.skillRecords(picked.chosen), dropped: picked.dropped, broken: skillSet.broken } : undefined;
   for (const b of skillSet?.broken ?? []) logger.warn(`[LH] 使えないスキル ${b.scope}:${b.name}: ${b.reason}`);
   try {
-    const r0 = await runLocalAnswer({
+    const answerWith = async (c: { model: string; vision: boolean }): Promise<LocalRunResult> => {
+    const port = portFromEnv(envWithThink(env, think), { model: c.model, numCtx: localNumCtx(env) });
+    const release = twoModels ? await modelGate.acquire(c.model) : () => {};
+    try {
+    return await runLocalAnswer({
       request,
       ...(sk && picked?.chosen.length ? { skills: { block: sk.skillsBlock(picked.chosen), names: picked.chosen.map((c) => c.skill.name) } } : {}),
       // ★ 12-20 段階 1 の測り (docs/18 §4.10): 道具の説明の文 (PDF の字・式) を外す形 (LH_SKILLS_NO_SPEC_HINTS=1)
@@ -67,7 +77,7 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
       wordNote: env.LH_LOCAL_WORDNOTE === '1',   // ★ 12-18 言葉の書き添えの試し (測るまで既定 OFF)
       inventory: env.LH_LOCAL_INVENTORY === '1',
       roomNames: env.LH_LOCAL_ROOMNAMES === '1',   // ★ 12-19 依頼に出てくる部屋の名前を書き添える
-      vision: env.LH_LOCAL_VISION === '1',   // ★ 12-19 目 (測るまで既定 OFF)   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
+      vision: c.vision,   // ★ 12-19 目 (LH_LOCAL_VISION)。★ 12-23 LH_LOCAL_VISION_MODEL があれば画像の便だけ (modelChoice)   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
       calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
       dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
       ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
@@ -87,13 +97,26 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
             opened.push({ client: await connectStdio(name, { command, args: dargs, env: { ...agentChildEnv(), ...denv } }), allow: LOCAL_DBHUB_TOOLS });
           }
           // ★ 12-18: 検索で当たった投稿が少なければ全文を添える (LH_LOCAL_FULLTEXT=1 の試し、測るまで既定 OFF)
-          return await bridgeFromClients(opened, { fullText: env.LH_LOCAL_FULLTEXT === '1', vision: env.LH_LOCAL_VISION === '1' });
+          const bridge = await bridgeFromClients(opened, { fullText: env.LH_LOCAL_FULLTEXT === '1', vision: c.vision });
+          lastBridge = bridge;
+          return bridge;
         } catch (err) {
           await Promise.allSettled(opened.map((o) => o.client.close()));
           throw err;
         }
       },
     });
+    } finally { release(); }
+    };
+    let r0 = await answerWith(choice);
+    const hiddenImages = lastBridge?.hiddenImages ?? 0;
+    const redo = imageRedo(choice, hiddenImages, state.ran > 0, env);
+    if (redo) {
+      logger.info(`[LH] 文字のモデル (${choice.model}) で見えない画像が ${hiddenImages} 枚あったので、${redo.model} でやり直します`);
+      choice = redo;
+      r0 = { ...(await answerWith(redo)), imageRedo: true };
+    }
+    r0 = { ...r0, vision: choice.vision };
     const r = { ...r0, ...(skills ? { skills } : {}), ...(env.LH_SKILLS_NO_SPEC_HINTS === '1' ? { specHints: false as const } : {}) };
     // ★ 監査 1 周目: 箱を 1 回も動かしていない便には何もしない (ふつうの問いの答えに「出来ていません」を付けない)
     if (!box || !ws || state.ran === 0) return r;
@@ -188,7 +211,7 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
     // ★ 12-20 スキル: 部屋の ID・作業場所・素の問いは引数で渡す (依頼の文から拾わない、docs/18 §4.10)
     const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge, roomId, ...(workspacePath ? { workspacePath } : {}), ...(question ? { questions: [question] } : {}) });
     const answer = r.answer?.trim() ? r.answer : null;
-    logger.info(`[LH] room=${roomId} model=${r.model} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars first=${r.loop.steps[0] ? Math.round(r.loop.steps[0].seconds) + "s" : "-"} skills=${r.skills?.used.map((u) => u.name).join(",") || "なし"}${r.loop.error ? ` error=${r.loop.error.slice(0, 120)}` : ""}`);   // ★ 12-20 本番でスキルが選ばれたかを記録から見る ★ 12-21 first= は最初の 1 回の秒数 (時間切れ 180 秒で足りているかを見る、監査 13 周目の任意 3)
+    logger.info(`[LH] room=${roomId} model=${r.model}${r.vision ? "(目)" : ""}${r.imageRedo ? "(画像でやり直し)" : ""} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars first=${r.loop.steps[0] ? Math.round(r.loop.steps[0].seconds) + "s" : "-"} skills=${r.skills?.used.map((u) => u.name).join(",") || "なし"}${r.loop.error ? ` error=${r.loop.error.slice(0, 120)}` : ""}`);   // ★ 12-20 本番でスキルが選ばれたかを記録から見る ★ 12-21 first= は最初の 1 回の秒数 (時間切れ 180 秒で足りているかを見る、監査 13 周目の任意 3)
     // ★ 委譲 (部屋に出さない) ではファイルも出さない。答えにはそう書き添える (監査 1 周目の任意 5)
     if (suppressAutoPost) return answer && r.files?.length ? `${answer}\n\n(作ったファイル ${r.files.map((f) => f.name).join('、')} は部屋に出していません)` : answer;
     if (!answer) await out.pushMessage(roomId, NO_ANSWER_MESSAGE);

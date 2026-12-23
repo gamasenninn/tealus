@@ -31,6 +31,8 @@ export interface McpLike {
 export interface Bridge extends LoopTools {
   /** 許可の外で断った道具の名前 (呼ばれた順) */
   refused: string[];
+  /** ★ 12-23 目が無い便で、渡せなかった画像の数 (docs/18 §6.11 のやり直しに使う) */
+  hiddenImages?: number;
   close(): Promise<void>;
 }
 
@@ -192,9 +194,10 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
   }
   const refused: string[] = [];
   let images: string[] = [];
-  return {
+  const bridge: Bridge = {
     specs,
     refused,
+    hiddenImages: 0,
     takeImages() { const out = images; images = []; return out; },
     async call(name, args) {
       const client = owner.get(name);
@@ -206,6 +209,7 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
       const r = await client.callTool({ name, arguments: fixed });
       const text = toText(r.content, opts.vision);
       if (opts.vision) images = (r.content ?? []).filter((c) => c.type === 'image' && c.data).map((c) => c.data as string).slice(0, VISION_MAX_IMAGES);
+      else bridge.hiddenImages = (bridge.hiddenImages ?? 0) + (r.content ?? []).filter((c) => c.type === 'image').length;
       if (r.isError) return `エラー: ${text}`;
       if (name === 'search_messages') {
         const relaxed = await relaxSearch(client, fixed, text);
@@ -219,6 +223,7 @@ export async function bridgeFromClients(entries: Array<{ client: McpLike; allow:
       await Promise.allSettled(entries.map((e) => e.client.close()));
     },
   };
+  return bridge;
 }
 
 export interface ServerDef { command: string; args: string[]; env: Record<string, string> }

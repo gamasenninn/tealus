@@ -183,8 +183,36 @@ export function wordFixNudge(words: readonly string[], answer: string): { ask: s
 /** ★ 12-20 箱があるときの画像の促し: 読む依頼なら取らせ、作る依頼なら謝らずにそのまま答えさせる */
 export const IMAGE_NUDGE_SHELL = '(ハーネスから) 依頼に画像・写真の言葉があります。部屋の画像・写真を読む依頼なら、まだ取っていないので get_message_media で取ってから答えてください (取った画像はこの AI が見られます)。画像を新しく作る依頼なら、取る物は無いので、道具を呼ばずに「OK」とだけ返してください (さっきの答えがそのまま出ます)。';
 /** ★ 12-19: 目 (LH_LOCAL_VISION) があるとき、画像の依頼で必ず呼ばせる道具と促し。指示を替えても呼ばない回があるので、ループでも 1 回促す */
+/** ★ 12-23 画像の依頼かどうか (imageRequirement と modelChoice が同じ見分けを使う。質問の行で見る) */
+export function isImageRequest(request: string): boolean {
+  return /画像|写真|スクショ|スクリーンショット/.test(askOrAll(request));
+}
+
+/**
+ * ★ 12-23 文字は Glimmer・画像の便だけ Gemma (docs/18 §6.11、小野さん「A」)。
+ * LH_LOCAL_VISION_MODEL が無ければ今までどおり (LH_LOCAL_MODEL 1 つ・目は LH_LOCAL_VISION)。
+ * あれば、画像の依頼の便は最初から最後までそのモデルで目を付け、それ以外は LH_LOCAL_MODEL で目を付けない
+ * (文字のモデルは画像を読めないので、目を付けると「取ったのに見えない」が起きる)。便の途中では替えない
+ */
+export function modelChoice(request: string, env: NodeJS.ProcessEnv = process.env): { model: string; vision: boolean } {
+  const visionModel = env.LH_LOCAL_VISION_MODEL?.trim();
+  if (!visionModel) return { model: localModel(env), vision: env.LH_LOCAL_VISION === '1' };
+  return isImageRequest(request) ? { model: visionModel, vision: true } : { model: localModel(env), vision: false };
+}
+
+/**
+ * ★ 12-23 やり直し (fable 監査 42 周目の直すべき 1): 「画像」の言葉が無い依頼 (「この図の題は?」「名刺の電話番号」・画像への返信) は
+ * 文字のモデルに回り、取った画像が見えない。見えない画像があった便は、便ごと画像のモデルでやり直す (途中では替えない)。
+ * 箱 (シェル) を動かした便はやり直さない (置き場にファイルが残り、2 回目と混ざる)。やり直すなら新しい選び、しないなら null
+ */
+export function imageRedo(choice: { model: string; vision: boolean }, hiddenImages: number, boxRan: boolean, env: NodeJS.ProcessEnv = process.env): { model: string; vision: boolean } | null {
+  const visionModel = env.LH_LOCAL_VISION_MODEL?.trim();
+  if (!visionModel || choice.vision || hiddenImages <= 0 || boxRan) return null;
+  return { model: visionModel, vision: true };
+}
+
 export function imageRequirement(request: string, vision: boolean, shell = false): { name: string; nudge: string; keepIfIgnored?: boolean } | undefined {
-  if (!vision || !/画像|写真|スクショ|スクリーンショット/.test(askOrAll(request))) return undefined;
+  if (!vision || !isImageRequest(request)) return undefined;
   // ★ 12-20 シェル 10 問の 9: 「QR コードの画像を作って」でも「まだ画像を取っていません」と促し、答えが「ご指摘の通り…」の謝りに変わった。
   //   言い方で「読む/作る」を見分けると漏れる (監査 10 周目、両方向に 12 問) ので、箱があるときは促しの文を条件つきにする (促しは 1 回だけ)
   if (shell) return { name: 'get_message_media', nudge: IMAGE_NUDGE_SHELL, keepIfIgnored: true };
@@ -392,7 +420,7 @@ export async function dbWordPlaces(call: ToolCall, objects: DbObject[], words: s
   return words.map((w) => (found.get(w)!.length ? `- 「${w}」: ${found.get(w)!.join(', ')}` : `- 「${w}」: どの表の値にも出てこない`));
 }
 
-export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult; /** ★ 12-19 シェルの箱で出来たファイル (runLocalReal が取り出す) */ files?: OutputFile[]; skippedFiles?: string[]; /** ★ 12-20 スキル (docs/18 §4.10): 使った物 (名前・sha256・更新時刻・当たった言葉)・予算で落とした物・使えない物。本文は入れない */ skills?: { used: import('./skills.mts').SkillRecord[]; dropped: string[]; broken: import('./skills.mts').BrokenSkill[] }; /** ★ 12-20 測りの形の印: 道具の説明の 2 文を外した */ specHints?: false }
+export interface LocalRunResult { answer: string | null; /** ★ 12-18 ハーネスが依頼に足したもの */ added?: string[]; loop: LoopResult; model: string; refused: string[]; /** モデルに見せた道具の名前 */ shown?: string[]; /** ★ 12-18 確かめ (check: true のとき) */ check?: CheckResult; /** ★ 12-19 シェルの箱で出来たファイル (runLocalReal が取り出す) */ files?: OutputFile[]; skippedFiles?: string[]; /** ★ 12-20 スキル (docs/18 §4.10): 使った物 (名前・sha256・更新時刻・当たった言葉)・予算で落とした物・使えない物。本文は入れない */ skills?: { used: import('./skills.mts').SkillRecord[]; dropped: string[]; broken: import('./skills.mts').BrokenSkill[] }; /** ★ 12-20 測りの形の印: 道具の説明の 2 文を外した */ specHints?: false; /** ★ 12-23 目を付けた便か (docs/18 §6.11) */ vision?: boolean; /** ★ 12-23 見えない画像があったので画像のモデルでやり直した */ imageRedo?: true }
 
 export async function runLocalAnswer(o: {
   request: string;
