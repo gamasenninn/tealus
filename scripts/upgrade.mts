@@ -184,6 +184,7 @@ for (const p of parts) {
     stop('③ 部品の取り込み', [
       `${p.dir} の npm install に失敗しました (上の npm の文を見てください)`,
       P === 'win32' ? '次に: EBUSY・EPERM なら、本体・rtc-server を止めてから npm run upgrade をもう一度' : '次に: 直してから npm run upgrade をもう一度 (頭から流し直して続きます)',
+      ...(P === 'win32' ? [] : ['★ 上に EACCES (root-owned files) と出ていたら、npm の置き場 (~/.npm) に管理者の持ち物が混じっています (前に sudo npm を使った名残り)。npm が案内する sudo chown を打つか、管理者の権限が無ければ置き場を替えて流し直す (その回だけ: npm_config_cache=~/.npm-tealus npm run upgrade / ずっと: npm config set cache ~/.npm-tealus、戻すのは npm config delete cache)']),
     ]);
   }
 }

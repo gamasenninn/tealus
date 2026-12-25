@@ -65,6 +65,7 @@ npm run upgrade -- --from v0.15.0  # 止まった後の 2 回目・初めての�
 - **行き先はタグ。** main は出す前の変更を含むので選びません
 - 使っていない部品は飛ばし、最後に「飛ばしました」と書きます。courier・e2e は扱いません
 - 新しい npm (11.19 で見た。Node 24 でも 26 でも) は、`allowScripts` に書いていない部品の install script について「install scripts not yet covered by allowScripts」と注意を出します (bcrypt・@swc/core・esbuild・mediasoup)。2026-12-25 の試しでは、注意が出ても本体のログイン (bcrypt)・画面の作り直し (esbuild)・rtc-server の mediasoup の worker の起動まで動きました。動かないときは、その部品のフォルダで `npm install-scripts approve <部品>` の後に `npm rebuild <部品>`
+- Mac・Linux で ③ の `npm install` が `EACCES` ("Your cache folder contains root-owned files") で止まるのは、npm の置き場 `~/.npm` に管理者の持ち物が混じっているとき (前に `sudo npm i -g` を使った名残り。2026-12-25 に手元の Mac で見た)。npm が案内する `sudo chown -R` を打つか、管理者の権限が無ければ置き場を替えて流し直す。その回だけなら `npm_config_cache=~/.npm-tealus npm run upgrade` (upgrade が起こす npm にも渡る)、ずっと替えるなら `npm config set cache ~/.npm-tealus` (`~/.npmrc` に残る。戻すのは `npm config delete cache`)。止まったときの結果の文にも同じ案内が出る
 - 浅い clone (`git clone --depth`) では位置の確かめが止まることがあります。`git fetch --unshallow` してから流してください
 - `npm run dev` (nodemon) で動かしている所は、② の切り替えで本体が起き直し「未適用があるので起動しません」で止まります。止めてから流してください
 - ★ **初めて使うとき (このコマンドが無い版から上げるとき)** は、先に手で行き先へ切り替えます: Node 24 以上で `git fetch --tags` → `git checkout <行き先のタグ>` → `npm run upgrade` (② は「もう行き先にいる」で飛ばします)
