@@ -64,7 +64,7 @@ npm run upgrade -- --from v0.15.0  # 止まった後の 2 回目・初めての�
 - **再起動はしない。** 順番の 1 行だけ出します
 - **行き先はタグ。** main は出す前の変更を含むので選びません
 - 使っていない部品は飛ばし、最後に「飛ばしました」と書きます。courier・e2e は扱いません
-- Node 26 に付いてくる npm は、`allowScripts` に書いていない部品の install script を走らせないことがあります (2026-12-25 にバックアップ PC で見た: bcrypt・@swc/core・esbuild。本体と画面はそれでも動いた)。★ rtc-server の mediasoup は install script で部品を作るので、Node 26 では確かめていません
+- 新しい npm (11.19 で見た。Node 24 でも 26 でも) は、`allowScripts` に書いていない部品の install script について「install scripts not yet covered by allowScripts」と注意を出します (bcrypt・@swc/core・esbuild・mediasoup)。2026-12-25 の試しでは、注意が出ても本体のログイン (bcrypt)・画面の作り直し (esbuild)・rtc-server の mediasoup の worker の起動まで動きました。動かないときは、その部品のフォルダで `npm install-scripts approve <部品>` の後に `npm rebuild <部品>`
 - 浅い clone (`git clone --depth`) では位置の確かめが止まることがあります。`git fetch --unshallow` してから流してください
 - `npm run dev` (nodemon) で動かしている所は、② の切り替えで本体が起き直し「未適用があるので起動しません」で止まります。止めてから流してください
 - ★ **初めて使うとき (このコマンドが無い版から上げるとき)** は、先に手で行き先へ切り替えます: Node 24 以上で `git fetch --tags` → `git checkout <行き先のタグ>` → `npm run upgrade` (② は「もう行き先にいる」で飛ばします)
