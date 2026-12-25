@@ -3,7 +3,7 @@ import OpenAI from 'openai';
 import { pool } from '../db/pool.mts';
 import { loadGuideline, buildFormattingExtension, isMetaEmptyLiteral, getTranscriptionMode, buildOrganonCorrectionPrompt, getCorrectionModel, completionParams, videoTranscriptLooksCut, VIDEO_CUT_NOTE } from './transcriptionConfig.mts';
 import { fireWebhooks } from './webhook.mts';
-import { loadRoomExamples } from './roomExamples.mts';
+import { loadRoomExamplesDetailed, type LoadedRoomExamples } from './roomExamples.mts';
 import type { Server } from 'socket.io';
 import { emitVoiceTranscription } from './voiceTranscriptionEvent.mts';
 
@@ -51,12 +51,12 @@ function systemPromptForMode(mode: ReturnType<typeof getTranscriptionMode>, mode
 
 /**
  * 部屋の「人が直した例」(docs/15)。organon モードで TRANSCRIPTION_ROOM_EXAMPLES=1 のときだけ読む。
- * ★ 既定 OFF。OFF・例が無い部屋・読み込み失敗のときは '' (= 指示は今と同じ)
+ * ★ 既定 OFF。OFF なら null、例が無い部屋・読み込み失敗のときは文が '' (= 指示は今と同じ)
  */
-async function roomExamplesFor(mode: ReturnType<typeof getTranscriptionMode>, roomId: string | null): Promise<string> {
-  if (mode !== 'organon' || !roomId || process.env.TRANSCRIPTION_ROOM_EXAMPLES !== '1') return '';
+async function roomExamplesFor(mode: ReturnType<typeof getTranscriptionMode>, roomId: string | null): Promise<LoadedRoomExamples | null> {
+  if (mode !== 'organon' || !roomId || process.env.TRANSCRIPTION_ROOM_EXAMPLES !== '1') return null;
   const terms = (loadGuideline().vocabulary || []).map((v) => v.term).filter(Boolean);
-  return loadRoomExamples(roomId, terms);
+  return loadRoomExamplesDetailed(roomId, terms);
 }
 
 /** messages テーブルの sender 参照行 */
@@ -101,7 +101,12 @@ export async function formatTranscription(
 
     // Call AI API (mode 別モデル + モデル世代別パラメータ)
     const model = getCorrectionModel(mode);
-    const roomExamples = await roomExamplesFor(mode, roomId);
+    const loaded = await roomExamplesFor(mode, roomId);
+    const roomExamples = loaded?.block || '';
+    // ★ docs/15 §3.4: 例を載せた便だけ、どの選び (時刻) の例が載ったかを残す。例の id は選んだときの行にある
+    if (loaded && roomExamples) {
+      logger.info(`[format] message ${messageId} room ${roomId}: room examples selected ${loaded.selectedAt} (${loaded.count})`);
+    }
     const response = await openai.chat.completions.create({
       model,
       messages: [

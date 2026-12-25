@@ -30,6 +30,8 @@ export interface ExampleSourceRow {
 }
 
 export interface Example {
+  /** 元の投稿の id (どの例が載ったかを残すため、docs/15 §3.4)。ログに出すのはこれだけで、文は出さない */
+  id?: string;
   raw: string;
   human: string;
 }
@@ -165,7 +167,7 @@ export function selectExamples(rows: ExampleSourceRow[], terms: string[], opts: 
     if (seen.has(key(p!)) || (perLab.get(p!.label) || 0) >= o.perLabel) continue;
     seen.add(key(p!));
     perLab.set(p!.label, (perLab.get(p!.label) || 0) + 1);
-    corrections.push({ raw: r.raw, human: r.human! });
+    corrections.push({ id: r.id, raw: r.raw, human: r.human! });
   }
 
   const used = new Set(corrections.map((e) => e.raw));
@@ -174,7 +176,7 @@ export function selectExamples(rows: ExampleSourceRow[], terms: string[], opts: 
     const h = head(r.raw);
     if (!h || head(r.human!) !== h || Array.from(r.raw).length > o.maxRawLen || used.has(r.raw) || !slice(r.human!, 0, 40).includes('取れ')) continue;
     if (!byHead.has(h)) byHead.set(h, []);
-    byHead.get(h)!.push({ raw: r.raw, human: r.human! });
+    byHead.get(h)!.push({ id: r.id, raw: r.raw, human: r.human! });
   }
   const kept = [...byHead.entries()]
     .sort((a, b) => b[1].length - a[1].length)
@@ -183,8 +185,11 @@ export function selectExamples(rows: ExampleSourceRow[], terms: string[], opts: 
   return { corrections, kept };
 }
 
-/** 指示の先頭に置く文。上限を超えたら後ろの例から落とす (そのまま正しかった例 → 直した例の順)。例が無ければ空文字 */
-export function examplesBlock(ex: RoomExamples, maxChars: number = DEFAULTS.maxChars): string {
+/**
+ * 指示の先頭に置く文と、その文に載った例の投稿 id (docs/15 §3.4)。
+ * 上限を超えたら後ろの例から落とす (そのまま正しかった例 → 直した例の順)。落とした例の id は入れない。例が無ければ空文字
+ */
+export function fitExamples(ex: RoomExamples, maxChars: number = DEFAULTS.maxChars): { block: string; ids: string[] } {
   const corrections = [...ex.corrections];
   const kept = [...ex.kept];
   const render = () => {
@@ -197,12 +202,25 @@ export function examplesBlock(ex: RoomExamples, maxChars: number = DEFAULTS.maxC
     else corrections.pop();
     b = render();
   }
-  return b;
+  const ids = [...corrections, ...kept].map((e) => e.id).filter((id): id is string => !!id);
+  return { block: b, ids };
+}
+
+/** 指示の先頭に置く文だけ (fitExamples の文) */
+export function examplesBlock(ex: RoomExamples, maxChars: number = DEFAULTS.maxChars): string {
+  return fitExamples(ex, maxChars).block;
 }
 
 // ---------------------------------------------------------------- DB (薄い部分)
 
-const cache = new Map<string, { block: string; at: number }>();
+/** 部屋の例の文と、選んだ時刻 (便ごとの記録が指す印、docs/15 §3.4)・載った例の数 */
+export interface LoadedRoomExamples {
+  block: string;
+  selectedAt: string;
+  count: number;
+}
+
+const cache = new Map<string, LoadedRoomExamples & { at: number }>();
 const TTL_MS = 24 * 3600e3; // 1 日 1 回選び直す (docs/15 §3.3)
 
 /** テスト用 */
@@ -215,8 +233,17 @@ export function clearRoomExamplesCache(): void {
  * @param terms 辞書の語 (loadGuideline().vocabulary の term)
  */
 export async function loadRoomExamples(roomId: string, terms: string[], now: number = Date.now()): Promise<string> {
+  return (await loadRoomExamplesDetailed(roomId, terms, now)).block;
+}
+
+/**
+ * loadRoomExamples と同じ。文に加えて、選んだ時刻と載った例の数を返す (便ごとの記録用、docs/15 §3.4)。
+ * ★ 選んだときに 1 回だけ、載った例の投稿 id をログに出す (例の文は出さない、§6.1)
+ */
+export async function loadRoomExamplesDetailed(roomId: string, terms: string[], now: number = Date.now()): Promise<LoadedRoomExamples> {
   const hit = cache.get(roomId);
-  if (hit && now - hit.at < TTL_MS) return hit.block;
+  if (hit && now - hit.at < TTL_MS) return { block: hit.block, selectedAt: hit.selectedAt, count: hit.count };
+  const selectedAt = new Date(now).toISOString();
   try {
     // 版 1 (AI) と、人 (bot でない利用者) の最新版。bot・アシスタントの編集は例にしない (docs/15 §3.1)
     const { rows } = await pool.query<ExampleSourceRow>(
@@ -236,12 +263,13 @@ export async function loadRoomExamples(roomId: string, terms: string[], now: num
       terms,
       { now },
     );
-    const block = ex ? examplesBlock(ex) : '';
-    cache.set(roomId, { block, at: now });
-    logger.info(`[roomExamples] room ${roomId}: ${ex ? `${ex.corrections.length} corrections + ${ex.kept.length} kept, ${block.length} chars` : 'not enough human edits, none'}`);
-    return block;
+    const fit = ex ? fitExamples(ex) : { block: '', ids: [] };
+    const count = fit.block ? fit.ids.length : 0;
+    cache.set(roomId, { block: fit.block, selectedAt, count, at: now });
+    logger.info(`[roomExamples] room ${roomId} selected ${selectedAt}: ${ex ? `${ex.corrections.length} corrections + ${ex.kept.length} kept, ${fit.block.length} chars, ids ${fit.ids.join(',')}` : 'not enough human edits, none'}`);
+    return { block: fit.block, selectedAt, count };
   } catch (err) {
     logger.warn(`[roomExamples] could not build examples for room ${roomId}, continuing without: ${errorText(err)}`);
-    return '';
+    return { block: '', selectedAt, count: 0 };
   }
 }

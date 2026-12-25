@@ -110,3 +110,37 @@ describe('examplesBlock', () => {
     expect(mod.examplesBlock({ corrections: [], kept: [] })).toBe('');
   });
 });
+
+// ★ docs/15 §3.4: どの例が載ったかを投稿の id で残す (例の文はログに出さない)
+describe('例の id (どの例が載ったか)', () => {
+  test('selectExamples は例に元の投稿の id を付ける', () => {
+    const rows = [
+      msg('1', 1, '釜さん、取れますか', '釜さん、取れますか', '甲野さん、取れますか'),
+      msg('5', 5, '整備場、取れますか。はい', '整備場、取れますか。はい', '整備場、取れますか。はい、取れます'),
+    ];
+    const ex = mod.selectExamples(rows, TERMS, { minEdited: 1, now: NOW })!;
+    expect(ex.corrections.map((e) => e.id)).toEqual(['1']);
+    expect(ex.kept.map((e) => e.id)).toEqual(['5']);
+  });
+
+  test('fitExamples は文と、文に載った例の id を返す (落とした例の id は入れない)', () => {
+    const big = {
+      corrections: Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, raw: `r${i}`.padEnd(100, 'あ'), human: `h${i}`.padEnd(100, 'い') })),
+      kept: [{ id: 'k0', raw: 'k', human: 'k' }],
+    };
+    const fit = mod.fitExamples(big, 3000);
+    expect(fit.block).toBe(mod.examplesBlock(big, 3000));
+    expect(fit.ids).not.toContain('k0');
+    expect(fit.ids[0]).toBe('c0');
+    expect(fit.ids.every((id) => fit.block.includes(`r${id.slice(1)}`))).toBe(true);
+    expect(fit.ids.length).toBe((fit.block.match(/\n {2}→ /g) || []).length);
+  });
+
+  test('例が無ければ文は空・id も空', () => {
+    expect(mod.fitExamples({ corrections: [], kept: [] })).toEqual({ block: '', ids: [] });
+  });
+
+  test('id の無い例 (古い形) は id に数えない', () => {
+    expect(mod.fitExamples({ corrections: [{ raw: 'a', human: 'b' }], kept: [] }).ids).toEqual([]);
+  });
+});
