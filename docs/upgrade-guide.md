@@ -15,6 +15,7 @@ npm run upgrade                 # いちばん新しいタグへ
 npm run upgrade -- --to v0.16.0 # 版を決めて
 npm run upgrade -- --skip-backup   # DB の写しを自分で取ったとき
 npm run upgrade -- --no-build      # 画面は再起動の後に自分で作る
+npm run upgrade -- --again         # もう最新で済んでいても、部品と画面を作り直す
 npm run upgrade -- --from v0.15.0  # 止まった後の 2 回目・初めてのとき (前の版を教える)
 ```
 
@@ -53,7 +54,8 @@ npm run upgrade -- --from v0.15.0  # 止まった後の 2 回目・初めての�
 - 必ず 1 行: 「<今の版> → <行き先> のあいだの、下の『バージョン別の更新ノート』を読んでください」(版ごとの手作業はコマンドにできないため)。★ ① を通った所でも、切り替える前に同じ 1 行を画面に出す
 - `--no-build` を付けると ⑥ を飛ばし、「再起動の後に `cd client` → `npm run build`」を結果に出す (ノートに「本体の再起動を、client のビルドより先に」とある版のため)
 - タグへ切り替えるとブランチから外れる (あとで `git pull` は効かない。次も `npm run upgrade` を使う) を 1 行
-- `upgrade-report.txt` に残す (git は無視する・BOM つきの UTF-8)。★ **upgrade が自分で組み立てた行だけ**を書き、npm・git・pg の出力は画面にだけ流す (取り寄せ先の URL の鍵・口座名・手元の道が混じるため)。鍵・パスワード・`.env` の値は入れない
+- 最後まで済んだら `.upgrade-done` に行き先の版を書く (git は無視する。③ の頭で消す)。次に流したとき、もうその版にいて印も同じなら「もう済んでいます。前の回のあとにまだ再起動していなければ再起動を」とだけ出して何もしない (upgrade は再起動したかを知らない)。前の回の `upgrade-report.txt` は上書きしない。済んだ後に DB を古い写しから戻した・`node_modules` を消したなど、何かを戻したときは `--again` で頭から
+- `upgrade-report.txt` に残す (git は無視する・BOM つきの UTF-8。Windows PowerShell 5.1 の `Get-Content` で化けないように)。★ **upgrade が自分で組み立てた行だけ**を書き、npm・git・pg の出力は画面にだけ流す (取り寄せ先の URL の鍵・口座名・手元の道が混じるため)。鍵・パスワード・`.env` の値は入れない
 - 次に打つコマンドは、動いている OS (Windows の PowerShell / Mac・Linux) の書き方で出す
 
 ### 決めごと
@@ -62,6 +64,7 @@ npm run upgrade -- --from v0.15.0  # 止まった後の 2 回目・初めての�
 - **再起動はしない。** 順番の 1 行だけ出します
 - **行き先はタグ。** main は出す前の変更を含むので選びません
 - 使っていない部品は飛ばし、最後に「飛ばしました」と書きます。courier・e2e は扱いません
+- Node 26 に付いてくる npm は、`allowScripts` に書いていない部品の install script を走らせないことがあります (2026-12-25 にバックアップ PC で見た: bcrypt・@swc/core・esbuild。本体と画面はそれでも動いた)。★ rtc-server の mediasoup は install script で部品を作るので、Node 26 では確かめていません
 - 浅い clone (`git clone --depth`) では位置の確かめが止まることがあります。`git fetch --unshallow` してから流してください
 - `npm run dev` (nodemon) で動かしている所は、② の切り替えで本体が起き直し「未適用があるので起動しません」で止まります。止めてから流してください
 - ★ **初めて使うとき (このコマンドが無い版から上げるとき)** は、先に手で行き先へ切り替えます: Node 24 以上で `git fetch --tags` → `git checkout <行き先のタグ>` → `npm run upgrade` (② は「もう行き先にいる」で飛ばします)

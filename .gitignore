@@ -111,3 +111,4 @@ e2e/playwright-report/
 # npm run upgrade (DB の写し・結果。公開しない)
 backups/
 upgrade-report.txt
+.upgrade-done

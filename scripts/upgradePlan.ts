@@ -12,16 +12,19 @@ export interface UpgradeArgs {
   noBuild: boolean;
   /** ② の切り替えの後に、行き先の版のコマンドとして起こし直されたとき (人は付けない) */
   resumed: boolean;
+  /** 前の回で最後まで済んでいても、もう一度頭から流す */
+  again: boolean;
   unknown: string[];
 }
 
 export function parseUpgradeArgs(argv: string[]): UpgradeArgs {
-  const a: UpgradeArgs = { to: null, from: null, skipBackup: false, noBuild: false, resumed: false, unknown: [] };
+  const a: UpgradeArgs = { to: null, from: null, skipBackup: false, noBuild: false, resumed: false, again: false, unknown: [] };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === '--skip-backup') a.skipBackup = true;
     else if (x === '--no-build') a.noBuild = true;
     else if (x === '--resumed') a.resumed = true;
+    else if (x === '--again') a.again = true;
     else if ((x === '--to' || x === '--from') && argv[i + 1] && !argv[i + 1].startsWith('--')) {
       a[x === '--to' ? 'to' : 'from'] = argv[++i];
     } else a.unknown.push(x);
@@ -40,6 +43,11 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /** いちばん新しい vX.Y.Z のタグ (★ 文字順ではなく版の数で。rc などの形は選ばない) */
+/** 前の回が最後まで済んだ印 (.upgrade-done) に書いた版と、今の位置が同じなら何もしない */
+export function alreadyDone(o: { exactTag: string; to: string; doneTag: string | null; resumed: boolean; again: boolean }): boolean {
+  return !o.resumed && !o.again && !!o.exactTag && o.exactTag === o.to && o.doneTag === o.to;
+}
+
 export function pickLatestTag(tags: string[]): string | null {
   const ok = tags.map((t) => t.trim()).filter((t) => VERSION.test(t));
   if (!ok.length) return null;
@@ -156,6 +164,8 @@ export interface ReportInput {
   skipped: string[];
   /** ブランチから外れているか (タグへ切り替えた)。無ければ外れているとみなす */
   detached?: boolean;
+  /** もう行き先の版で、前の回が最後まで済んでいた (何もしなかった) */
+  already?: boolean;
 }
 
 const RESTART = '本体 → agent-server → rtc-server の順に再起動してください';
@@ -163,6 +173,13 @@ const RESTART = '本体 → agent-server → rtc-server の順に再起動して
 /** 結果の文 (画面とファイル)。★ upgrade が自分で組み立てた行だけ。子の出力は入れない */
 export function formatReport(r: ReportInput): string[] {
   const out: string[] = [];
+  if (r.ok && r.already) {
+    return [
+      `もう ${r.to} です (前の回で最後まで済んでいます)。何もしていません。前の回のあとにまだ再起動していなければ、本体 → agent-server → rtc-server の順に再起動してください`,
+      '部品と画面を作り直したいときは npm run upgrade -- --again',
+      '前の回の結果 (DB の写しの場所・.env に無い名前など) は upgrade-report.txt に残っています (消していなければ)',
+    ];
+  }
   const range = r.from ? `${r.from} → ${r.to}` : `→ ${r.to}`;
   if (r.ok) out.push(`更新が済みました (${range})。すぐに ${RESTART}`);
   else out.push(`${r.stage}で止まりました。${r.changed ? `コードは ${r.to} に切り替わっています` : 'まだ何も変えていません'}`);

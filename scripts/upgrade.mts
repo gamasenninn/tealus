@@ -15,7 +15,7 @@ import path from 'node:path';
 import { parseEnv } from 'node:util';
 import {
   parseUpgradeArgs, pickLatestTag, judgeDirty, addedEnvNames, parseMigrateStatus,
-  serverRunsInDocker, pickBackupMethod, nextCommand, formatReport, type ContainerInfo, type ReportInput,
+  serverRunsInDocker, pickBackupMethod, nextCommand, formatReport, alreadyDone, type ContainerInfo, type ReportInput,
 } from './upgradePlan.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -49,6 +49,7 @@ let report: ReportInput = { ok: false, stage: '① 始める前の確かめ', fr
 function finish(code: number): never {
   const lines = formatReport(report);
   console.log('\n' + lines.join('\n'));
+  if (report.already) process.exit(code); // ★ 前の回の結果のファイルを上書きしない (その回だけの案内が入っている)
   try {
     fs.writeFileSync(path.join(ROOT, 'upgrade-report.txt'), String.fromCharCode(0xfeff) + lines.join(P === 'win32' ? '\r\n' : '\n') + '\n');
     console.log('(この結果は upgrade-report.txt にも残しました)');
@@ -63,7 +64,7 @@ const exists = (rel: string) => fs.existsSync(path.join(ROOT, rel));
 
 // ---------------------------------------------------------------- ①
 
-if (args.unknown.length) stop('① 始める前の確かめ', [`知らない引数です: ${args.unknown.join(' ')}`, `使えるのは --to <版> / --from <版> / --skip-backup / --no-build です。くわしく: ${GUIDE}「まとめて更新する」`]);
+if (args.unknown.length) stop('① 始める前の確かめ', [`知らない引数です: ${args.unknown.join(' ')}`, `使えるのは --to <版> / --from <版> / --skip-backup / --no-build / --again です。くわしく: ${GUIDE}「まとめて更新する」`]);
 
 const major = Number(process.versions.node.split('.')[0]);
 if (major < 24) stop('① 始める前の確かめ', [`Node の版が古いです (${process.versions.node})。24 以上にしてから、もう一度流してください`]);
@@ -90,6 +91,14 @@ if (!from) {
   from = base && base !== to ? base : null;
 }
 report.from = from;
+
+// ★ もう行き先の版で、前の回が最後まで済んでいれば何もしない (印は ⑦ の後にだけ書き、③ の頭で消す)
+const DONE = path.join(ROOT, '.upgrade-done');
+const doneTag = fs.existsSync(DONE) ? fs.readFileSync(DONE, 'utf8').trim() : null;
+if (alreadyDone({ exactTag, to, doneTag, resumed: args.resumed, again: args.again })) {
+  report = { ...report, ok: true, stage: null, already: true };
+  finish(0);
+}
 
 const dockerNames = (() => {
   const r = run('docker', ['ps', '--format', '{{.Names}}'], { capture: true });
@@ -158,6 +167,7 @@ process.on('uncaughtException', (e) => {
 
 report.stage = '③ 部品の取り込み';
 report.changed = true; // ここから先は作業場所 (node_modules・DB・画面) を変える
+fs.rmSync(DONE, { force: true }); // 途中で止まった回を「済んだ」と読まない
 const parts: { dir: string; extra: string[] }[] = [
   { dir: 'server', extra: [] },
   { dir: 'dashboard', extra: [] },
@@ -284,4 +294,5 @@ for (const c of compares) {
 }
 
 report = { ...report, ok: true, stage: null, lines: [], detached: git('symbolic-ref', '-q', 'HEAD').status !== 0 };
+try { fs.writeFileSync(DONE, to + String.fromCharCode(10)); } catch { /* 印が無ければ次も頭から流すだけ */ }
 finish(0);

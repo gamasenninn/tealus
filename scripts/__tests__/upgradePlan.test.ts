@@ -3,16 +3,16 @@
  */
 import {
   parseUpgradeArgs, pickLatestTag, compareVersions, judgeDirty, liveEnvNames, addedEnvNames,
-  parseMigrateStatus, serverRunsInDocker, pickBackupMethod, isLocalHost, nextCommand, formatReport,
+  parseMigrateStatus, serverRunsInDocker, pickBackupMethod, isLocalHost, nextCommand, formatReport, alreadyDone,
 } from '../upgradePlan.ts';
 
 describe('parseUpgradeArgs', () => {
   it('既定は全部 false・行き先も前の版も無し', () => {
-    expect(parseUpgradeArgs([])).toEqual({ to: null, from: null, skipBackup: false, noBuild: false, resumed: false, unknown: [] });
+    expect(parseUpgradeArgs([])).toEqual({ to: null, from: null, skipBackup: false, noBuild: false, resumed: false, again: false, unknown: [] });
   });
   it('--to / --from / --skip-backup / --no-build / --resumed', () => {
     expect(parseUpgradeArgs(['--to', 'v0.16.0', '--from', 'v0.15.0', '--skip-backup', '--no-build', '--resumed']))
-      .toEqual({ to: 'v0.16.0', from: 'v0.15.0', skipBackup: true, noBuild: true, resumed: true, unknown: [] });
+      .toEqual({ to: 'v0.16.0', from: 'v0.15.0', skipBackup: true, noBuild: true, resumed: true, again: false, unknown: [] });
   });
   it('知らない引数は unknown に (黙って無視しない)', () => {
     expect(parseUpgradeArgs(['--skipbackup']).unknown).toEqual(['--skipbackup']);
@@ -184,5 +184,27 @@ describe('formatReport', () => {
     const r = formatReport({ ok: true, stage: null, from: 'v0.15.0', to: 'v0.16.0', changed: true, lines: [], notes: ['server/.env に無い名前: NEW_KEY'], skipped: ['rtc-server'] });
     expect(r.join('\n')).toContain('使っていないので飛ばしました: rtc-server');
     expect(r.join('\n')).toContain('確かめてください: server/.env に無い名前: NEW_KEY');
+  });
+});
+
+describe('alreadyDone (前の回が最後まで済んだ印)', () => {
+  const base = { exactTag: 'v0.99.0', to: 'v0.99.0', doneTag: 'v0.99.0', resumed: false, again: false };
+  it('行き先のタグにいて、印も同じなら何もしない', () => { expect(alreadyDone(base)).toBe(true); });
+  it('印が無い (途中で止まった・初めて) なら頭から', () => { expect(alreadyDone({ ...base, doneTag: null })).toBe(false); });
+  it('印が前の版なら頭から', () => { expect(alreadyDone({ ...base, doneTag: 'v0.16.0' })).toBe(false); });
+  it('まだ前の版にいるなら頭から', () => { expect(alreadyDone({ ...base, exactTag: 'v0.16.0' })).toBe(false); });
+  it('タグの上にいない (main を追っている) なら頭から', () => { expect(alreadyDone({ ...base, exactTag: '' })).toBe(false); });
+  it('--again と起こし直しの側は頭から', () => {
+    expect(alreadyDone({ ...base, again: true })).toBe(false);
+    expect(alreadyDone({ ...base, resumed: true })).toBe(false);
+  });
+  it('--again を読む', () => { expect(parseUpgradeArgs(['--again']).again).toBe(true); });
+  it('済んでいたときの結果は 3 行だけ (再起動したかは知らないので「まだなら」と言う)', () => {
+    const r = formatReport({ ok: true, stage: null, from: null, to: 'v0.99.0', changed: false, lines: [], notes: [], skipped: [], already: true });
+    expect(r).toEqual([
+      'もう v0.99.0 です (前の回で最後まで済んでいます)。何もしていません。前の回のあとにまだ再起動していなければ、本体 → agent-server → rtc-server の順に再起動してください',
+      '部品と画面を作り直したいときは npm run upgrade -- --again',
+      '前の回の結果 (DB の写しの場所・.env に無い名前など) は upgrade-report.txt に残っています (消していなければ)',
+    ]);
   });
 });
