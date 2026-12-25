@@ -126,6 +126,38 @@ export function ownerConfigFromEnv(): pg.PoolConfig {
   };
 }
 
+export type MigrationState = 'pending' | 'up-to-date' | 'needs-baseline' | 'unreachable';
+
+/**
+ * 未適用の migration を数えるだけ (npm run upgrade の ④、docs/upgrade-guide.md「まとめて更新する」)。
+ * ★ DB を変えない (台帳の表も作らない)。★ 投げない (届かなければ unreachable)
+ */
+export async function migrationStatus(config?: pg.PoolConfig): Promise<{ state: MigrationState; count: number }> {
+  const pool = new pg.Pool({ connectionTimeoutMillis: 5000, ...(config || ownerConfigFromEnv()) });
+  pool.on('error', () => {});
+  const files = listMigrationFiles(path.join(import.meta.dirname, 'migrations'));
+  let client: pg.PoolClient;
+  try {
+    client = await pool.connect();
+  } catch {
+    await pool.end().catch(() => {});
+    return { state: 'unreachable', count: 0 };
+  }
+  try {
+    if (!(await hasLedgerTable(client))) {
+      return (await hasUserTables(client)) ? { state: 'needs-baseline', count: 0 } : { state: 'pending', count: files.length };
+    }
+    const { rows } = await client.query<{ filename: string }>(`SELECT filename FROM ${LEDGER}`);
+    const count = planMigrations(files, new Set(rows.map((r) => r.filename))).length;
+    return count ? { state: 'pending', count } : { state: 'up-to-date', count: 0 };
+  } catch {
+    return { state: 'unreachable', count: 0 };
+  } finally {
+    client.release();
+    await pool.end().catch(() => {});
+  }
+}
+
 export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {}): Promise<void> {
   const log = opts.log || ((m: string) => console.log(m));
   const pool = new pg.Pool(config || ownerConfigFromEnv());
@@ -212,6 +244,14 @@ export async function migrate(config?: pg.PoolConfig, opts: MigrateOptions = {})
 // Run directly
 if (import.meta.main) {
   dotenv.config();
+  // ★ npm run upgrade の数え: 機械で読む 1 行だけを出して終わる (DB は変えない)
+  //   (★ top-level の await は試しの変換が読めないので then で)
+  if (process.argv.includes('--status')) {
+    void migrationStatus().then((st) => {
+      console.log('MIGRATE_STATUS ' + JSON.stringify(st));
+      process.exit(0);
+    });
+  } else {
   const baseline = process.argv.includes('--baseline');
   // #500 --baseline-through <name> / --baseline-through=<name>
   const i = process.argv.findIndex((a) => a === '--baseline-through' || a.startsWith('--baseline-through='));
@@ -231,4 +271,5 @@ if (import.meta.main) {
     console.error('Migration failed:', err instanceof Error ? err.message : err);
     process.exit(1);
   });
+  }
 }

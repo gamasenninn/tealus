@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "doctor": "npm --prefix agent-server run doctor --",
     "push": "node scripts/pushWatch.mts",
-    "upgrade-walk": "node scripts/upgradeWalk.mts"
+    "upgrade-walk": "node scripts/upgradeWalk.mts",
+    "upgrade": "node scripts/upgrade.mts"
   },
   "devDependencies": {
     "@swc/core": "^1.15.43",

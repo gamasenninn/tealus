@@ -108,3 +108,6 @@ server/.upgrade-walk-*/
 # 画面の端から端のテスト (e2e/) の結果
 e2e/test-results/
 e2e/playwright-report/
+# npm run upgrade (DB の写し・結果。公開しない)
+backups/
+upgrade-report.txt

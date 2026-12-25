@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
-import { migrate } from '../../src/db/migrate.mts';
+import { migrate, migrationStatus } from '../../src/db/migrate.mts';
 
 /**
  * #406 台帳の実挙動。★ **再生の経路をテストで通す** —— ここが通っていなかったから、
@@ -137,5 +137,45 @@ describe('migrate — 台帳 (#406)', () => {
     await makeV090Db();
     await expect(migrate(CFG, { baselineThrough: '026_typo.sql', log: () => {} })).rejects.toThrow(/026_typo/);
     expect((await q<{ n: string }>("SELECT count(*) n FROM information_schema.tables WHERE table_name='schema_migrations'"))[0].n).toBe('0');
+  });
+});
+
+// ★ npm run upgrade が写しを取るか決めるための数え (docs/upgrade-guide.md「まとめて更新する」④)。★ DB を変えない
+describe('migrationStatus (--status)', () => {
+  beforeEach(async () => { await wipe(); });
+  afterAll(async () => { await wipe(); });
+  const ledgerCount = async () => (await q<{ n: string }>("SELECT count(*) n FROM information_schema.tables WHERE table_name='schema_migrations'"))[0].n;
+
+  test('空の DB: 全部が未適用。★ 台帳の表を作らない', async () => {
+    const files = fs.readdirSync(path.join(import.meta.dirname, '../../src/db/migrations')).filter((f) => f.endsWith('.sql'));
+    expect(await migrationStatus(CFG)).toEqual({ state: 'pending', count: files.length });
+    expect(await ledgerCount()).toBe('0');
+  });
+
+  test('流し終えた DB: up-to-date', async () => {
+    await migrate(CFG, silent);
+    expect(await migrationStatus(CFG)).toEqual({ state: 'up-to-date', count: 0 });
+  });
+
+  test('台帳から 1 件消すと pending 1 (流さない)', async () => {
+    await migrate(CFG, silent);
+    const p = new pg.Pool(CFG);
+    const { rows } = await p.query<{ filename: string }>('SELECT filename FROM schema_migrations ORDER BY filename DESC LIMIT 1');
+    await p.query('DELETE FROM schema_migrations WHERE filename = $1', [rows[0].filename]);
+    await p.end();
+    expect(await migrationStatus(CFG)).toEqual({ state: 'pending', count: 1 });
+    expect((await q<{ n: string }>(`SELECT count(*) n FROM schema_migrations WHERE filename = '${rows[0].filename}'`))[0].n).toBe('0');
+  });
+
+  test('台帳が無いのに表がある: needs-baseline (★ 台帳を作らない)', async () => {
+    const p = new pg.Pool(CFG);
+    await p.query('CREATE TABLE some_table (id int)');
+    await p.end();
+    expect(await migrationStatus(CFG)).toEqual({ state: 'needs-baseline', count: 0 });
+    expect(await ledgerCount()).toBe('0');
+  });
+
+  test('DB に届かない: unreachable (投げない)', async () => {
+    expect(await migrationStatus({ ...CFG, port: 1, connectionTimeoutMillis: 2000 })).toEqual({ state: 'unreachable', count: 0 });
   });
 });
