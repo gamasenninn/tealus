@@ -21,6 +21,7 @@ import { stripHonorific } from '../../shared/honorific.mts';
 const ORG = 'https://tealus.local/organon/';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
+const SKOS = 'http://www.w3.org/2004/02/skos/core#';
 
 /** vendorClass → dict category (すべて CORRECTION_CATEGORIES 内に落とす) */
 const VENDOR_CLASSES = new Set(['maker', 'manufacturer', 'parts_supplier']);
@@ -37,6 +38,14 @@ interface SubjectAcc {
   status?: string;
   vendorClass?: string;
   aliases: string[];
+  // ★ docs/15 §3.5 (2026-12-26、organon v0.7): 聞き違い・言い換え・行き先・混同注意
+  hidden?: string[];
+  alt?: string[];
+  replaceTo?: string;
+  replacements?: string[]; // 空ノードの id
+  heard?: string;
+  to?: string;
+  confusableMembers?: string[];
 }
 
 /**
@@ -101,8 +110,88 @@ function parseSubjects(ttl: string): Map<string, SubjectAcc> {
     else if (p === `${ORG}status`) acc(s).status = o;
     else if (p === `${ORG}vendorClass`) acc(s).vendorClass = o;
     else if (p === `${ORG}alias`) acc(s).aliases.push(o);
+    else if (p === `${SKOS}hiddenLabel`) (acc(s).hidden ??= []).push(o);
+    else if (p === `${SKOS}altLabel`) (acc(s).alt ??= []).push(o);
+    else if (p === `${ORG}replaceTo`) acc(s).replaceTo = o;
+    else if (p === `${ORG}replacement`) (acc(s).replacements ??= []).push(o);
+    else if (p === `${ORG}heard`) acc(s).heard = o;
+    else if (p === `${ORG}to`) acc(s).to = o;
+    else if (p === `${ORG}confusableMember`) (acc(s).confusableMembers ??= []).push(o);
   }
   return bySubject;
+}
+
+/** 聞き違い → 行き先 の 1 組 (docs/15 §3.5) */
+export interface HeardRule {
+  heard: string;
+  to: string;
+}
+
+/** 整えた後の文に当てる表。guards は「もっと長い正しい語」(この一部として出た聞き違いは直さない) */
+export interface HeardFixTable {
+  rules: HeardRule[];
+  guards: string[];
+  skipped: { noTarget: number; badTarget: number; conflict: number; confusable: number; correctWord: number; shortKana: number };
+}
+
+/**
+ * ★ docs/15 §3.5: organon.ttl → 「聞き違い → 行き先」(純粋な関数)。
+ *   - confirmed の項目の skos:hiddenLabel だけ。行き先は org1:replacement の org1:to → 無ければ org1:replaceTo
+ *   - 行き先は 正式名・replaceTo・altLabel に限る (organon の健診と同じ)
+ *   - 同じ聞き違いで行き先が違えば使わない (組で見る) / 混同注意の同じ組に両方あれば使わない
+ *   - guards は正しい側の語 (正式名・言い換え・行き先) だけ。org1:alias は聞き違いが混ざるので入れない
+ */
+export function buildHeardFixTable(ttl: string): HeardFixTable {
+  const bySubject = parseSubjects(ttl);
+  const skipped = { noTarget: 0, badTarget: 0, conflict: 0, confusable: 0, correctWord: 0, shortKana: 0 };
+  const unusable = new Set<string>();
+  const candidates = new Map<string, Set<string>>(); // heard → 行き先の集合
+  const guards = new Set<string>();
+  const groups: Set<string>[] = [];
+  for (const a of bySubject.values()) {
+    if (a.type === `${ORG}Confusable` && a.confusableMembers?.length) groups.push(new Set(a.confusableMembers));
+  }
+  for (const a of bySubject.values()) {
+    if (a.status !== 'confirmed') continue;
+    const label = (a.label || '').trim();
+    if (!label) continue;
+    const alt = (a.alt || []).map((x) => x.trim()).filter(Boolean);
+    const replaceTo = a.replaceTo?.trim() || undefined;
+    for (const g of [label, ...alt, ...(replaceTo ? [replaceTo] : [])]) guards.add(g);
+    const allowed = new Set([label, ...alt, ...(replaceTo ? [replaceTo] : [])]);
+    const perHeard = new Map<string, string>();
+    for (const id of a.replacements || []) {
+      const n = bySubject.get(id);
+      const heard = n?.heard?.trim();
+      const to = n?.to?.trim();
+      if (heard && to) perHeard.set(heard, to);
+    }
+    for (const raw of a.hidden || []) {
+      const heard = raw.trim();
+      if (!heard) continue;
+      const to = perHeard.get(heard) ?? replaceTo;
+      // ★ 使えない行き先を持つ聞き違いは、他の項目に行き先があっても落とす (組で見る。どれが正しいか決められない)
+      if (!to) { skipped.noTarget += 1; unusable.add(heard); continue; }
+      if (!allowed.has(to)) { skipped.badTarget += 1; unusable.add(heard); continue; }
+      if (to === heard) continue;
+      if (groups.some((g) => g.has(heard) && g.has(to))) { skipped.confusable += 1; unusable.add(heard); continue; }
+      guards.add(to);
+      if (!candidates.has(heard)) candidates.set(heard, new Set());
+      candidates.get(heard)!.add(to);
+    }
+  }
+  const rules: HeardRule[] = [];
+  for (const [heard, tos] of candidates) {
+    if (tos.size !== 1 || unusable.has(heard)) { skipped.conflict += 1; continue; }
+    // ★ 別の項目の正しい語 (正式名・言い換え・行き先) と同じ字なら直さない (正しく書かれた語を壊す)
+    if (guards.has(heard)) { skipped.correctWord += 1; continue; }
+    // ★ ひらがなだけの 2 字以下は、語の切れ目で守れない (助詞と見分けられない) ので使わない
+    if (heard.length <= 2 && /^[\p{Script=Hiragana}ー]+$/u.test(heard)) { skipped.shortKana += 1; continue; }
+    rules.push({ heard, to: [...tos][0] });
+  }
+  // 決定論: 長い聞き違いから (同じ長さは文字順)
+  rules.sort((x, y) => y.heard.length - x.heard.length || (x.heard < y.heard ? -1 : x.heard > y.heard ? 1 : 0));
+  return { rules, guards: [...guards].sort(), skipped };
 }
 
 export function projectOrganonDict(ttl: string): ProjectedTerm[] {

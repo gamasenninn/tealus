@@ -6,6 +6,7 @@ import { fireWebhooks } from './webhook.mts';
 import { loadRoomExamplesDetailed, type LoadedRoomExamples } from './roomExamples.mts';
 import type { Server } from 'socket.io';
 import { emitVoiceTranscription } from './voiceTranscriptionEvent.mts';
+import { fixFormattedText } from './heardFix.mts';
 
 // ★ 時間切れはこちらで決める (改善ループ 10 回目の F)。SDK の既定は 10 分 × やり直し 2 回 = 最長 30 分で、
 //   相手が固まると音声が「文字起こし中」のまま残っていた
@@ -130,6 +131,8 @@ export async function formatTranscription(
       logger.warn(`[format] AI returned empty string but raw_text has content → fallback to raw_text for message ${messageId}`);
       formattedText = rawText;
     }
+    // ★ docs/15 §3.5: organon の「聞き違い」だけを機械で行き先に直す (既定 OFF、raw_text は変えない)
+    formattedText = fixFormattedText(messageId, formattedText);
     // ★ 動画の文字起こしが途中で切れていそうなら印を足す (改善ループ 38、小野さん判断 3)。
     //   整形すると自然に締まるので、印が無いと後半が無いことに気づけない
     if (messageType === 'video' && videoTranscriptLooksCut(rawText)) {
