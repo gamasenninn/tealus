@@ -491,7 +491,6 @@
 .inline-edit-text {
   width: 100%;
   box-sizing: border-box;
-  min-width: min(280px, 70vw);
   font: inherit;
   line-height: 1.5;
   padding: 6px 8px;
@@ -505,16 +504,50 @@
   outline: 2px solid var(--primary);
   outline-offset: 0;
 }
-.inline-edit-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.inline-edit-spacer {
-  flex: 1;
-}
 .inline-edit-note {
   font-size: 0.85em;
   color: var(--text-secondary);
+}
+
+/* ★ #700 ボタンは 2 つずつの組 (前・次 / 戻る・確定) にして、組ごとに折り返す。画面の幅でなく吹き出しの幅で折れるので、
+ *   サイドバーのある 1 部屋表示・マルチトークの細いパネル (iframe) のどちらでも、確定だけが孤立しない */
+.inline-edit {
+  min-width: 0;
+  max-width: 100%;
+}
+.inline-edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inline-edit-group {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.inline-edit-group > button {
+  flex: 1 1 90px;
+  padding-left: 12px;
+  padding-right: 12px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 確定は案内 (Ctrl+Enter) が長いので、中身の幅を基準にする (吹き出しが中身に合わせて縮んでも切れない) */
+.inline-edit-group > .btn-primary {
+  flex-basis: auto;
+}
+/* 狭い画面 (マルチトークならパネル) ではキーの案内を隠す */
+@media (max-width: 760px) {
+  .inline-edit .voice-edit-kbd {
+    display: none;
+  }
+}
+/* 吹き出しの中の宛名は折り返す (細い画面の横スクロールは窓のため。吹き出しではマウスで送りにくい) */
+.inline-edit .voice-edit-addresses {
+  flex-wrap: wrap;
+  overflow-x: visible;
 }

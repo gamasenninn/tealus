@@ -169,13 +169,16 @@ export default function InlineTranscriptEditor({ roomId, messageId, onToggle, on
         </div>
       )}
       <div className="inline-edit-buttons">
-        <button type="button" className="btn-nav" onClick={() => go(nav.prevId)} disabled={!nav.prevId || editing.saving}>← 前 <kbd className="voice-edit-kbd">Alt+←</kbd></button>
-        <button type="button" className="btn-nav" onClick={() => go(nav.nextId)} disabled={!nav.nextId || editing.saving}>次 → <kbd className="voice-edit-kbd">Alt+→</kbd></button>
-        <span className="inline-edit-spacer" />
-        <button type="button" className="btn-cancel" onClick={back}>戻る <kbd className="voice-edit-kbd">Esc</kbd></button>
-        <button type="button" className="btn-primary" onClick={confirmSave} disabled={editing.saving || !dirty}>
-          {editing.saving ? '保存中...' : <>確定 <kbd className="voice-edit-kbd">Ctrl+Enter</kbd></>}
-        </button>
+        <div className="inline-edit-group">
+          <button type="button" className="btn-nav" onClick={() => go(nav.prevId)} disabled={!nav.prevId || editing.saving}>← 前 <kbd className="voice-edit-kbd">Alt+←</kbd></button>
+          <button type="button" className="btn-nav" onClick={() => go(nav.nextId)} disabled={!nav.nextId || editing.saving}>次 → <kbd className="voice-edit-kbd">Alt+→</kbd></button>
+        </div>
+        <div className="inline-edit-group">
+          <button type="button" className="btn-cancel" onClick={back}>戻る <kbd className="voice-edit-kbd">Esc</kbd></button>
+          <button type="button" className="btn-primary" onClick={confirmSave} disabled={editing.saving || !dirty}>
+            {editing.saving ? '保存中...' : <>確定 <kbd className="voice-edit-kbd">Ctrl+Enter</kbd></>}
+          </button>
+        </div>
       </div>
     </div>
   );
