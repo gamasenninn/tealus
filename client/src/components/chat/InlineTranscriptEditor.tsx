@@ -32,6 +32,18 @@ const NO_MEMBERS: RoomMember[] = [];
 // ★ 宛名の候補は部屋ごとに取り置く (前/次のたびに取り直さない、§7.1 約束 2)。5 分で取り直す
 const addressCache = new Map<string, { at: number; list: string[] }>();
 const ADDRESS_TTL_MS = 5 * 60 * 1000;
+const ADDR_OPEN_KEY = 'inlineEditAddressesOpen';
+const readAddrOpen = (): boolean => { try { return localStorage.getItem(ADDR_OPEN_KEY) === 'true'; } catch { return false; } };
+const writeAddrOpen = (v: boolean): void => { try { localStorage.setItem(ADDR_OPEN_KEY, String(v)); } catch { /* 覚えられないだけ */ } };
+
+/** 入力欄とボタンが入れ物の下に切れていたら、はみ出た分だけ送る (自動で下へ合わせるのは止めているので。一番下の便で開いた・宛名を開いたとき) */
+function revealBox(el: Element): void {
+  const box = el.closest('.inline-edit');
+  const c = box ? scrollableParent(box) : null;
+  if (!box || !c) return;
+  const over = box.getBoundingClientRect().bottom - c.getBoundingClientRect().bottom;
+  if (over > 0) scrollContainerTo(c, c.scrollTop + over + 8);
+}
 // 便ごとに、入力欄がいくつ描かれているか (外れたのか付き直したのかを見分ける)
 const mounted = new Map<string, number>();
 
@@ -45,6 +57,15 @@ export default function InlineTranscriptEditor({ roomId, messageId, onToggle, on
   const botIds = useMemo(() => new Set(members.filter((m) => m.is_bot).map((m) => m.user_id)), [members]);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const [addresses, setAddresses] = useState<string[]>(() => addressCache.get(roomId)?.list ?? []);
+  // ★ 宛名の候補は既定で畳む (吹き出しの中で並ぶと見づらい、利用者の実機 2026-12-26)。開いたかは端末ごとに覚える
+  const [addrOpen, setAddrOpen] = useState(readAddrOpen);
+  const toggleAddr = () => {
+    const next = !addrOpen;
+    setAddrOpen(next);
+    writeAddrOpen(next);
+    // 打ち続けられるよう入力欄へ戻し、開いて伸びた分が下に切れたら送る
+    setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus({ preventScroll: true }); revealBox(ta); } }, 0);
+  };
 
   const nav = voiceNav(messages, messageId, userId, !!currentRoom?.allow_member_transcription_edit, botIds, isGuest);
   const editing = draft && draft.id === messageId ? draft : null;
@@ -58,12 +79,7 @@ export default function InlineTranscriptEditor({ roomId, messageId, onToggle, on
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(ta.value.length, ta.value.length);
     // ★ 入力欄とボタンが入れ物の下に切れていたら、はみ出た分だけ送る (一番下の便で「編集」を押したとき。自動で下へ合わせるのは止めているので)
-    const box = ta.closest('.inline-edit');
-    const c = box ? scrollableParent(box) : null;
-    if (box && c) {
-      const over = box.getBoundingClientRect().bottom - c.getBoundingClientRect().bottom;
-      if (over > 0) scrollContainerTo(c, c.scrollTop + over + 8);
-    }
+    revealBox(ta);
     useInlineEditStore.getState().focused(roomId);
   }, [wantFocus, roomId]);
 
@@ -159,10 +175,12 @@ export default function InlineTranscriptEditor({ roomId, messageId, onToggle, on
       />
       {addresses.length > 0 && (
         <div className="voice-edit-addresses" aria-label="宛名の候補">
-          <span className="voice-edit-addresses-label">宛名</span>
-          {addresses.map((c) => (
+          <button type="button" className="inline-edit-addr-toggle" aria-expanded={addrOpen} onClick={toggleAddr}>
+            宛名 ({addresses.length}) <span aria-hidden="true">{addrOpen ? '▾' : '▸'}</span>
+          </button>
+          {addrOpen && addresses.map((c) => (
             <button key={c} type="button" className="voice-edit-address"
-              onClick={() => { store.setText(roomId, applyAddress(editing.text, c)); taRef.current?.focus(); }}>
+              onClick={() => { store.setText(roomId, applyAddress(editing.text, c)); taRef.current?.focus({ preventScroll: true }); }}>
               {c}
             </button>
           ))}

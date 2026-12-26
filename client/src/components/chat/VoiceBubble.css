@@ -551,3 +551,20 @@
   flex-wrap: wrap;
   overflow-x: visible;
 }
+/* 宛名の候補を開け閉めするつまみ (既定は畳む) */
+.inline-edit-addr-toggle {
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.inline-edit-addr-toggle:hover {
+  color: var(--text-primary);
+}
+.inline-edit-addr-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-radius: 4px;
+}

@@ -10,7 +10,7 @@ const editTranscriptionMock = vi.fn();
 vi.mock('../../src/services/api', () => ({
   api: {
     editTranscription: (...a: unknown[]) => editTranscriptionMock(...a),
-    getVoiceAddressCandidates: vi.fn().mockResolvedValue({ candidates: [] }),
+    getVoiceAddressCandidates: vi.fn().mockResolvedValue({ candidates: [{ text: '山田さん' }, { text: '整備長' }] }),
   },
 }));
 vi.mock('../../src/stores/confirmStore', () => ({ useConfirm: () => vi.fn().mockResolvedValue(false), notify: vi.fn() }));
@@ -64,7 +64,7 @@ describe('#700 吹き出しの中で直す', () => {
     localStorage.setItem(INLINE_EDIT_KEY, 'true');
     setPc(true);
   });
-  afterEach(() => { localStorage.removeItem(INLINE_EDIT_KEY); });
+  afterEach(() => { localStorage.removeItem(INLINE_EDIT_KEY); localStorage.removeItem('inlineEditAddressesOpen'); });
 
   it('ON の PC: 「編集」で吹き出しの中に入力欄が出て、窓は出ない。再文字起こしは出さない', async () => {
     render(bubble(mockMessages.list[0] as Message));
@@ -177,5 +177,25 @@ describe('#700 吹き出しの中で直す', () => {
     mockMessages.list = [m, mockMessages.list[1]];
     rerender(bubble(m, 'done'));
     expect(await screen.findByLabelText('文字起こしを直す')).toBeTruthy();
+  });
+
+  it('宛名の候補は既定で畳み、つまみで開く (開いたかは覚える)', async () => {
+    render(bubble(mockMessages.list[0] as Message));
+    fireEvent.click(screen.getByText('編集'));
+    const toggle = await screen.findByRole('button', { name: '宛名 (2)' });
+    expect(screen.queryByText('山田さん')).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText('山田さん')).toBeTruthy();
+    expect(localStorage.getItem('inlineEditAddressesOpen')).toBe('true');
+    fireEvent.click(toggle);
+    expect(screen.queryByText('山田さん')).toBeNull();
+    expect(localStorage.getItem('inlineEditAddressesOpen')).toBe('false');
+  });
+
+  it('前に開いていた端末では、最初から宛名が開いている', async () => {
+    localStorage.setItem('inlineEditAddressesOpen', 'true');
+    render(bubble(mockMessages.list[0] as Message));
+    fireEvent.click(screen.getByText('編集'));
+    expect(await screen.findByText('山田さん')).toBeTruthy();
   });
 });
