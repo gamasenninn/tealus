@@ -27,6 +27,7 @@ import { Megaphone } from 'lucide-react';
 import { useMessageTags } from '../../hooks/useMessageTags';
 import MessageEditModal from './MessageEditModal';
 import VoiceEditModal from './VoiceEditModal';
+import { isInsideInlineEditor } from '../../utils/inlineEdit';
 import { onOpenSource } from '../../utils/formSource';
 import MediaAudio from '../media/MediaAudio';
 import { audioAttachmentEditorProps } from './audioAttachmentEditor';
@@ -239,11 +240,14 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
   };
 
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    // ★ #700 吹き出しの中の直しの入力欄ではブラウザのメニュー (貼り付けなど) のまま (docs/tealus_voice_ui_wireframe.md §7.1 約束 6)
+    if (isInsideInlineEditor(e.target)) return;
     e.preventDefault();
     showContextMenu(e.clientX, e.clientY);
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isInsideInlineEditor(e.target)) return;   // ★ #700 §7.1 約束 6
     longPressTimer.current = setTimeout(() => {
       const touch = e.touches[0];
       showContextMenu(touch.clientX, touch.clientY);
@@ -310,7 +314,7 @@ function MessageBubble({ message, isOwn, searchKeyword }: MessageBubbleProps) {
         )}
         <div
           className={`bubble ${isOwn ? 'own' : 'other'} ${hasMedia && !hasText ? 'media-only' : ''} ${isStamp && !isStampDeleted ? 'stamp-only' : ''} ${expanded ? 'expanded' : ''}`}
-          onDoubleClick={() => setExpanded(prev => !prev)}
+          onDoubleClick={(e) => { if (!isInsideInlineEditor(e.target)) setExpanded(prev => !prev); }}   /* ★ #700 入力欄の中のダブルクリックは語を選ぶだけ */
           onContextMenu={handleContextMenu}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}

@@ -479,3 +479,42 @@
   cursor: pointer;
   text-align: left;
 }
+
+/* ★ #700 吹き出しの中で直す (PC だけの試し、docs/tealus_voice_ui_wireframe.md §7.1) */
+.inline-edit {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.inline-edit-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: min(280px, 70vw);
+  font: inherit;
+  line-height: 1.5;
+  padding: 6px 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  resize: vertical;
+}
+.inline-edit-text:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+.inline-edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.inline-edit-spacer {
+  flex: 1;
+}
+.inline-edit-note {
+  font-size: 0.85em;
+  color: var(--text-secondary);
+}

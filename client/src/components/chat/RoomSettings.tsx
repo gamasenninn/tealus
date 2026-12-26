@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { INLINE_EDIT_KEY, isDesktopPointer } from '../../utils/inlineEdit';
 import { api, type TtsOptions } from '../../services/api';
 import { editAppUrls, type AppUrlsAction } from '../../utils/appUrlsEdit';
 import type { AppUrl, Room } from '../../types';
@@ -52,6 +53,8 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
   const [restoredTools, setRestoredTools] = useState<string[]>(currentRoom?.voice_conversation_tools || []);
   const [isAnnouncement, setIsAnnouncement] = useState(currentRoom?.is_announcement || false);
   const [continuousPlay, setContinuousPlay] = useState(() => localStorage.getItem('voiceContinuousPlay') === 'true');
+  // ★ #700 吹き出しの中で直す (PC だけの試し、端末ごと・既定 OFF。docs/tealus_voice_ui_wireframe.md §7.1)
+  const [inlineEdit, setInlineEdit] = useState(() => localStorage.getItem(INLINE_EDIT_KEY) === 'true');
   // #463 このルームの通知 (自分の分だけ)。既定は鳴らす
   const [pushMuted, setPushMuted] = useState<boolean>(!!currentRoom?.push_muted);
   // #463 機械の投稿の通知 (ルームの管理者が選ぶ)。既定は鳴らさない
@@ -188,6 +191,12 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
     const newValue = !continuousPlay;
     setContinuousPlay(newValue);
     localStorage.setItem('voiceContinuousPlay', String(newValue));
+  };
+
+  const handleToggleInlineEdit = () => {
+    const next = !inlineEdit;
+    setInlineEdit(next);
+    localStorage.setItem(INLINE_EDIT_KEY, String(next));
   };
 
   const handleTogglePushMuted = async () => {
@@ -408,6 +417,12 @@ function RoomSettings({ roomId, currentRoom, isAdmin: isAdminProp, isSysAdmin: i
           <input type="checkbox" checked={continuousPlay} onChange={handleToggleContinuousPlay} />
           <span>音声の連続再生</span>
         </label>
+        {isDesktopPointer() && (
+          <label className="room-setting-toggle">
+            <input type="checkbox" checked={inlineEdit} onChange={handleToggleInlineEdit} />
+            <span>吹き出しの中で直す (PC・この端末だけ)</span>
+          </label>
+        )}
         <label className="room-setting-toggle">
           <input type="checkbox" checked={!pushMuted} onChange={handleTogglePushMuted} aria-label="このルームの通知" />
           <span>このルームの通知</span>

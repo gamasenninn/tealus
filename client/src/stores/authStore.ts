@@ -42,9 +42,11 @@ function forgetPreviousUser(): void {
   // ★ 検索の結果 (本文入り) とスクロール位置 (18 回目)
   try { sessionStorage.removeItem('searchCache'); sessionStorage.removeItem('searchScroll'); } catch { /* 保存領域が使えないだけ */ }
   clearAllFormDrafts();   // ★ フォームの書きかけ (改善ループ 167)
+  useInlineEditStore.getState().clearAll();   // ★ #700 吹き出しの中の直しの書きかけ
 }
 import type { User } from '../types';
 import { clearAllFormDrafts } from '../utils/formDraft';
+import { useInlineEditStore } from './inlineEditStore';
 import { LEGACY_SOUND_KEY, shouldMoveLegacySoundOff } from '../utils/messageSound';
 
 /**

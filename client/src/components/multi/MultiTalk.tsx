@@ -5,6 +5,7 @@ import { LayoutGrid, X, Columns, PanelLeftClose, Menu, Maximize2, Minimize2, Squ
 import { useMultiTalkStore, type MultiTalkRoomRef } from '../../stores/multiTalkStore';
 import { useRoomStore } from '../../stores/roomStore';
 import { useAuthStore } from '../../stores/authStore';
+import { useConfirm } from '../../stores/confirmStore';
 import { MINIMIZED_HEIGHT, asNormal, toggleMinimize, toggleMaximize, onBarDoubleClick, fitIntoArea, type PanelWindowState } from './panelWindow';
 import TaskPage from '../tasks/TaskPage';
 import { findInsertTarget, insertPanel, layoutPanels, readPlacementMode, type InsertHint, type LayoutMode, type PlacementMode } from './panelOrder';
@@ -208,7 +209,22 @@ function MultiTalk() {
   };
 
   // パネル閉じる
-  const closePanel = (id: number) => {
+  // ★ #700 パネル (同じオリジンの iframe) に吹き出しの中の直しの保存していない文があれば、閉じる前に確かめる。
+  //   iframe を外しても beforeunload は走らないので、中の置き場に直に聞く (docs/tealus_voice_ui_wireframe.md §7.1 約束 5)
+  //   ★ マルチトークを出る (シングルモードに戻る) ときも全パネルで同じ。部屋の一覧から外れた部屋のパネルは保存できないので聞かない
+  const confirmClose = useConfirm();
+  const frameUnsaved = (frame: HTMLIFrameElement | null | undefined): boolean => {
+    try { return !!(frame?.contentWindow as unknown as { __tealusHasUnsavedInlineEdit?: () => boolean } | null)?.__tealusHasUnsavedInlineEdit?.(); } catch { return false; /* 読めないだけ */ }
+  };
+  const confirmDropUnsaved = (body: string) => confirmClose({ body, okLabel: '閉じる' });
+  const leaveMulti = async () => {
+    const frames = Array.from(containerRef.current?.querySelectorAll<HTMLIFrameElement>('iframe') ?? []);
+    if (frames.some(frameUnsaved) && !await confirmDropUnsaved('保存していない文字起こしの直しがあるパネルがあります。シングルモードに戻ると消えます。')) return;
+    navigate('/talk');
+  };
+  const closePanel = async (id: number) => {
+    const frame = containerRef.current?.querySelector<HTMLIFrameElement>('iframe[data-panel-id="' + id + '"]');
+    if (frameUnsaved(frame) && !await confirmDropUnsaved('このパネルに、保存していない文字起こしの直しがあります。閉じると消えます。')) return;
     setPanels(prev => prev.filter(p => p.id !== id));
     if (activePanel === id) setActivePanel(null);
   };
@@ -304,7 +320,7 @@ function MultiTalk() {
         {!isGuest && <button className={tasksOpen ? 'active' : ''} onClick={() => useMultiTalkStore.getState().toggleTasks()}
           title={tasksOpen ? 'タスクを隠す' : 'タスクを出す'} aria-pressed={tasksOpen}><ListChecks size={18} /></button>}
         <div className="multi-toolbar-divider" />
-        <button onClick={() => navigate('/talk')} title="シングルモードに戻る"><MonitorSmartphone size={18} /></button>
+        <button onClick={() => { void leaveMulti(); }} title="シングルモードに戻る"><MonitorSmartphone size={18} /></button>
       </div>
 
       <div className="multi-panels" ref={containerRef}>

@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useRoomStore } from '../stores/roomStore';
 import { useMessageStore } from '../stores/messageStore';
+import { discardDeletedInlineEdit } from '../stores/inlineEditStore';
+import { notify } from '../stores/confirmStore';
 import { getSocket, joinRoom, leaveRoom, isSocketDisconnectedAfterConnect, reportDeviceActive, reportDeviceRelease } from '../services/socket';
 import { api } from '../services/api';
 import { isAttending, onAttentionChange } from '../services/attention';
@@ -223,6 +225,8 @@ export function useSocketSync(roomId: string, targetMsgId: string | null = null)
 
     const handleMessageDeleted = (data: MessageDeletedPayload) => {
       useMessageStore.getState().markDeleted(data.message_id);
+      // ★ #700 吹き出しの中で直していた便が削除されたら、打った文は捨てて知らせる (docs/tealus_voice_ui_wireframe.md §7.1 約束 5)
+      if (discardDeletedInlineEdit(data.message_id)) void notify('直していた音声メッセージが削除されたので、直しを閉じました');
     };
 
     const handleMessageReaction = (data: MessageReactionPayload) => {

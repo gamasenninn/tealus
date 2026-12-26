@@ -8,6 +8,8 @@ import { api } from '../services/api';
 import { isAttending, onAttentionChange } from '../services/attention';
 import { SCROLL_NEAR_BOTTOM, INITIAL_SCROLL_DELAY } from '../constants/ui';
 import { scrollContainerTo } from '../utils/scrollWithin';
+import { isInlineEditing, discardIfDeletedInList } from '../stores/inlineEditStore';
+import { notify } from '../stores/confirmStore';
 
 export interface UseMessageScrollResult {
   messagesEndRef: RefObject<HTMLDivElement | null>;
@@ -35,6 +37,9 @@ export function useMessageScroll(roomId: string): UseMessageScrollResult {
   const isLoadingMore = useRef(false);
   // ★ #506 最下部にいるか (スクロールのたびに記録)。開いたときは一番下へ動かすので最下部から始まる
   const atBottom = useRef(true);
+  // ★ #700 入れ物の load の見張りは入れ物ごとに 1 回だけ付く (部屋を替えても同じ入れ物) ので、部屋は ref で今の値を読む
+  const roomIdRef = useRef(roomId);
+  roomIdRef.current = roomId;
 
   /**
    * #506 一番下へ「一度に」合わせる。★ 滑らかなスクロール (scrollIntoView smooth) は裏のタブでは動かず、
@@ -51,7 +56,8 @@ export function useMessageScroll(roomId: string): UseMessageScrollResult {
   const ensureLoadListener = () => {
     const c = messagesContainerRef.current;
     if (!c || loadListenerOn.current === c) return;
-    c.addEventListener('load', () => { if (atBottom.current) pinToBottom(); }, true);
+    // ★ #700 吹き出しの中で直している間は、自動で下へ合わせない (docs/tealus_voice_ui_wireframe.md §7.1 約束 4)
+    c.addEventListener('load', () => { if (atBottom.current && !isInlineEditing(roomIdRef.current)) pinToBottom(); }, true);
     loadListenerOn.current = c;
   };
 
@@ -130,7 +136,8 @@ export function useMessageScroll(roomId: string): UseMessageScrollResult {
       //   「最下部にいない」になり、長い便ほど埋もれた (本番で 218px の便が 222px 取り残された)
       // ★ #511 最新まで読み終えていない間 (と読み足しの直後) は追いかけない。追いかけると読み足すたびに下へ飛ばされ、最新まで一気に流れる
       if (atBottom.current && !hasNewerRef.current && !isLoadingNewer.current) {
-        pinToBottom();
+        // ★ #700 直している間は下へ合わせることだけ止める (既読と 300 件への切り詰めは止めない、§7.1 約束 4)
+        if (!isInlineEditing(roomId)) pinToBottom();
         // ★ 12-13 フォーム 3: 一番下を見ている間は新しい 300 件だけ残す (上の古い分は見えていないので、位置は動かない)
         trimToLatest();
         // #474 裏にある間は既読にしない (その間の分は useSocketSync が溜めて、画面に戻ったときに既読にする)
@@ -145,8 +152,10 @@ export function useMessageScroll(roomId: string): UseMessageScrollResult {
 
   // ★ #506 最下部にいる間は、投稿の中身が変わって (リンクのプレビューなど) 背が伸びても合わせ直す
   useEffect(() => {
+    // ★ #700 直していた便が、知らせの届かない間に削除されていたら捨てて知らせる (§7.1 約束 5)
+    if (discardIfDeletedInList(roomId, messages)) void notify('直していた音声メッセージが削除されていたので、直しを閉じました');
     ensureLoadListener();
-    if (!isInitialLoad.current && atBottom.current && !hasNewerRef.current && !isLoadingNewer.current) pinToBottom();
+    if (!isInitialLoad.current && atBottom.current && !hasNewerRef.current && !isLoadingNewer.current && !isInlineEditing(roomId)) pinToBottom();
   }, [messages]);
 
   // IntersectionObserver for loading older messages

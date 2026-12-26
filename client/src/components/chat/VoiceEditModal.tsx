@@ -15,6 +15,8 @@ import { applyAddress } from '../../utils/voiceAddress';
 import { isGuest as isGuestRole } from '../../utils/permissions';
 import { readVoiceVolume } from '../../utils/voiceVolume';
 import { useAudioProgress } from '../../hooks/useAudioProgress';
+import { pendingSave, isDirty } from '../../utils/transcriptEditor';
+import { isDesktopPointer } from '../../utils/inlineEdit';
 
 interface VoiceEditModalProps {
   messageId: string;
@@ -47,10 +49,7 @@ interface VoiceEditModalProps {
  * ★ #379: 添付音声つきメッセージ (通話履歴等) からも使えるよう、一覧 / 本文 / 保存 /
  *   再生バー の 4 か所を注入できる。**省略時は従来どおり**。
  */
-/** #604 PC (マウスとキーボードの端末) か。タッチの端末では入力欄へ自動でフォーカスしない */
-function isDesktopPointer(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-}
+// #604 PC (マウスとキーボードの端末) か。タッチの端末では入力欄へ自動でフォーカスしない (判定は吹き出しの中の直しと共通、utils/inlineEdit)
 
 const NO_MEMBERS: RoomMember[] = [];
 
@@ -106,7 +105,8 @@ function VoiceEditModal({
   const originalText = (textOf ?? transcriptionText)(current);
   const filePath = current?.media?.[0]?.file_path;
   const audioUrl = filePath ? `/media/${filePath}` : null;
-  const dirty = editText.trim() !== originalText.trim();
+  // ★ 決まりは吹き出しの中の直しと共通 (utils/transcriptEditor)。窓は「今の文」と比べる
+  const dirty = isDirty(editText, originalText);
 
   // ★ フォーカス (開いた直後・前/次で移った直後)。
   //   #604 (2026-10-15 利用者判断): PC (マウスとキーボード) は入力欄へ当てる (カーソルは最後)。
@@ -198,8 +198,8 @@ function VoiceEditModal({
    *   編集内容が黙って消えていた。
    */
   const saveCurrent = async (): Promise<boolean> => {
-    const text = editText.trim();
-    if (!text || text === originalText.trim()) return true;
+    const text = pendingSave(editText, originalText);
+    if (text === null) return true;
     setSaving(true);
     setSaveError(null);
     try {
