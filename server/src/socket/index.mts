@@ -43,6 +43,8 @@ export function refreshSocketUser(io: Server, userId: string, patch: Partial<Pic
 
 export function setupSocketHandlers(io: Server): void {
   // Authentication middleware
+  // ★ 下の 3 つの文言 (トークンが無い・無効・ユーザーが見つからない) で、外の使い手 (tealk) が鍵切れを見分けている。
+  //   変えるときは先に知らせる (docs/07 §7.1)
   io.use(async (socket, next) => {
     const token = socket.handshake.auth.token;
     if (!token) {
