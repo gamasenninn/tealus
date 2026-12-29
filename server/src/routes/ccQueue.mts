@@ -264,7 +264,7 @@ router.get('/cc-queue/stream', authenticate, async (req: Request, res: Response)
   req.on('close', cleanup);
   res.on('close', cleanup);
 
-  // ★ ua・cf-ray を接続の行に残す (§8。中継の切断ログ ccStreamProxyLog が持っていた計器。doctor の cc-main-heartbeat が ua=cc-main を数える)
+  // ★ ua・cf-ray を接続の行に残す (§8。中継の切断ログ ccStreamProxyLog が持っていた計器。doctor の cc-main-heartbeat は 2026-12-30 #701 で外した。人が切断を調べるときに読む)
   const ua = String(req.get('user-agent') ?? '-').slice(0, 60).replace(/\s+/g, '_');
   const ray = String(req.get('cf-ray') ?? '-');
   logger.info(`[cc-stream] 接続: project=${project} id=${sub.id} user=${req.user!.id.slice(0, 8)} rooms=${allowedRooms.size} backlog=${backlog.length} max_age=${Math.round(maxAge / 1000)}s ua=${ua} cf-ray=${ray}`);

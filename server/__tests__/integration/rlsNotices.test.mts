@@ -104,6 +104,15 @@ d('RLS: 要求の中から出す知らせ・締めた決まり (#673)', () => {
     expect(rows.length).toBe(1);
   });
 
+  it('同じ宛先 (endpoint) を別の人が登録すると、前の人の行が消える (他人の行の掃除は人のいない仕事、#701)', async () => {
+    const ep = 'https://example.invalid/shared-browser';
+    const body = { endpoint: ep, p256dh_key: 'k', auth_key: 'a' };
+    expect((await request(app).post('/api/push/subscribe').set('Authorization', `Bearer ${a.token}`).send(body)).status).toBeLessThan(300);
+    expect((await request(app).post('/api/push/subscribe').set('Authorization', `Bearer ${c.token}`).send(body)).status).toBeLessThan(300);
+    const { rows } = await owner().query<{ user_id: string }>(`SELECT user_id FROM push_subscriptions WHERE endpoint = $1`, [ep]);
+    expect(rows.map((r) => r.user_id)).toEqual([c.user.id]);
+  });
+
   it('消すと控えができ、消した本人には控えが読めない (管理者だけ)', async () => {
     const { rows: [m] } = await owner().query<{ id: string }>(
       `INSERT INTO messages (room_id, sender_id, content) VALUES ($1, $2, '消す本文') RETURNING id`, [roomId, a.user.id]);

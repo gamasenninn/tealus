@@ -244,6 +244,11 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
 - ★ **補正の指示 (luna 系) の 1 行目から業種の言葉を外した** (2026-12-30)。`ORGANON_AI_MODEL` に luna 系を使っていて前と同じ指示にしたいなら、
   文字起こしの guideline (`TRANSCRIPTION_GUIDELINE_PATH` が指すファイル) に `"business_context": "〇〇の"` を足す (見本は `transcription_guideline.example.json`)。
   無ければ「あなたは業務用トランシーバーの…」になる。luna 系でなければ何も変わらない
+- ★★ **agent-server の webhook は、鍵 (`WEBHOOK_SECRET`) が空なら同じ機械からの便だけ受ける** (2026-12-30、#701)。前は鍵が空だと同じ網の誰からでも受けていて、
+  送り手になりすませた。**本体と agent-server を別のコンテナ・別の機械で動かしている** (例 `docker-compose.full.yml`) なら、上げる前に
+  本体の webhook と agent-server の両方に同じ `WEBHOOK_SECRET` を入れる (入れないと `@アシスタント` が返事をしなくなる = 403)。手順は `docs/setup-ai-agent.md`。
+  鍵を入れてある所・同じ機械で動かしている所は何も変わらない
+- doctor の `cc-main-heartbeat` の項目を外した (送り手が居なくなっていて毎回 warn だった)
 
 ### → v0.16.0（ローカルハーネス (LH) / 「外に出さない」部屋の札 / マルチトークの自由な置き方）
 

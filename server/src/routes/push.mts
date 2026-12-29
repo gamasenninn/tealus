@@ -2,7 +2,7 @@ import { logger } from '../utils/logger.mts';
 import * as E from '../constants/errors.mts';
 import express from 'express';
 import { pool } from '../db/pool.mts';
-import { runAsUser } from '../db/userContext.mts';
+import { runAsUser, runAsSystem } from '../db/userContext.mts';
 import jwt from 'jsonwebtoken';
 import { authenticate, JWT_SECRET } from '../middleware/auth.mts';
 import type { PushSubscriptionRow } from '../types.mts';
@@ -70,10 +70,12 @@ router.post('/subscribe', async (req, res) => {
 
   try {
     // 同じ endpoint の他ユーザーの古い購読を削除（1ブラウザ = 1ユーザー）
-    await pool.query(
+    // ★ #701: 他人の行なので、本人の文脈 (RLS) では見えず 0 行になっていた。人のいない仕事の口座で流す (docs/17 §3.4)。
+    //   消すのは「この endpoint の、本人以外の行」だけ。endpoint はこのブラウザが今まさに出したもの (本人がそのブラウザを持っている)
+    await runAsSystem(() => pool.query(
       'DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id != $2',
       [endpoint, userId]
-    );
+    ));
 
     const result = await pool.query<PushSubscriptionRow>(
       `INSERT INTO push_subscriptions (user_id, endpoint, p256dh_key, auth_key, device_name)

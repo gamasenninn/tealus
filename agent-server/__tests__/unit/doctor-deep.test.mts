@@ -4,7 +4,7 @@
  * ★ 第 1 版 (#438) は **設定を見るだけ**だった。この版で足すのは「実際に引いて確かめる」側:
  *
  *   1 DB migration の適用状態   … ★ `planMigrations` を作り直さずに使う
- *   2 本線 (cc-main) の生死      … ★ 見張りを立て直さず、proxy ログの 1 欄で読む (2026-09-15 の判断)
+ *   2 本線 (cc-main) の生死      … ★ #701 で外した (送り手が 2026-12-25 から居ない)
  *   3 辞書オーバーレイの掛け違い  … ★ DB を直したのに在庫の語彙が古いまま、を黙らせない (#384)
  *   4 外部疎通                   … ★ 別の口 (--probe)。既定では叩かない
  *
@@ -16,10 +16,9 @@
  */
 import {
   judgeMigrations,
-  judgeMainline,
   judgeOverlayDrift,
   judgeProbe,
-  lastMainlineCloseAt,
+  runDeepChecks,
   type Finding,
   type ProbeResult,
 } from '../../src/lib/doctor.mts';
@@ -55,54 +54,14 @@ describe('#442 (1) DB migration の適用状態', () => {
   });
 });
 
-describe('#442 (2) 本線 (cc-main) の生死', () => {
-  it('★ 2 時間を超えて close が無ければ warn', () => {
-    const f = judgeMainline(185, 120);
-    expect(f.level).toBe('warn');
-    expect(f.detail).toContain('185');
-  });
-
-  it('2 時間以内なら info', () => {
-    const f = judgeMainline(55, 120);
-    expect(f.level).toBe('info');
-  });
-
-  it('★★ 1 度も見つからなければ warn。★ 「異常なし」と読めてはいけない', () => {
-    const f = judgeMainline(null, 120);
-    expect(f.level).toBe('warn');
-    expect(text(f)).toContain('見つかりませんでした');
-    // ★ 見張りが 19 日死んでいたのに沈黙が「異常なし」に見えた形 (2026-09-15) を繰り返さない
-    expect(text(f)).not.toContain('正常');
-  });
-
-  it('★★★ ログから最後の cc-main の close 時刻を拾う (新しいファイルから遡る)', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-log-'));
-    fs.writeFileSync(
-      path.join(dir, 'tealus-server-2026-09-14.log'),
-      '2026-09-14 10:00:00.000 [info] [cc-stream proxy] closed: url=/x ua=cc-main cf=NRT err=-\n'
-    );
-    fs.writeFileSync(
-      path.join(dir, 'tealus-server-2026-09-15.log'),
-      [
-        '2026-09-15 11:24:10.517 [info] [cc-stream proxy] closed: url=/x ua=cc-main cf=NRT err=-',
-        // ★ 本線でないものは拾わない (probe / 他の購読者)
-        '2026-09-15 12:00:00.000 [info] [cc-stream proxy] closed: url=/x ua=cc-probe-c cf=NRT err=-',
-        '2026-09-15 13:14:29.966 [info] [cc-stream proxy] closed: url=/x ua=cc-main cf=NRT err=-',
-      ].join('\n') + '\n'
-    );
-    const at = lastMainlineCloseAt(dir);
-    expect(at).not.toBeNull();
-    expect(at!.getFullYear()).toBe(2026);
-    expect(at!.getMonth()).toBe(8); // 9 月
-    expect(at!.getDate()).toBe(15);
-    expect(at!.getHours()).toBe(13);
-    expect(at!.getMinutes()).toBe(14);
-  });
-
-  it('★ ログが 1 つも無ければ null (例外にしない)', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-log-empty-'));
-    expect(lastMainlineCloseAt(dir)).toBeNull();
-    expect(lastMainlineCloseAt(path.join(dir, 'no-such-dir'))).toBeNull();
+describe('#442 (2) 本線 (cc-main) の生死 → #701 で外した', () => {
+  // ★ 送り手 (repo の外の本線) が 2026-12-25 から居なくなり、毎回 warn を出すだけの項目になった。
+  //   「送り手が居ないなら出さない」にすると、送り手の死 (この項目の目的) と見分けが付かないので、項目ごと外した
+  it('手動の口 (runDeepChecks) に cc-main-heartbeat が出ない', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-ws-'));
+    const ids = runDeepChecks({ AGENT_WORKSPACE_ROOT: root }).map((f) => f.id);
+    expect(ids).not.toContain('cc-main-heartbeat');
+    expect(ids).toContain('workspace-secrets');
   });
 });
 

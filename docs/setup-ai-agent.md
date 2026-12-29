@@ -155,13 +155,14 @@ agent-server は server から **Webhook イベント** (POST `/webhook/tealus`)
    | URL | `http://localhost:4000/webhook/tealus` | agent-server の listen URL + `/webhook/tealus` path |
    | events | `message.created` (default) | これだけで対話 OK、後から `voice.transcription_completed` / `reaction.added` 等を追加可能 |
    | room_id | 空 | 全ルーム共通。特定ルームに限定したい場合のみ選択 |
-   | secret | agent-server の `WEBHOOK_SECRET` と**同じ値** | ★ 本番では設定する (両方に同じ値)。★ agent-server 側だけに設定すると、署名の無い通知を断るので届かなくなる (2026-10-01 から)。dev では両方空でも動く (agent-server が起動時に警告を出す) |
+   | secret | agent-server の `WEBHOOK_SECRET` と**同じ値** | ★ 本番では設定する (両方に同じ値)。★ agent-server 側だけに設定すると、署名の無い通知を断るので届かなくなる (2026-10-01 から)。dev では両方空でも動く (agent-server が起動時に警告を出す)。★ ただし空のときは**同じ機械 (127.0.0.1 / ::1) からの通知だけ**受け取り、別の機械・別のコンテナからは 403 で断る (2026-12-30、#701)。★ agent-server の前に同じ機械の中継 (nginx・トンネル) を置いて外に出すなら、外からの便も同じ機械に見えるので**必ず鍵を入れる** |
    | is_active | ✅ ON | デフォルト ON |
 
 4. **「作成」** をクリック → 一覧に追加されたことを確認
 
 > ★ **`docker-compose.full.yml` で動かしている場合、URL は `http://agent-server:4000/webhook/tealus`**（[#558](https://github.com/gamasenninn/tealus/issues/558)）。
 > 本体と agent-server は別のコンテナなので、`localhost` では届きません (コンテナの名前で呼びます)。
+> ★ 別のコンテナからの通知になるので、**secret (両方の `WEBHOOK_SECRET`) を必ず入れてください。** 空のままだと agent-server が 403 で断ります (#701)。
 
 > ★ **URL のホストとポートは、本体の `AGENT_URL` (無ければ `http://localhost:4000`) と同じ書き方にしてください。**
 > 本体は、この URL が `AGENT_URL` と同じときだけ「AI に届かなかった」と判断して、部屋に「⚠️ AI に届きませんでした」を 1 行出します (2026-10-30〜)。

@@ -28,8 +28,6 @@
  *   **作り直さずに doctor から呼ぶ形**を次の版で足す。
  */
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { checkCodexModels } from '../utils/codexModelGuard.mts';
 import { scanWorkspaceSecrets } from '../../scripts/scan-workspace-secrets.mts';
 import { errorText } from './logFormat.mts';
@@ -157,7 +155,7 @@ export function runDoctor(env: DoctorEnv): Finding[] {
     out.push({
       id: 'webhook-secret',
       level: 'warn',
-      detail: 'WEBHOOK_SECRET が未設定です。webhook の受け口が署名を検査していません',
+      detail: 'WEBHOOK_SECRET が未設定です。webhook の受け口が署名を検査していません (同じ機械 127.0.0.1 / ::1 からの便だけ受け取り、ほかは 403。#701)',
       fix: 'agent-server/.env の WEBHOOK_SECRET と、本体の webhook 登録 (管理画面 → Webhook) の secret に同じ値を入れる (docs/setup-ai-agent.md)',
     });
   }
@@ -181,8 +179,8 @@ export function runDoctor(env: DoctorEnv): Finding[] {
       // ★ ここは **起動時の口が何を見たか** を言う欄。★★ 手動の口で増えた項目を書くと、
       //   起動時にも見たことになってしまう (#442 で実際に古くなった行を直した)。
       '★ 起動時のこの口が見ていないもの: 外部サービスの疎通 / DB migration の適用状態 /',
-      '  辞書オーバーレイの掛け違い / 本線 (cc-main) の生死 / workspace の資格情報走査',
-      '★★ 上の 5 つは `npm run doctor` (手動の口) で走ります。★★★ 外部疎通だけは `--probe` を付けたときだけ',
+      '  辞書オーバーレイの掛け違い / workspace の資格情報走査',
+      '★★ 上の 4 つは `npm run doctor` (手動の口) で走ります。★★★ 外部疎通だけは `--probe` を付けたときだけ',
       '★★ 表に無いモデルは「実測していない」だけで、安全の保証ではありません',
     ].join('\n'),
     fix: '実測が要るものは別の口に分けます (#438「2 段にする」/ #442)',
@@ -230,8 +228,8 @@ export function runDeepChecks(env: DoctorEnv): Finding[] {
       fix: '★ AGENT_WORKSPACE_ROOT を確かめてください (★★ 「0 件」ではありません)',
     });
   }
-  // #442 (2) 本線の生死。★ fs だけで済むのでここに置く (DB / 外部は別の口)。
-  out.push(judgeMainline(minutesSinceMainlineClose(env), MAINLINE_WARN_MINUTES));
+  // #442 (2) 本線 (cc-main) の生死は #701 で外した: 送り手 (repo の外) が 2026-12-25 から居ず、毎回 warn になっていた。
+  //   「居なければ出さない」にすると、この項目の目的だった「送り手の死」と見分けが付かないので、項目ごと外した
   return out;
 }
 
@@ -240,22 +238,6 @@ export function runDeepChecks(env: DoctorEnv): Finding[] {
 //   理由: 第 1 版のテストは env を注入するだけで全部書けた。DB / fs / 外部が混ざると
 //   そこが崩れて「テストのために実物を用意する」方へ倒れる。**判定だけは注入で書ける形を保つ。**
 // ---------------------------------------------------------------------------
-
-/**
- * #442 (2) 本線の close が途絶えてから warn にするまで。
- *
- * ★ 55.1 分は丸めた実測値ではなく、**向こうの定数から出る値**である (2026-09-15 に送り手が内訳を出した):
- * ```
- * max_age 3300 秒 (= 55.000 分) + backoff 3〜12 秒 + login 約 0.1 秒 → ★ 55.05〜55.20 分
- * ```
- * ★★ 2 時間にした理由も数字で決まっている:
- * ```
- * ★ 上流障害では 本線は生きたまま間隔が伸びる (FAILS>5 で backoff ×4 = 12〜48 秒)
- * ★★ 2026-09-06 の WAN 障害では 約 20 分 繋がらなかった
- * → ★★★ 60〜70 分にすると障害のたびに鳴る。2 時間なら 1 時間級の障害を許容しつつ、死は 2 周期以内に捕まる
- * ```
- */
-export const MAINLINE_WARN_MINUTES = 120;
 
 /**
  * #442 (1) migration の適用状態。
@@ -285,38 +267,6 @@ export function judgeMigrations(pending: string[] | null, appliedCount: number |
     detail: `★ 未適用 ${pending.length} 件 (適用済み ${appliedCount ?? '?'} 件):\n` +
       pending.map((f) => `  ${f}`).join('\n'),
     fix: '★ `npm run migrate` を流してください (★★ 台帳が無い DB では先に `npm run migrate -- --baseline`)',
-  };
-}
-
-/**
- * #442 (2) 本線 (cc-main) の生死。
- *
- * ★ **見張りを立て直さない、という判断の実装**である (2026-09-15)。
- *   こちらの見張り (`cc_stream_unexpected.py`) は 19 日 止まっていたのに、その沈黙が
- *   「異常なし」と見分けられなかった。**新しい見張りを増やすと、同じ形が増える。**
- *   proxy ログの `ua=cc-main` は **生死と異常が同じ 1 欄で読める**ので、引ける口に置くだけにする。
- *
- * @param minutes 最後の close からの経過分。★ **null = 1 度も見つからなかった**
- */
-export function judgeMainline(minutes: number | null, warnAfter: number): Finding {
-  if (minutes === null) {
-    return {
-      id: 'cc-main-heartbeat',
-      level: 'warn',
-      detail: '★ 本線 (ua=cc-main) の close がログに 1 件も見つかりませんでした',
-      fix: '★ ログの保存期間 (14 日) を超えたか、本線が一度も繋いでいません。★★ 沈黙は「異常なし」ではありません',
-    };
-  }
-  const over = minutes > warnAfter;
-  return {
-    id: 'cc-main-heartbeat',
-    level: over ? 'warn' : 'info',
-    detail: over
-      ? `★ 本線の最後の close から ${minutes} 分 (${warnAfter} 分を超過)`
-      : `本線の最後の close から ${minutes} 分`,
-    fix: over
-      ? '★ 向こうのセッションが落ちている可能性があります (セッション終了 / Monitor 死 / 本線死 / 忘れ)'
-      : `★ 本線は 55.05〜55.20 分ごとに張り直します (max_age 3300 秒 + backoff 3〜12 秒)。${warnAfter} 分超で warn。★★ 数えているのは本線 1 本だけです (probe や他の購読者は含みません)`,
   };
 }
 
@@ -441,52 +391,6 @@ export function judgeProbe(results: ProbeResult[]): Finding {
         ? '★ 通らなかった経路のモデル名と鍵を確かめてください (★★ ログインし直しても直りません)'
         : '★ 言えるのは「叩いて通った」ことだけです。not-probed の経路については何も確かめていません',
   };
-}
-
-/** ログの 1 行から close 時刻を読む。★ 形が変わったら null (推測しない)。 */
-const LOG_TS = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/;
-
-/**
- * #442 (2) の読み取り。★ **新しいファイルから遡る** (最新ログだけ見ると、
- * 本線が数日前に死んだ場合に「見つからない」と「今日は静か」が混ざる)。
- */
-export function lastMainlineCloseAt(logDir: string): Date | null {
-  let files: string[];
-  try {
-    files = fs
-      .readdirSync(logDir)
-      .filter((f) => f.endsWith('.log'))
-      .sort()
-      .reverse();
-  } catch {
-    return null; // ★ ディレクトリが無い = 例外にしない (診断は続ける)
-  }
-  for (const f of files) {
-    let lines: string[];
-    try {
-      lines = fs.readFileSync(path.join(logDir, f), 'utf8').split('\n');
-    } catch {
-      continue;
-    }
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const ln = lines[i];
-      // ★ `ua=cc-main` は本線だけが送る。★★ `ua=curl/8.7.1` は probe-b と区別が付かないので数えない。
-      if (!ln.includes('ua=cc-main')) continue;
-      const m = LOG_TS.exec(ln);
-      if (!m) continue;
-      return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
-    }
-  }
-  return null;
-}
-
-/** 本線の最後の close からの経過分。★ 見つからなければ null。 */
-export function minutesSinceMainlineClose(env: DoctorEnv, now: Date = new Date()): number | null {
-  const dir =
-    env.TEALUS_SERVER_LOG_DIR || path.resolve(import.meta.dirname, '../../../server/logs');
-  const at = lastMainlineCloseAt(dir);
-  if (!at) return null;
-  return Math.floor((now.getTime() - at.getTime()) / 60000);
 }
 
 /** 人が読む 1 本のテキストにする。★ 出力そのものは呼び出し側が決める (ログ / 標準出力)。 */

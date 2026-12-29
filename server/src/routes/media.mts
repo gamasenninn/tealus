@@ -188,6 +188,8 @@ router.get('/gallery', authenticate, requireMember, async (req, res) => {
     const tagJoin = tag ? 'JOIN message_tags mt ON mt.message_id = m.id' : '';
     const whereClause = conditions.join(' AND ');
 
+    // ★ #701: 並びは最後まで決まる形にする (同じ時刻の投稿・1 つの投稿に添付が複数あると、ページの境で重なる・抜けるのを防ぐ)。
+    //   投稿の中の並びは GET .../media と同じ (created_at, id)
     const query = `
       SELECT mm.*, m.sender_id, m.type AS message_type, m.created_at AS message_created_at,
              u.display_name AS sender_display_name
@@ -196,7 +198,7 @@ router.get('/gallery', authenticate, requireMember, async (req, res) => {
       JOIN users u ON u.id = m.sender_id
       ${tagJoin}
       WHERE ${whereClause}
-      ORDER BY m.created_at DESC
+      ORDER BY m.created_at DESC, m.id DESC, mm.created_at ASC, mm.id ASC
       LIMIT $${paramIdx++} OFFSET $${paramIdx++}
     `;
     params.push(limitNum + 1, offsetNum);
