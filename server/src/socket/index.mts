@@ -7,7 +7,6 @@ import { pool } from '../db/pool.mts';
 import { JWT_SECRET } from '../middleware/auth.mts';
 import { isAdmin, isGuest } from '../utils/permissions.mts';
 import { registerMessageHandler } from './handlers/message.mts';
-import { registerReadHandler } from './handlers/read.mts';
 import { registerTypingHandler } from './handlers/typing.mts';
 import { registerCallHandler } from './handlers/call.mts';
 import { setViewing, removeSocket } from './viewingRooms.mts';
@@ -179,7 +178,6 @@ export function setupSocketHandlers(io: Server): void {
 
     // Register handlers
     registerMessageHandler(socket, io);
-    registerReadHandler(socket);
     registerTypingHandler(socket);
     registerCallHandler(socket, io);
 

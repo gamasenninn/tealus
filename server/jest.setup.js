@@ -45,6 +45,3 @@ if (!process.env.CC_QUEUE_DIR) {
 if (!process.env.CC_ALIASES_FILE) {
   process.env.CC_ALIASES_FILE = path.join(os.tmpdir(), `tealus-test-cc-aliases-${process.pid}.json`);
 }
-// ★ #650 の監査 5: CC_INTAKE は既定 (off) で固定する。本番の .env が CC_INTAKE=server になっても、この機械のテストだけ挙動が変わらないように。
-//   CC_INTAKE を見るテストは自分で入れる (ccIntake.test.mts・ccQueueStream.test.mts)
-process.env.CC_INTAKE = '';

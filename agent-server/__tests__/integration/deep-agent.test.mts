@@ -45,10 +45,6 @@ jest.mock('../../src/lib/botApi.mts', () => ({
   pushStatus: jest.fn().mockResolvedValue({ success: true }),
 }));
 
-jest.mock('../../src/context/sessionManager.mts', () => ({
-  updateContext: jest.fn(),
-}));
-
 jest.mock('../../src/lib/logger.mts', () => ({ logger: {
   info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn(),
 } }));
@@ -130,11 +126,10 @@ describe('Deep Agent 統合テスト', () => {
     expect(botApi.pushMessage).toHaveBeenCalledWith('room1', expect.stringContaining('起動に失敗'));
   });
 
-  // --- 5. --resume 引数 ---
-  test('5. sessionId あり → --resume 引数に含まれる', () => {
-    const args = buildClaudeArgs({ prompt: 'テスト', workspacePath: TEST_WORKSPACE, sessionId: 'session-123' } as unknown as Parameters<typeof buildClaudeArgs>[0]);
-    expect(args).toContain('--resume');
-    expect(args).toContain('session-123');
+  // --- 5. --resume は付けない (12-30 #701、書く所が無く死んでいた) ---
+  test('5. --resume 引数は付けない', () => {
+    const args = buildClaudeArgs({ workspacePath: TEST_WORKSPACE });
+    expect(args).not.toContain('--resume');
   });
 
   // --- 6. --mcp-config ---

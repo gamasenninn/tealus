@@ -107,10 +107,9 @@ describe('#483 部屋の外を指す口', () => {
     });
   });
 
-  describe('socket の既読数', () => {
+  describe('部屋に流す既読数 (socket で届く)', () => {
     it('★ 部屋に流す既読数に、別の部屋の投稿を入れない', async () => {
       const watcher = await connect(b.token, [r1]);
-      const sender = await connect(a.token, [r1]);
       // ★ 11-27 CI で 2 回続けて落ちた (届いたのが 0 件)。room:join は DB でメンバーを確かめてから入るので、
       //   接続後 200ms の決め打ちでは遅い CI で間に合わず、見張る側が部屋に入る前に流れていた。本体の部屋に入ったのを見てから送る
       const until = async (ok: () => boolean, ms = 5000) => {
@@ -126,7 +125,9 @@ describe('#483 部屋の外を指す口', () => {
         `UPDATE room_read_cursors SET last_read_message_id = $3,
            last_read_at = (SELECT created_at + interval '1 millisecond' FROM messages WHERE id = $3)
          WHERE room_id = $1 AND user_id = $2`, [r1, a.id, m1old]);
-      sender.emit('message:read', { room_id: r1, message_ids: [m1new, m3, 'x'] });
+      // ★ 12-30 #701: socket の既読の受け口は消したので、画面と同じ REST で読む (配るのは同じ markReadAndBroadcast)
+      const res = await request(app).post(`/api/rooms/${r1}/read`).set(auth(a.token)).send({ message_ids: [m1new, m3, 'x'] });
+      expect(res.status).toBe(200);
       await until(() => got.length > 0);
       await new Promise((r) => setTimeout(r, 200));   // 2 通目が来ないことも見る
       expect(got).toHaveLength(1);

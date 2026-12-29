@@ -100,16 +100,16 @@ describe('既読で配る「既読 N」は、位置が動いた範囲だけ (改
     expect(unread).toEqual([]);
   });
 
-  it('★★ 位置が動いたら、未読の知らせは出る (socket の口・AI の口でも同じ決まり)', async () => {
+  it('★★ 位置が動いたら、未読の知らせは出る (AI の口でも同じ決まり。socket の既読の口は 12-30 に消した #701)', async () => {
     const m1 = await insert(roomId, other.id, 1);
     const mine = await connect(me.token, roomId);
     const unread: unknown[] = []; mine.on('unread:changed', (d: unknown) => unread.push(d));
-    mine.emit('message:read', { room_id: roomId, message_ids: [m1] });
+    expect((await read(me.token, roomId, [m1])).status).toBe(200);
     await until(() => unread.length > 0);
     expect(unread).toEqual([{ room_id: roomId }]);
     await settle(400);
     unread.length = 0;
-    mine.emit('message:read', { room_id: roomId, message_ids: [m1] });   // 同じ所をもう一度
+    expect((await read(me.token, roomId, [m1])).status).toBe(200);   // 同じ所をもう一度
     await settle(700);
     expect(unread).toEqual([]);
   });

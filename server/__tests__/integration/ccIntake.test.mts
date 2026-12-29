@@ -62,7 +62,6 @@ beforeEach(async () => {
   await cleanTestDb();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-intake-'));
   process.env.CC_QUEUE_DIR = dir;
-  delete process.env.CC_INTAKE;   // ★ 設定が無くても本体が受け付ける (12-02)
   delete process.env.CC_SKIP_SENDER_IDS;
   _resetCcSkipSenderIds();
   _resetLineCounts();

@@ -4,7 +4,7 @@ import { getIo } from '../io-registry.mts';
 
 /**
  * 既読を付けた投稿の「既読 N」を数える (部屋に流す message:read の read_counts)。
- * ★ socket の message:read と REST の既読 (ホームで読んだお知らせ) が同じ数え方で配るよう、ここに 1 つだけ置く
+ * ★ 人の既読 (REST) と AI の口の既読が同じ数え方で配るよう、ここに 1 つだけ置く (socket の既読の受け口は 12-30 に消した #701)
  *   (以前は socket の道にしか無く、ホームで読まれても投稿者の開いている画面の「既読 N」が動かなかった、改善ループ 26 回目)
  */
 export async function countReads(roomId: string, messageIds: unknown[]): Promise<Record<string, number>> {
@@ -93,17 +93,17 @@ export function emitReadCounts(payload: ReadCountsPayload): void {
 }
 
 /**
- * 既読の位置を進め、動いた範囲の「既読 N」を配る (人の既読 REST・socket・AI の口の 3 か所の共通部分)。
+ * 既読の位置を進め、動いた範囲の「既読 N」を配る (人の既読 REST・AI の口の共通部分。socket の口は 12-30 に消した)。
  * ★ リファクタリングループ 12 (11-30): 3 か所に写しがあり、改善ループ 142 で REST を直したあと AI の口を 143 で直し直した。
- *   配る先の既定は部屋全員 (REST と AI の口)。socket の口は自分を除くので emit を渡す。動かなければ配らない
+ *   配る先は部屋全員。動かなければ配らない
  * ★ 返すのは「既読の位置が動いたか」(12-06、Q0 の 3 番)。呼ぶ側は、動いたときだけ自分の端末へ未読の知らせ (unread:changed) を出す。
  *   同じ所をもう一度読むたびに、自分の全部の窓が部屋の一覧を取り直していた (取り直しの約 2 割)
  */
 export async function markReadAndBroadcast(
   roomId: string, userId: string, messageId: string, createdAt: string | Date,
-  opts: { publishedOnly?: boolean; emit?: (payload: ReadCountsPayload) => void } = {},
+  opts: { publishedOnly?: boolean } = {},
 ): Promise<boolean> {
   const { changed, moved } = await advanceReadCursorAndListChanged(roomId, userId, messageId, createdAt, opts.publishedOnly ?? false);
-  if (changed.length > 0) (opts.emit ?? emitReadCounts)({ room_id: roomId, read_counts: await countReads(roomId, changed) });
+  if (changed.length > 0) emitReadCounts({ room_id: roomId, read_counts: await countReads(roomId, changed) });
   return moved;
 }

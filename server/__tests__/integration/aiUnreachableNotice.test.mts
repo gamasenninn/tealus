@@ -39,7 +39,6 @@ describe('AI に届かなかったときの 1 行', () => {
   });
 
   it('★ 行頭が @cc- の便では出さない (受け付けは本体なので、agent-server が止まっても班には届く。2026-12-02 から設定によらず)', async () => {
-    delete process.env.CC_INTAKE;
     const roomId = await group();
     expect(await noticeAiUnreachable('message.created', roomId, payload('@cc-tealus 見てください'))).toBe(false);
     expect(await systemLines(roomId)).toHaveLength(0);

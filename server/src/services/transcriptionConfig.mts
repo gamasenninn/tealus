@@ -393,7 +393,7 @@ export function completionParams(model: string | null | undefined): { max_comple
  * Day48 実験の勝ち筋: vocab-inject(音響stageのbias)でなく、organon を「補正stageの知識源」として
  * 渡す。term/aliases に加え、reading(音→表記の橋渡し) / description(何屋か=文脈補正の手がかり) を併記。
  * garble を alias 登録すると役職語崩れ等を lookup で拾える (Exp5 V4)。ただし短/曖昧 surface の
- * フルネーム過補正 (Exp7: 小川→小川花子) を防ぐガード指示を入れる。
+ * フルネーム過補正 (Exp7: 甲野→甲野花子 のような形。例は架空) を防ぐガード指示を入れる。
  *
  * 汎用語 (category='term': お客様/売上 等) は distractor になるので知識ブロックから除外し、
  * 固有名詞カテゴリ (person/organization/vendor/place/product/role) のみを載せる。
@@ -445,8 +445,8 @@ const BUSINESS_CONTEXT_SLOT = '\u0000BUSINESS\u0000';
  * ★ 例は測定データに無い架空のものだけにしてある (試験の便から取ると結果が水増しされる)。
  * ★ 1 行目の業種は guideline の business_context から入れる (BUSINESS_CONTEXT_SLOT。2026-12-30、本体に会社の事情を書かない)。
  *   本番は今の一言を guideline に置いているので、出力は 1 字も変わらない。測り直しは要らない
- * ★ #521 (2026-10-08) 「転写ブレ例にそのまま載っていて読みがほぼ同じなら崩れとして直す」を足した。「釜さん」「かまさん」(辞書に
- *   「ガマ」の崩れとして登録済み) が「愛称は残す」に負けて直らなかった。対象 17 便 × 3 回で 22→35/51 (釜さん・かまさん 6→21/21)、
+ * ★ #521 (2026-10-08) 「転写ブレ例にそのまま載っていて読みがほぼ同じなら崩れとして直す」を足した。「乙川さん」「おとかわさん」(架空の例。辞書に
+ *   「オトカワ」の崩れとして登録済み) が「愛称は残す」に負けて直らなかった。対象 17 便 × 3 回で 22→35/51 (この 2 つの呼び方は 6→21/21)、
  *   250 便 × 2 回で正しい便を壊さない (差はすべて誤差内、向きは良い方)。報告: report/walkie-alias-luna3-2026-10-08.md
  */
 const LUNA_CORRECTION_BASE = `あなたは${BUSINESS_CONTEXT_SLOT}業務用トランシーバーの音声認識(生テキスト)を、意味の通る日本語に直すアシスタントです。

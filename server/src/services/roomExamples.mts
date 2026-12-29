@@ -14,7 +14,7 @@
  *   - 例はその部屋の補正にだけ使う (他の部屋・ログ・外向きの応答に出さない、§6.1)
  *   - 「文脈が合うときだけ直す」のような全体を慎重にする文は入れない (別の実験で得が全部消えた)
  *
- * この下の選び方は純粋な関数。DB を読む部分は loadRoomExamples (下) に分けている (glossaryRanker と同じ分け方)。
+ * この下の選び方は純粋な関数。DB を読む部分は loadRoomExamples (下) に分けている。
  */
 import { pool } from '../db/pool.mts';
 import { logger } from '../utils/logger.mts';

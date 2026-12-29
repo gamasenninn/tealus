@@ -551,7 +551,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           // ★ #564 委譲先の待ち行列でも、委譲を頼んだ人を持たせる (積んだ処理は別の流れから呼ばれる)
           await enqueueForRoom(targetRoomId, withCurrentRequester(async () => {
             if (useDeepCodex) {
-              out = await processDeepCodex({ roomId: targetRoomId, preamble: DELEGATION_NO_POST, prompt: buildDeepPrompt(targetRoomId, userPrompt), workspacePath: tctx.workspace_path, agentId, sessionId: tctx.session_id, suppressAutoPost: true });   // ★ 委譲の決まりは部屋の指示より前 (2026-10-29)
+              out = await processDeepCodex({ roomId: targetRoomId, preamble: DELEGATION_NO_POST, prompt: buildDeepPrompt(targetRoomId, userPrompt), workspacePath: tctx.workspace_path, agentId, suppressAutoPost: true });   // ★ 委譲の決まりは部屋の指示より前 (2026-10-29)
             } else {
               out = await processLightV2({ roomId: targetRoomId, prompt: DELEGATION_NO_POST + buildLightPrompt(targetRoomId, userPrompt), workspacePath: tctx.workspace_path, suppressAutoPost: true });
             }
@@ -575,7 +575,7 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
           // ★ #439 Step 2: ここだけ buildDeepPrompt を通らず素の prompt で走っていた
           //   (2026-06-15 に synthesize を新設したときの取り残し。判定 = 忘れ)。
           //   ★★ Light v2 分岐は agent が自分で読むので付けない (付けると二重になる)。
-          return processDeepCodex({ roomId, preamble: DELEGATION_NO_POST, prompt: buildSynthDeepPrompt(synthPrompt), workspacePath: octx.workspace_path, agentId, sessionId: octx.session_id, suppressAutoPost: true });
+          return processDeepCodex({ roomId, preamble: DELEGATION_NO_POST, prompt: buildSynthDeepPrompt(synthPrompt), workspacePath: octx.workspace_path, agentId, suppressAutoPost: true });
         }
         return processLightV2({ roomId, prompt: DELEGATION_NO_POST + synthPrompt, workspacePath: octx.workspace_path, suppressAutoPost: true });
       };
@@ -683,7 +683,6 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
             prompt: deepPrompt,
             workspacePath: context.workspace_path,
             agentId,
-            sessionId: context.session_id,
           });
         } else {
           await processDeep({
@@ -691,7 +690,6 @@ async function _dispatch({ message, room, agentId, agentName }: DispatchParams):
             prompt: deepPrompt,
             workspacePath: context.workspace_path,
             agentId,
-            sessionId: context.session_id,
           });
         }
       } finally {

@@ -101,7 +101,7 @@ export function matchCanon(text: string, entry: CanonEntry, minLen = 2): CanonMa
     for (let i = 0; i < n.length; i++) {
       const dropped = n.slice(0, i) + n.slice(i + 1);
       // ★★★★ 落としたあとも 3 字以上あること。★ 2 字まで許すと **敬称に当たる** ——
-      //   読み `さんべ` から 1 字落とすと `さん` になり、「サンペさんが」の敬称に当たった
+      //   読み `さんだ` (架空の例) から 1 字落とすと `さん` になり、「サンダさんが」の敬称に当たった
       //   (2026-09-15 にテストで捕まえた。実データに当てる前に出た)。
       if (dropped.length >= NEAR_MIN_LEN && hay.includes(dropped)) {
         return { kind: 'near', surface: s };

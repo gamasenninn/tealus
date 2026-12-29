@@ -35,7 +35,7 @@ import { DEFAULT_ROLE_ALIASES } from '../../../shared/roleAliases.mts';
  * server 側の organon 補正段は同じ辞書を「転写ブレ例」として渡し、フルネーム展開のガードを
  * 持つため過補正が出ていない (文字起こし 434 便で 0 件)。差は文面だけだったので、ここも揃える。
  *
- * 役職語リストは server/glossaryRanker.mts (#326、2026-07-03) を再利用する。同じ現象
+ * 役職語リストは shared/roleAliases.mts (#326、2026-07-03。もとは本体の glossaryRanker、12-30 に消した) を再利用する。同じ現象
  * (person entry が役職言及で過剰 hot 化) を 3 か月前に特定して作られたもので、複製しない。
  */
 const ROLE_ALIAS_SET = new Set<string>(DEFAULT_ROLE_ALIASES);

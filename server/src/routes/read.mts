@@ -54,7 +54,7 @@ router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Re
   }
 
   try {
-    // ★ #483 この部屋のメッセージだけ (socket の message:read と同じ)。ID の形でないものは捨てる (500 にしない)
+    // ★ #483 この部屋のメッセージだけ。ID の形でないものは捨てる (500 にしない)
     const latestMsg = await pool.query<{ id: string; created_at: Date }>(
       `SELECT id, created_at FROM messages
        WHERE id = ANY($1::uuid[]) AND room_id = $2
@@ -66,7 +66,7 @@ router.post('/', requireMemberOrAnnouncementReader, async (req: Request, res: Re
 
     let moved = false;
     if (latestMsg.rows.length > 0) {
-      // ★ 部屋を開いている人の「既読 N」へ (socket の message:read と同じ。ホームで読んだお知らせが投稿者の画面で動かなかった)
+      // ★ 部屋を開いている人の「既読 N」へ (ホームで読んだお知らせが投稿者の画面で動かなかった)
       // ★ 改善ループ 142 (承認 6): 配るのは既読の位置が動いた範囲の投稿だけ (送られた ID を全部ではない)。
       //   動かなければ配らない。画面は一番新しい 1 件だけを送ってくる
       moved = await markReadAndBroadcast(String(roomId), userId, latestMsg.rows[0].id, latestMsg.rows[0].created_at, {

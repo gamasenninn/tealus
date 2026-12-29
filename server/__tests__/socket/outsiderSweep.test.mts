@@ -83,7 +83,7 @@ describe('socket の部外者の総当たり', () => {
   });
 
   it('集めた操作が足りている (★ 0 件で素通りしない)', () => {
-    expect(events).toEqual(expect.arrayContaining(['call:start', 'call:end', 'call:reject', 'message:read', 'message:send', 'typing:start', 'room:join']));
+    expect(events).toEqual(expect.arrayContaining(['call:start', 'call:end', 'call:reject', 'message:send', 'typing:start', 'room:join']));
   });
 
   it('★ どの操作も、部外者は部屋 B に通知を起こさず・書き込まず・接続も落ちない', async () => {

@@ -38,7 +38,7 @@ jest.mock('../../src/services/webhook.mts', () => {
   const actual = jest.requireActual('../../src/services/webhook.mts');
   return { ...actual, fireWebhooks: jest.fn((event: string) => { if (event === 'message.created') calls.push('webhook'); }) };
 });
-// ★ #650 ⑤ CC ブリッジの受け付け (docs/14 §4)。呼ばれたかだけを見る (中で CC_INTAKE を見るので、テストでは何も書かない)
+// ★ #650 ⑤ CC ブリッジの受け付け (docs/14 §4)。呼ばれたかだけを見る (受け箱に書くのは ccIntake の試しで見る)
 jest.mock('../../src/services/cc/ccIntake.mts', () => {
   const actual = jest.requireActual('../../src/services/cc/ccIntake.mts');
   return { ...actual, ccIntakeCreated: jest.fn(async () => { calls.push('cc'); return []; }) };

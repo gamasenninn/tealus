@@ -60,14 +60,7 @@ describe('#532 既読で、同じ人の全端末に unread:changed', () => {
     expect(got).toEqual([{ room_id: roomId }]);
   });
 
-  it('★★ socket で既読にしても、自分の別の端末に届く', async () => {
-    const pc = await connect(me.token);
-    const phone = await connect(me.token);
-    const got = events(pc);
-    phone.emit('message:read', { room_id: roomId, message_ids: [msgId] });
-    await until(() => got.length > 0);
-    expect(got).toEqual([{ room_id: roomId }]);
-  });
+  // ★ 12-30 #701: 「socket で既読にしても届く」は消した (socket の既読の受け口を消した。既読は REST だけ)
 
   it('★ 「すべて既読」でも届く', async () => {
     const pc = await connect(me.token);

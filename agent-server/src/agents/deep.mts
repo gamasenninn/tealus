@@ -14,7 +14,6 @@ import { logger } from '../lib/logger.mts';
 import { promptForLog } from '../lib/promptText.mts';
 import { agentChildEnv, tealusMcpToolEnv } from '../lib/childEnv.mts';
 import * as botApi from '../lib/botApi.mts';
-import { updateContext } from '../context/sessionManager.mts';
 import * as deepRegistry from './deepRegistry.mts';
 import type { DeepProcess } from './deepRegistry.mts';
 import { tealusApiUrlForCurrentRequester } from '../lib/requesterContext.mts';
@@ -99,7 +98,8 @@ export function createDeepMcpConfig(workspacePath: string, roomId: string): stri
 /**
  * claude -p の引数を構築
  */
-export function buildClaudeArgs({ workspacePath, sessionId }: { workspacePath: string; sessionId?: string }): string[] {
+export function buildClaudeArgs({ workspacePath }: { workspacePath: string }): string[] {
+  // ★ 12-30 #701: 会話の続き (--resume と agent_contexts.session_id) は書く所が無く死んでいたので消した (列は残す)
   // ★ --strict-mcp-config (改善ループ 13 回目): 作業場所 (AI が書ける場所) の .mcp.json やその人の設定の MCP を読ませない。
   //   --dangerously-skip-permissions なので確認も出ない。本体班が組み立てた設定 (--mcp-config) だけを使う
   const args = ['-p', '-', '--dangerously-skip-permissions', '--strict-mcp-config'];
@@ -118,10 +118,6 @@ export function buildClaudeArgs({ workspacePath, sessionId }: { workspacePath: s
     args.push('--append-system-prompt-file', roomConfigPath(workspacePath, 'CLAUDE.md'));
   }
 
-  if (sessionId) {
-    args.push('--resume', sessionId);
-  }
-
   return args;
 }
 
@@ -130,7 +126,6 @@ export interface ProcessDeepArgs {
   prompt: string;
   workspacePath: string;
   agentId?: string;
-  sessionId?: string;
 }
 
 /**
@@ -149,12 +144,12 @@ export function deepChildEnv(workspacePath: string, source: NodeJS.ProcessEnv = 
   return { ...env, HOME: workspacePath };
 }
 
-export async function processDeep({ roomId, prompt, workspacePath, agentId, sessionId }: ProcessDeepArgs): Promise<void> {
+export async function processDeep({ roomId, prompt, workspacePath, agentId }: ProcessDeepArgs): Promise<void> {
   return new Promise((resolve) => {
     // MCP 設定を動的生成（Tealus MCP + ルーム固有 MCP）
     createDeepMcpConfig(workspacePath, roomId);
 
-    const args = buildClaudeArgs({ workspacePath, sessionId });
+    const args = buildClaudeArgs({ workspacePath });
 
     logger.info(`Deep Agent starting: claude ${args.join(' ').slice(0, 100)}...`);
     logger.debug(`Deep Agent full prompt (${prompt.length} 字):\n${promptForLog(prompt)}`);   // 末尾の言葉の表は字数だけ (改善ループ 151)

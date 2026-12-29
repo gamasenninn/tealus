@@ -705,7 +705,6 @@ Bot ユーザー JWT で認証。agent-server や外部 CLI（`scripts/tealus-cl
 
 | メソッド | パス | 説明 |
 |----------|------|------|
-| GET | /api/admin/rooms | 全ルーム一覧（管理者俯瞰用） |
 | GET | /api/admin/agent-stats | エージェント実行統計 |
 | GET | /api/admin/agent-logs | エージェント実行ログ |
 | GET | /api/admin/agent-logs/:id/context | 個別実行のコンテキスト |
@@ -786,7 +785,7 @@ Bot 用ユーザーアカウント（管理者で作成）の認証情報を渡�
 | message:updated | server → client | メッセージ編集通知 |
 | message:published | server → client | 下書き公開通知 |
 | message:deleted | server → client | メッセージ削除通知 |
-| message:read | 双方向 | 既読通知 |
+| message:read | server → client | 既読通知 (「既読 N」。既読を付けるのは REST `POST /api/rooms/:id/read`) |
 | message:reaction | server → client | リアクション更新 |
 | link:preview | server → client | リンクプレビュー結果 |
 

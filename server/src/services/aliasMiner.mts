@@ -288,7 +288,7 @@ export function buildMergeCandidates(aggregated: AggregatedAlias[], existingVoca
 // 「どこが変わったか」を汎用に探すのでなく、「この既知 term は元テキストのどこから来たか」を
 // 逆に引く。人間版 (new) 中の既知 term を見つけ、LCS 整列で AI版 (old) 側の対応スパンを読む
 // = それが崩れ (garble)。char-LCS の block 方式が「崩れと正解が文字を共有すると差分が収縮して
-// term を含まなくなる」盲点 (ママ→ガマ 等) を、term に錨を打つことで構造的に回避する。
+// term を含まなくなる」盲点 (架空の例: ハマ→タマ 等) を、term に錨を打つことで構造的に回避する。
 // 「○○さん」の "さん" が右アンカーとなり「その手前は名前」という意味的足場を与える。
 // extractAliases(LLM) の代替 = 無料・決定論・organon非依存 (Tealus単体で回る)。
 

@@ -1,6 +1,5 @@
 import { getIo } from '../io-registry.mts';
 import { announceMessageTags } from '../services/tagAnnounce.mts';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -41,10 +40,6 @@ import { LIVE_TAG_USES_JOIN, listTagUsage } from '../services/tagRepo.mts';
 import type { MediaRow, MessageRow } from '../types.mts';
 import { parseLimit, parseOffset } from '../utils/queryLimit.mts';
 import { getLatestTranscription, latestTranscriptionLateral } from '../services/transcriptionLatest.mts';
-
-// app.js (CJS) は routes 側を require するため、ここから top-level import すると循環参照になる。
-// 元コード同様に handler 実行時の lazy require で io を取得する (app.js の TS 化時に更新)。
-const require = createRequire(import.meta.url);
 
 export const router = express.Router();
 

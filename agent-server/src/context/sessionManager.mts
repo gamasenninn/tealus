@@ -13,11 +13,7 @@ import { errorText } from '../lib/logFormat.mts';
 export interface AgentContextRow {
   agent_id: string;
   room_id: string;
-  // DB 上は nullable だが、consumer (agents/deep.mts 等の processDeep/processDeepCodex) は
-  // `sessionId?: string` (undefined のみ) を期待するため undefined 側に寄せる。
-  // 実行時に SQL NULL が入っても、呼び出し側は truthy チェックのみで null/undefined を
-  // 同一視するため挙動に影響しない。
-  session_id?: string;
+  // ★ 12-30 #701: 列 session_id は DB に残るが (SELECT * で行に入る)、読む所・書く所はもう無い (会話の続き --resume を消した)
   workspace_path: string;
   status?: string;
   last_interaction_at?: Date;
@@ -84,39 +80,6 @@ export async function updateStatus(agentId: string, roomId: string, status: stri
   await pool.query(
     'UPDATE agent_contexts SET status = $1, last_interaction_at = NOW() WHERE agent_id = $2 AND room_id = $3',
     [status, agentId, roomId]
-  );
-}
-
-export interface ContextUpdates {
-  session_id?: string | null;
-  workspace_path?: string;
-}
-
-/**
- * コンテキストの各フィールドを更新
- */
-export async function updateContext(agentId: string, roomId: string, updates: ContextUpdates): Promise<void> {
-  const fields: string[] = [];
-  const values: unknown[] = [];
-  let paramIndex = 1;
-
-  if (updates.session_id !== undefined) {
-    fields.push(`session_id = $${paramIndex++}`);
-    values.push(updates.session_id);
-  }
-  if (updates.workspace_path !== undefined) {
-    fields.push(`workspace_path = $${paramIndex++}`);
-    values.push(updates.workspace_path);
-  }
-
-  if (fields.length === 0) return;
-
-  fields.push(`last_interaction_at = NOW()`);
-  values.push(agentId, roomId);
-
-  await pool.query(
-    `UPDATE agent_contexts SET ${fields.join(', ')} WHERE agent_id = $${paramIndex++} AND room_id = $${paramIndex}`,
-    values
   );
 }
 

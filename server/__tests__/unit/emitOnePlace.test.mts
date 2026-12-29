@@ -13,8 +13,8 @@ const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: tr
 
 /** event → 配ってよいファイル (src からの道) */
 const ONE_PLACE: Record<string, string[]> = {
-  // 部屋全員へは services/readCounts。socket の口は「自分を除く」ので自分で配る
-  'message:read': ['services/readCounts.mts', 'socket/handlers/read.mts'],
+  // 部屋全員へは services/readCounts (socket の既読の受け口は 12-30 に消した #701)
+  'message:read': ['services/readCounts.mts'],
   // 退会の知らせと、端末をその部屋の配信から抜くのは対 (services/memberEvents)
   'member:removed': ['services/memberEvents.mts'],
 };

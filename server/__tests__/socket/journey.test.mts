@@ -88,9 +88,10 @@ describe('端から端の 1 本 (ログイン → 投稿 → 届く → 既読)'
     // 5. B の一覧で未読 1
     expect(await unreadOf(b.token, roomId)).toBe(1);
 
-    // 6. B が読む → A に「既読 1」が届く
+    // 6. B が読む → A に「既読 1」が届く (画面と同じ REST の既読。socket の message:read の受け口は 12-30 に消した #701)
     const readBack = next<{ room_id: string; read_counts: Record<string, number> }>(sa, 'message:read');
-    sb.emit('message:read', { room_id: roomId, message_ids: [msg.id] });
+    const readRes = await request(app).post(`/api/rooms/${roomId}/read`).set('Authorization', `Bearer ${b.token}`).send({ message_ids: [msg.id] });
+    expect(readRes.status).toBe(200);
     const rc = await readBack;
     expect(rc.room_id).toBe(roomId);
     expect(rc.read_counts[msg.id]).toBe(1);

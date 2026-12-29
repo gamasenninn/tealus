@@ -202,7 +202,7 @@ async function sendPushToRoomMembers__inner(
 export async function deactivateStaleSubscriptions(days: number): Promise<number> {
   if (!Number.isFinite(days) || days <= 0) return 0;   // ★ 壊れた設定で全部外さない
   // ★ その人のいちばん新しい有効な宛先は外さない (2026-10-27 小野さん判断)。古い版の画面は送り直さないので、毎日使っている人
-  //   (西村さん) の唯一の宛先まで外していた (14 日で 1,483 回送り、失敗 0)。置き去りの宛先は、新しい宛先がある人の古い方
+  //   (ある利用者) の唯一の宛先まで外していた (14 日で 1,483 回送り、失敗 0)。置き去りの宛先は、新しい宛先がある人の古い方
   const { rowCount } = await pool.query(
     `UPDATE push_subscriptions SET is_active = false, updated_at = now()
       WHERE is_active AND updated_at < now() - make_interval(days => $1)

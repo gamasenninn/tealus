@@ -1,6 +1,6 @@
 /**
  * socket の操作はその部屋のメンバーだけ (2026-09-30)
- * ★ 通話の開始・終了・拒否、既読、入力中。どれも以前は部屋の ID だけで動いた
+ * ★ 通話の開始・終了・拒否、既読 (socket の口は 12-30 に消した)、入力中。どれも以前は部屋の ID だけで動いた
  * ★ 各項に「メンバーなら動く」を並べて置く (何もしなくても「動かない」が通る形にしないため)
  */
 const mockSend = jest.fn();
@@ -239,10 +239,8 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
   });
 
   describe('message:read', () => {
-    const cursor = async (roomId: string, userId: string) =>
-      (await getTestPool().query('SELECT 1 FROM room_read_cursors WHERE room_id = $1 AND user_id = $2', [roomId, userId])).rows.length;
-
-    it('メンバーなら既読位置が進む', async () => {
+    // ★ 12-30 #701: socket の既読の受け口は消した (画面は 10-30 から REST、本番 15 日で 0 回)。送られても既読位置は進まない
+    it('★ socket で message:read を送っても既読位置は進まない (受け口は無い。既読は REST だけ)', async () => {
       const sa = await connect(a.token, [dmId]);
       const sb = await connect(b.token, [dmId]);
       sa.emit('message:send', { room_id: dmId, content: 'こんにちは' });
@@ -250,29 +248,9 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
       const msgId = await firstTextId(dmId);
       sb.emit('message:read', { room_id: dmId, message_ids: [msgId] });
       await settle();
-      expect(await cursor(dmId, b.id)).toBe(1);
-    });
-
-    it('★ メンバーでなければ既読位置を書かない (既読数も増えない)', async () => {
-      const sa = await connect(a.token, [dmId]);
-      sa.emit('message:send', { room_id: dmId, content: 'こんにちは' });
-      await settle();
-      const msgId = await firstTextId(dmId);
-      const sc = await connect(c.token);
-      sc.emit('message:read', { room_id: dmId, message_ids: [msgId] });
-      await settle();
-      expect(await cursor(dmId, c.id)).toBe(0);
-    });
-
-    it('★ 別の部屋のメッセージでは、この部屋の既読位置を進めない', async () => {
-      const sc = await connect(c.token, [otherId]);
-      sc.emit('message:send', { room_id: otherId, content: 'Cの部屋の投稿' });
-      await settle();
-      const foreignId = await firstTextId(otherId);
-      const sa = await connect(a.token, [dmId]);
-      sa.emit('message:read', { room_id: dmId, message_ids: [foreignId] });
-      await settle();
-      expect(await cursor(dmId, a.id)).toBe(0);
+      const rows = await getTestPool().query('SELECT 1 FROM room_read_cursors WHERE room_id = $1 AND user_id = $2', [dmId, b.id]);
+      expect(rows.rows).toHaveLength(0);
+      expect(sb.connected).toBe(true);
     });
   });
 

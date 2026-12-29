@@ -38,7 +38,7 @@ jest.mock('node:fs', () => ({
 
 import pg from 'pg';
 const mockQuery = (pg.Pool as unknown as { __mockQuery: jest.Mock }).__mockQuery;
-import { getOrCreateContext, updateContext, updateStatus } from '../../src/context/sessionManager.mts';
+import { getOrCreateContext, updateStatus } from '../../src/context/sessionManager.mts';
 
 describe('SessionManager', () => {
   beforeEach(() => {
@@ -90,23 +90,6 @@ describe('SessionManager', () => {
         expect.stringContaining('UPDATE'),
         expect.arrayContaining(['processing', 'agent1', 'room1'])
       );
-    });
-  });
-
-  describe('updateContext', () => {
-    test('session_idを更新する', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{}] });
-
-      await updateContext('agent1', 'room1', { session_id: 'sess123' });
-      expect(mockQuery).toHaveBeenCalledWith(
-        expect.stringContaining('session_id'),
-        expect.arrayContaining(['sess123'])
-      );
-    });
-
-    test('更新項目がない場合はクエリを実行しない', async () => {
-      await updateContext('agent1', 'room1', {});
-      expect(mockQuery).not.toHaveBeenCalled();
     });
   });
 });

@@ -215,7 +215,7 @@ async function transcribeMessage__inner(
 
     // Bug 2 fix: 短い raw_text の AI 整形 skip (#269 follow-up、5/12 user 発見)
     // AI 整形 (gpt-4o-mini) が短い / 断片的な raw_text を「意味なし」と判断して
-    // 空文字を返してしまう挙動が観測された。例: "松さん、松です。" → ""
+    // 空文字を返してしまう挙動が観測された。例 (架空): "甲さん、乙です。" → ""
     // 短い raw_text は raw_text そのまま formatted_text として採用、AI 整形 skip。
     const MIN_FORMATTING_LENGTH = 10;
     if (!rawText) {

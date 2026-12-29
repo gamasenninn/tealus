@@ -48,9 +48,9 @@ describe('advanceReadCursor', () => {
     expect(await cursor()).toBe(b.id);
   });
 
-  it('★ 既読を進める 4 か所は、すべてこの関数を使う (同じ SQL を手で写さない)', () => {
+  it('★ 既読を進める 3 か所は、すべてこの関数を使う (同じ SQL を手で写さない。socket の口は 12-30 に消した)', () => {
     const SRC = path.join(import.meta.dirname, '../../src');
-    for (const rel of ['routes/read.mts', 'routes/bot.mts', 'socket/handlers/read.mts']) {
+    for (const rel of ['routes/read.mts', 'routes/bot.mts']) {
       const text = fs.readFileSync(path.join(SRC, rel), 'utf8');
       expect([rel, /INSERT INTO room_read_cursors/.test(text)]).toEqual([rel, false]);
       // ★ 改善ループ 142: 画面の既読・socket の既読は、位置が動いた範囲も返す包み (advanceReadCursorAndListChanged) を通す。中で同じ関数を呼ぶ

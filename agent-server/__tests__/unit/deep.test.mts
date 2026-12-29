@@ -12,7 +12,6 @@ jest.mock('../../src/lib/botApi.mts', () => ({
 }));
 
 jest.mock('../../src/context/sessionManager.mts', () => ({
-  updateContext: jest.fn(),
   updateStatus: jest.fn(),
 }));
 
@@ -87,16 +86,6 @@ describe('Deep Agent', () => {
       expect(args).toContain('-');
     });
 
-    test('session_id がある場合は --resume を追加', () => {
-      const args = buildClaudeArgs({
-        workspacePath: TEST_WORKSPACE,
-        sessionId: 'sess-123',
-      });
-
-      expect(args).toContain('--resume');
-      expect(args).toContain('sess-123');
-    });
-
     // ★ 改善ループ 13 回目: claude は作業場所 (cwd = AI が書ける場所) の .mcp.json やその人の設定の MCP も読む。
     //   --dangerously-skip-permissions なので確認も出ない。本体班が組み立てた設定 (--mcp-config) だけを使わせる
     test('★ --strict-mcp-config を付ける (組み立てた MCP の設定だけを使う)', () => {
@@ -104,7 +93,8 @@ describe('Deep Agent', () => {
       expect(args).toContain('--strict-mcp-config');
     });
 
-    test('session_id がない場合は --resume なし', () => {
+    // ★ 12-30 #701: 会話の続き (--resume) は消した (書く所が無く死んでいた)
+    test('--resume は付けない', () => {
       const args = buildClaudeArgs({
         workspacePath: TEST_WORKSPACE,
       });
@@ -147,7 +137,6 @@ describe('Deep Agent', () => {
         prompt: 'レポートを作成して',
         workspacePath: TEST_WORKSPACE,
         agentId: 'agent1',
-        sessionId: null,
       } as unknown as Parameters<typeof processDeep>[0]);
 
       expect(mockSpawn).toHaveBeenCalledWith(
@@ -175,7 +164,7 @@ describe('Deep Agent', () => {
       });
       mockSpawn.mockReturnValueOnce(mockProcess);
       try {
-        await processDeep({ roomId: 'room1', prompt: 'x', workspacePath: TEST_WORKSPACE, agentId: 'agent1', sessionId: null } as unknown as Parameters<typeof processDeep>[0]);
+        await processDeep({ roomId: 'room1', prompt: 'x', workspacePath: TEST_WORKSPACE, agentId: 'agent1' } as unknown as Parameters<typeof processDeep>[0]);
         const env = (mockSpawn.mock.calls.at(-1)![2] as { env: Record<string, string> }).env;
         expect(env.DB_PASSWORD).toBeUndefined();
         expect(env.TEALUS_BOT_PASS).toBeUndefined();
@@ -220,7 +209,6 @@ describe('Deep Agent', () => {
           prompt: 'テスト',
           workspacePath: TEST_WORKSPACE,
           agentId: 'agent1',
-          sessionId: null,
         } as unknown as Parameters<typeof processDeep>[0]);
 
         expect(mockProcess.kill).toHaveBeenCalled();
@@ -261,7 +249,6 @@ describe('Deep Agent', () => {
         prompt: 'テスト',
         workspacePath: TEST_WORKSPACE,
         agentId: 'agent1',
-        sessionId: null,
       } as unknown as Parameters<typeof processDeep>[0]);
 
       // DEEP_TIMEOUT (100ms) 進める → timer callback 発動 (kill, sweep, safety net setTimeout 設定)

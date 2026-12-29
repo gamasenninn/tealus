@@ -89,7 +89,6 @@ beforeEach(async () => {
   await cleanTestDb();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-stream-'));
   process.env.CC_QUEUE_DIR = dir;
-  delete process.env.CC_INTAKE;   // ★ 設定が無くても本体が答える (12-02)
   process.env.CC_STREAM_HEARTBEAT_MS = '80';
   process.env.CC_STREAM_MAX_AGE_MS = '60000';
   _resetLineCounts();
