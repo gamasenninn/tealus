@@ -56,7 +56,6 @@ jest.mock('../../src/config.mts', () => ({
 
 import { processDeep, buildClaudeArgs, deepMcpConfigPath } from '../../src/agents/deep.mts';
 import * as botApi from '../../src/lib/botApi.mts';
-import { spawn } from 'node:child_process';
 
 beforeEach(() => {
   jest.clearAllMocks();

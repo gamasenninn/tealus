@@ -1,4 +1,3 @@
-import { logger } from '../../utils/logger.mts';
 
 /** OpenAI Images API のレスポンス (外部 JSON 境界) */
 interface OpenAIImageResponse {

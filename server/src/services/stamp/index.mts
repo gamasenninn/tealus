@@ -10,8 +10,6 @@ import { MEDIA_ROOT } from '../../middleware/upload.mts';
 export { STAMP_LABELS };
 
 const STAMP_DIR = path.join(MEDIA_ROOT, 'stamps');
-const GRID_COLS = 4;
-const GRID_ROWS = 4;
 const STAMP_WIDTH = 370;
 const STAMP_HEIGHT = 320;
 

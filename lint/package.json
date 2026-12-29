@@ -1,0 +1,17 @@
+{
+  "name": "tealus-lint",
+  "private": true,
+  "type": "module",
+  "description": "server・agent-server・client の lint (ESLint + typescript-eslint)。docs/05 §6。★ 包みの typescript は 7 (JS の口が無い) なので、構文を読むための typescript 6 をここだけに置く",
+  "scripts": {
+    "lint": "node run.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.79.0"
+  }
+}

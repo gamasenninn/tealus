@@ -4,7 +4,6 @@
  * - BotユーザーIDをWebhookハンドラーに登録
  * - 参加中のルーム一覧を取得
  */
-import * as config from '../config.mts';
 import { logger } from '../lib/logger.mts';
 import * as botApi from '../lib/botApi.mts';
 import { registerBotUserId } from '../webhook/handler.mts';

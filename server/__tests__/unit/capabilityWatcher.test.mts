@@ -38,14 +38,6 @@ describe('capabilityWatcher', () => {
   function mockFail() {
     mockFetch.mockRejectedValueOnce(new Error('ECONNREFUSED'));
   }
-  // ping を timeout させる helper
-  function mockTimeout() {
-    mockFetch.mockImplementationOnce(() => new Promise((_, reject) => {
-      // すぐ AbortController.abort() が呼ばれるはず → reject
-      setTimeout(() => reject(new Error('aborted')), 10);
-    }));
-  }
-
   test('初期状態は false (rtc-server 未起動を仮定)', () => {
     expect(getState()).toBe(false);
   });

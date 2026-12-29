@@ -26,7 +26,7 @@ function TagModal({ messageId, onClose, onTagsChanged }: TagModalProps) {
   const [suggestions, setSuggestions] = useState<TagType[]>([]);
   const [recentTags, setRecentTags] = useState<TagType[]>([]);
   const [messageTags, setMessageTags] = useState<MessageTag[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [manageMode, setManageMode] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 

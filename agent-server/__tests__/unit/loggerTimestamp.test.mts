@@ -10,7 +10,7 @@
  *   `ts[11:]` を時刻として読む。ミリ秒を足しても、この 2 つの切り出しは変わらない。
  *   ★★★ 桁を足すときに位置がずれると、見張りが黙って別の日の行を数える。
  */
-import { createLogger, format, transports } from 'winston';
+import { createLogger, format } from 'winston';
 import Transport from 'winston-transport';
 import { LOG_TIMESTAMP_FORMAT } from '../../src/lib/logger.mts';
 

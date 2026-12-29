@@ -11,7 +11,6 @@ import type { Message } from '../../src/types';
 import { holdAudio, releaseAudio } from '../../src/utils/audioExclusive';
 
 let releases = 0;
-let pending: Array<() => void> = [];
 function sentinel() {
   const s = { release: vi.fn(async () => { releases += 1; }), addEventListener: vi.fn() };
   return s as unknown as WakeLockSentinel;
@@ -20,7 +19,7 @@ const flush = async () => { await act(async () => { await Promise.resolve(); awa
 
 describe('useVoiceContinuousPlay の点灯 (改善ループ 144)', () => {
   beforeEach(() => {
-    releases = 0; pending = [];
+    releases = 0;
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: vi.fn(() => Promise.resolve(sentinel())) } });
   });
   afterEach(() => { delete (navigator as unknown as Record<string, unknown>).wakeLock; });

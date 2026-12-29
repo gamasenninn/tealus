@@ -29,7 +29,6 @@ import MessageEditModal from './MessageEditModal';
 import VoiceEditModal from './VoiceEditModal';
 import { isInsideInlineEditor } from '../../utils/inlineEdit';
 import { onOpenSource } from '../../utils/formSource';
-import MediaAudio from '../media/MediaAudio';
 import { audioAttachmentEditorProps } from './audioAttachmentEditor';
 import { editableAudioAttachmentMessages } from '../../utils/voiceNav';
 import EditHistoryModal from './EditHistoryModal';

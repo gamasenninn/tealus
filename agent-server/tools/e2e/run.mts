@@ -45,7 +45,6 @@ if (!dryRun && (!E2E_BOT_ID || !E2E_BOT_PASS || !E2E_ROOM_ID)) {
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function logInfo(msg: string) { console.log(`[E2E ${new Date().toISOString()}] ${msg}`); }
-function logWarn(msg: string) { console.warn(`[E2E WARN ${new Date().toISOString()}] ${msg}`); }
 function logErr(msg: string) { console.error(`[E2E ERR ${new Date().toISOString()}] ${msg}`); }
 
 // ---- Tealus API ----

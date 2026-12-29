@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { useBusy } from '../../hooks/useBusy';
 import { useConfirm } from '../../stores/confirmStore';
-import ContextMenu, { type ContextMenuItem, type ContextMenuState } from '../chat/ContextMenu';
+import ContextMenu, { type ContextMenuState } from '../chat/ContextMenu';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { PortalLink } from '../../types';
 

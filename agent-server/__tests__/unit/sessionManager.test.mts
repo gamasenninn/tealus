@@ -62,7 +62,7 @@ describe('SessionManager', () => {
         rows: [{ id: 'ctx2', agent_id: 'agent1', room_id: 'room2', workspace_path: '/tmp/test-workspaces/agent1/room2', status: 'idle' }],
       });
 
-      const ctx = await getOrCreateContext('agent1', 'room2');
+      await getOrCreateContext('agent1', 'room2');
       expect(mockQuery).toHaveBeenCalledTimes(2);
       expect(mockQuery.mock.calls[1][0]).toContain('INSERT');
     });

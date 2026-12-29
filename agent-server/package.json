@@ -13,6 +13,7 @@
     "test": "jest --runInBand --forceExit",
     "test:watch": "jest --runInBand --watch",
     "typecheck": "tsc --noEmit",
+    "lint": "node ../lint/run.mjs",
     "license-check": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary",
     "license-fail-on-gpl": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --failOn 'GPL;AGPL-1.0;AGPL-3.0'",
     "doctor": "node scripts/doctor.mts",

@@ -53,7 +53,6 @@ jest.mock('../../src/context/sessionManager.mts', () => ({
 }));
 
 // Router はルールベースのみ使用（LLM はモック）
-const mockLLMClassify = jest.fn().mockResolvedValue({ tier: 'light', prompt: 'test' });
 jest.mock('openai', () => {
   return jest.fn().mockImplementation(() => ({
     chat: {
@@ -82,7 +81,6 @@ jest.mock('../../src/memory/fileMemory.mts', () => ({
 }));
 
 // fs モック: room_settings.json の存在をコントロール
-const actualFs = jest.requireActual('fs');
 let mockRoomSettings: Record<string, unknown> | null = null;
 jest.mock('node:fs', () => {
   const original = jest.requireActual('fs');

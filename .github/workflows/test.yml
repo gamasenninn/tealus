@@ -339,8 +339,11 @@ jobs:
       - name: Upgrade walk from the previous tag (migrate + seed rows + boot)
         run: node scripts/upgradeWalk.mts --boot
 
-  # ★ 画面の端から端のテスト (2026-12-03、再評価の 2 の続き。e2e/README.md)。本物のブラウザ (Chrome 系) でログイン → 投稿 → 別の人に届く → 既読。
-  #   本体は e2e/start-server.mts が使い捨ての DB (名前が e2e で始まるものだけ) で起こす。★ まだ必須のチェックには入れていない
+  # ★ 画面の端から端のテスト (2026-12-03、再評価の 2 の続き。e2e/README.md)。本物のブラウザ (Chrome 系) で
+  #   ログイン → 投稿 → 別の人に届く → 既読 / 画面で部屋を作ってメンバーを足す / 一般の利用者は管理画面に入れない (12-30 に 3 本に、#701)。
+  #   本体は e2e/start-server.mts が使い捨ての DB (名前が e2e で始まるものだけ) で起こす。
+  #   ★ 2026-12-30 から必須のチェックの候補 (.github/branch-protection.json に足した。GitHub の設定に入れるのは枝 ci で緑を見てから)。
+  #     落ちたら trace (test-results/) と報告を artifact に残す (npx playwright show-trace で開ける)
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20   # 固まった job を止める (12-03 に npm ci が固まり、1 本が 6 時間走った。ふだんは長くて 11 分)
@@ -399,8 +402,137 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-report
+          name: e2e-trace
           path: |
             e2e/playwright-report/
             e2e/test-results/
           retention-days: 7
+
+  # ★ lint (全体監査 2026-12-29 の 18、#701)。決まりは lint/base.mjs (今のコードで 0 件の最小の決まり)。
+  #   eslint は lint/ の包みにだけ入れる (包みの typescript 7 には JS の口が無いので、構文を読む typescript 6 をそこに置く)。型を使う lint はしない
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: lint/package-lock.json
+
+      - name: Install lint tools
+        working-directory: lint
+        run: npm ci
+
+      - name: Lint server
+        working-directory: server
+        run: npm run lint
+
+      - name: Lint agent-server
+        working-directory: agent-server
+        run: npm run lint
+
+      - name: Lint client
+        working-directory: client
+        run: npm run lint
+
+  # ★ migration の中身の印と DB の今の形の写し (全体監査 2026-12-29 の 19、#701)。DB の台帳 (本番の表) は変えない。
+  #   ① 前からある migration の中身が変わっていない (server/src/db/migrations/CHECKSUMS。新しいファイルは npm run migrations:lock で足す)
+  #   ② server/schema.sql が「空の DB に migration を全部流した形」と食い違っていない (作り直しは npm run schema:dump)。
+  #      pg_dump は postgres のコンテナの中のものを使う (版で出力が揺れるので、手元も CI も postgres:16-alpine にそろえる)
+  schema-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: schema
+          POSTGRES_PASSWORD: schema-ci
+          POSTGRES_DB: schema_check
+        ports:
+          - 5441:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Migration checksums are unchanged
+        working-directory: server
+        run: npm run migrations:check
+
+      - name: server/schema.sql matches the migrations
+        working-directory: server
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5441
+          DB_NAME: schema_check
+          DB_USER: schema
+          DB_PASSWORD: schema-ci
+        run: npm run schema:check -- --docker ${{ job.services.postgres.id }}
+
+  # ★ Docker のイメージが作れるか (全体監査 2026-12-29 の 17、#701)。作るだけで push しない。
+  #   rtc-server は 05-04〜12-15 の 7 か月作れなかった (postinstall がソースより先に走っていた)。docker build をする所がどこにも無く気づけなかった。
+  #   paths で絞らず毎回作る。重い段 (npm ci・mediasoup・apt) は buildx の gha キャッシュで使い回す
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server          # client と dashboard のビルドもこの中 (多段)
+            context: .
+            file: server/Dockerfile
+          - name: agent-server
+            context: .
+            file: agent-server/Dockerfile
+          - name: rtc-server
+            context: .
+            file: rtc-server/Dockerfile
+          - name: lh-box          # LH のシェルの箱 (docs/18 §4.8)。agent-server が docker run で使う
+            context: agent-server/lh-box
+            file: agent-server/lh-box/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build ${{ matrix.name }} (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          tags: tealus-ci-check-${{ matrix.name }}:ci
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # ★ docker-build の 4 本の結果を 1 本にまとめる (server-test-all と同じ形。main の保護が必須にするのはこの 1 本)
+  docker-build-all:
+    if: always()
+    needs: docker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All docker-build images were built
+        run: |
+          echo "docker-build: ${{ needs.docker-build.result }}"
+          test "${{ needs.docker-build.result }}" = "success"

@@ -7,27 +7,9 @@
  *   画面のコード (client) まで通ったかを見る (一覧の同期・既読の表示は画面の側で壊れることがある)
  * ★ 通さないもの: 音声・通話・プッシュ・LINE・AI・iPhone の Safari (README)
  */
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { A, B, C, BASE } from '../accounts.ts';
-
-const PHONE = { viewport: { width: 420, height: 860 } };
-
-async function loginOnScreen(browser: Browser, u: { login_id: string; password: string }): Promise<Page> {
-  const ctx = await browser.newContext(PHONE);
-  const page = await ctx.newPage();
-  await page.goto('/login');
-  await page.fill('#login_id', u.login_id);
-  await page.fill('input[type=password]', u.password);
-  await page.locator('form').evaluate((f: HTMLFormElement) => f.requestSubmit());
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'));
-  return page;
-}
-
-async function apiToken(u: { login_id: string; password: string }): Promise<{ token: string; id: string }> {
-  const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(u) });
-  const j = await r.json();
-  return { token: j.token, id: j.user.id };
-}
+import { loginOnScreen, apiToken } from '../helpers.ts';
 
 test('★ 2 人が部屋で話し、既読が送った人に返る。部屋の外の人には見えない', async ({ browser }) => {
   // 部屋は A が作り、B を入れる (部屋を作る画面は今回の範囲外なので口で作る)

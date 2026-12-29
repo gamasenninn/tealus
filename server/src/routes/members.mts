@@ -1,7 +1,6 @@
 import { getIo } from '../io-registry.mts';
 import express from 'express';
 import type { Request, Response } from 'express';
-import type { Server } from 'socket.io';
 import { logger } from '../utils/logger.mts';
 import * as E from '../constants/errors.mts';
 import { pool } from '../db/pool.mts';

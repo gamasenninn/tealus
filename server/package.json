@@ -17,10 +17,15 @@
     "test:rls": "node scripts/test-rls.mjs",
     "test:watch": "jest --runInBand --watch",
     "migrate": "node src/db/migrate.mts",
+    "migrations:lock": "node scripts/migrationsLock.mts",
+    "migrations:check": "node scripts/migrationsLock.mts --check",
+    "schema:dump": "node scripts/schemaDump.mts",
+    "schema:check": "node scripts/schemaDump.mts --check",
     "cc-queue:trim": "node scripts/ccQueueTrim.mts",
     "license-check": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary",
     "license-fail-on-gpl": "npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --failOn 'GPL;AGPL-1.0;AGPL-3.0'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "node ../lint/run.mjs"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

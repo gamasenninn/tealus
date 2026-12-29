@@ -18,7 +18,6 @@ import {
   partsFor,
   type KnownGap,
   type PartId,
-  type RouteId,
 } from '../../src/lib/promptKnowledge.mts';
 
 /**

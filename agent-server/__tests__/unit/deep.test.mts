@@ -54,7 +54,6 @@ const mockSpawn = (childProcess as unknown as { __mockSpawn: jest.Mock }).__mock
 import { processDeep, buildClaudeArgs, createDeepMcpConfig } from '../../src/agents/deep.mts';
 import { roomConfigPath, writeRoomConfig } from '../../src/lib/roomConfigPaths.mts';
 import * as botApi from '../../src/lib/botApi.mts';
-import * as sessionManager from '../../src/context/sessionManager.mts';
 import * as deepRegistry from '../../src/agents/deepRegistry.mts';
 import { logger } from '../../src/lib/logger.mts';
 

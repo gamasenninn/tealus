@@ -26,7 +26,6 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
   let b: { id: string; token: string };   // 部屋のメンバー
   let c: { id: string; token: string };   // どちらの部屋にも入っていない
   let dmId: string;      // a と b の DM
-  let otherId: string;   // c だけの部屋
 
   const connect = (token: string, join: string[] = []) => new Promise<ClientSocket>((resolve, reject) => {
     const s = Client(`http://localhost:${port}`, { auth: { token }, transports: ['websocket'] });
@@ -86,7 +85,7 @@ describe('Socket.IO — 部屋の操作はメンバーだけ', () => {
     b = { id: ub.user.id, token: ub.token };
     c = { id: uc.user.id, token: uc.token };
     dmId = (await request(app).post('/api/rooms/direct').set('Authorization', `Bearer ${a.token}`).send({ partner_id: b.id })).body.room.id;
-    otherId = (await request(app).post('/api/rooms').set('Authorization', `Bearer ${c.token}`).send({ name: 'Cの部屋', member_ids: [] })).body.room.id;
+    await request(app).post('/api/rooms').set('Authorization', `Bearer ${c.token}`).send({ name: 'Cの部屋', member_ids: [] });   // c だけの部屋
   });
   afterEach(() => { while (clients.length) clients.pop()!.close(); });
 

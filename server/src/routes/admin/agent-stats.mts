@@ -177,12 +177,6 @@ interface QuestionRow {
   [key: string]: unknown;
 }
 
-/** 音声文字起こし行 */
-interface TranscriptionRow {
-  formatted_text: string | null;
-  raw_text: string | null;
-}
-
 /**
  * GET /api/admin/agent-logs/:id/context
  * Bot 応答の前後コンテキスト（直前のユーザー質問）

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { logger } from '../lib/logger.mts';
 import * as config from '../config.mts';
 import * as botApi from '../lib/botApi.mts';
-import { writeMemory, readMemory } from '../memory/fileMemory.mts';
+import { writeMemory } from '../memory/fileMemory.mts';
 import { getSetting } from '../context/settingsManager.mts';
 import { errorText } from '../lib/logFormat.mts';
 

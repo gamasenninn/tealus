@@ -1,4 +1,3 @@
-import { logger } from '../../utils/logger.mts';
 
 export const STAMP_LABELS: string[] = [
   '了解です', 'おはよう', 'OK!', 'おやすみ',

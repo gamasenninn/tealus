@@ -10,7 +10,6 @@ import { badIdMessage } from '../utils/uuid.mts';
 import { isUuid } from '../utils/uuid.mts';
 import { announceUnreadChanged } from '../services/unreadChanged.mts';
 import { countReads, advanceReadCursor, markReadAndBroadcast, emitReadCounts } from '../services/readCounts.mts';
-import { getIo } from '../io-registry.mts';
 
 export const router = express.Router({ mergeParams: true });
 

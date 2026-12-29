@@ -1,7 +1,7 @@
 /**
  * 12-17 17:00 小野さんの 3 つ: 班の便の色の印・タスクを部屋ごとに・境界をずらせる (docs/19 §3)
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { teamState, isTeamAbnormal, tasksByRoom, type MonitorSummary } from '../src/components/monitor/cardsLogic';

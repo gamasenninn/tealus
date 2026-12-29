@@ -10,6 +10,9 @@ import { useAuthStore } from '../stores/authStore';
 import { api } from '../services/api';
 import { useRoomStore } from '../stores/roomStore';
 import { useCapabilityStore } from '../stores/capabilityStore';
+// ★ lint (2026-12-30、全体監査の 6) で見つけた: 下の connect() の unlockAudio() は、同じ名前の useCallback (この hook の中) に隠れて、
+//   この import を呼んでいない (#562 の「タップの中で共有の音の口を作る」とずれている疑い)。動きは変えずに残す。直すかは判断待ち
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { getSharedAudioContext, unlockAudio } from '../services/audioContext';
 import { waitForSignal } from '../utils/transceiverSignal';
 import { readVoiceVolume } from '../utils/voiceVolume';

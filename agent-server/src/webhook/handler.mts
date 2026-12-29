@@ -11,7 +11,7 @@ import * as botSendThrottle from '../lib/botSendThrottle.mts';
 import { isMentioned } from './mention.mts';
 import { isDroppedWorkNotice } from './droppedWorkNotice.mts';
 import { kickInitRetry, whenAgentReady, isInitInProgress } from '../lib/initGate.mts';
-import type { WebhookPayload, WebhookRoom } from '../types.mts';
+import type { WebhookPayload } from '../types.mts';
 import { errorText } from '../lib/logFormat.mts';
 import { readAloudText } from '../lib/ttsReadSenders.mts';
 import { readRoomTtsSettings } from '../lib/ttsRoom.mts';

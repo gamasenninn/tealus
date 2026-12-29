@@ -1,14 +1,11 @@
-import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Server } from 'socket.io';
 import { io as Client, type Socket as ClientSocket } from 'socket.io-client';
-import express from 'express';
 import request from 'supertest';
 import { setupTestDb, cleanTestDb, closeTestDb } from '../helpers/db.mts';
 import { createTestUser } from '../helpers/auth.mts';
 
 // app.js already calls setupSocketHandlers(io)
-import { app, server as appServer, io } from '../../src/app.mts';
+import { app, server as appServer } from '../../src/app.mts';
 
 interface AuthResponse {
   token: string;

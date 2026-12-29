@@ -24,6 +24,7 @@ cd server       && npx tsc --noEmit && npm test
 cd agent-server && npx tsc --noEmit && npm test
 cd client       && npx tsc --noEmit && npx vitest run
 ```
+★ 2026-12-30 (#701) から CI に lint・schema-check・docker-build・e2e もある (手元なら `npm ci --prefix lint` の後に各包みで `npm run lint`、server で `npm run migrations:check`)。タグの前に枝 ci で全部緑を見る
 
 ### 3. ★ 「外部から見える数字」の差分を洗う
 

@@ -10,7 +10,7 @@ import DictionaryCultivation from './DictionaryCultivation';
 import DeletedMessages from './DeletedMessages';
 import CourierStatus from './CourierStatus';
 import { roleLabel, isAdmin } from '../../utils/permissions';
-import ContextMenu, { type ContextMenuItem, type ContextMenuState } from '../chat/ContextMenu';
+import ContextMenu, { type ContextMenuState } from '../chat/ContextMenu';
 import { ArrowLeft, Pencil, Ban, CheckCircle } from 'lucide-react';
 import type { User } from '../../types';
 import { useConfirm } from '../../stores/confirmStore';

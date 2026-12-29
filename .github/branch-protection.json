@@ -9,7 +9,11 @@
       "courier-test (24)",
       "rtc-server-typecheck (24)",
       "cli-test (24)",
-      "upgrade-walk"
+      "upgrade-walk",
+      "e2e",
+      "lint",
+      "schema-check",
+      "docker-build-all"
     ]
   },
   "enforce_admins": true,

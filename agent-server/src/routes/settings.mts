@@ -5,8 +5,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { logger } from '../lib/logger.mts';
-import { getAllSettings, saveSettings, loadSettings, type AgentSettings } from '../context/settingsManager.mts';
+import { getAllSettings, saveSettings, type AgentSettings } from '../context/settingsManager.mts';
 import * as botApi from '../lib/botApi.mts';
 import * as config from '../config.mts';
 import { invalidateRoomMcp } from '../mcp/roomMcpManager.mts';

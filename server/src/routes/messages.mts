@@ -399,7 +399,6 @@ router.put('/:msgId', async (req: Request, res: Response) => {
 router.get('/:msgId/edits', async (req: Request, res: Response) => {
   const roomId = (req.params as { id: string }).id;
   const { msgId } = req.params;
-  const userId = req.user!.id;
 
   try {
     // メンバーかは router の requireMember が先に確かめている (リファクタリングループ 28 で引き直しを外した)

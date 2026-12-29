@@ -1,15 +1,12 @@
 /**
  * Agent control API — Deep agent の cancel、cc-projects 一覧 など
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import express from 'express';
 import { logger } from '../lib/logger.mts';
 import * as deepRegistry from '../agents/deepRegistry.mts';
 import * as lightRegistry from '../agents/lightRegistry.mts';
 import * as botApi from '../lib/botApi.mts';
 import { getBotIdentity } from '../webhook/handler.mts';
-import { errorText } from '../lib/logFormat.mts';
 
 export const router = express.Router();
 
