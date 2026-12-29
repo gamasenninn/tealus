@@ -80,7 +80,7 @@ export interface RunDeps {
   /** 試験用: 枠を差し替える */
   stageLimits?: StagedLimits;
   /** ★ 12-18 --local: ③ を手元のモデルで。鍵の URL (中継) と借りた道具 (読むだけの dbhub) を渡す */
-  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; onToolCall?: (name: string, args: Record<string, unknown>) => void; onEvent?: (e: LoopEvent) => void; think?: boolean; workspace?: Workspace; roomId?: string; workspacePath?: string; questions?: string[] }) => Promise<LocalRunResult>;
+  runLocal?: (a: { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; knowledge?: boolean; onToolCall?: (name: string, args: Record<string, unknown>) => void; onEvent?: (e: LoopEvent) => void; think?: boolean; workspace?: Workspace; roomId?: string; workspacePath?: string; questions?: string[] }) => Promise<LocalRunResult>;
   /** ① ④ のモデルの口 (道具なし)。--stages のときだけ使う */
   ask: (workingDirectory: string) => Ask;
   recordRoot: string;
@@ -162,7 +162,7 @@ export async function runOnce(args: RunArgs, d: RunDeps, hooks: RunHooks = {}): 
   let local: LocalRunResult | undefined;
   if (args.local) {
     if (!d.runLocal) throw new Error('--local の口がありません');
-    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge, ...(hooks.onToolCall ? { onToolCall: hooks.onToolCall } : {}), ...(hooks.onEvent ? { onEvent: hooks.onEvent } : {}), ...(hooks.think !== undefined ? { think: hooks.think } : {}), ...(hooks.workspace ? { workspace: hooks.workspace } : {}), roomId: args.room, workspacePath, questions: hooks.questions ?? [args.prompt] });
+    local = await d.runLocal({ request: req.prompt, keyUrl: key.url, borrowed: (borrowed?.servers ?? {}) as Record<string, Record<string, unknown>>, dbKnowledge: req.knowledge && req.dbKnowledge, knowledge: req.knowledge, ...(hooks.onToolCall ? { onToolCall: hooks.onToolCall } : {}), ...(hooks.onEvent ? { onEvent: hooks.onEvent } : {}), ...(hooks.think !== undefined ? { think: hooks.think } : {}), ...(hooks.workspace ? { workspace: hooks.workspace } : {}), roomId: args.room, workspacePath, questions: hooks.questions ?? [args.prompt] });
     answer = local.answer;
     for (const s of local.loop.steps) for (const t of s.tools) tools.push({ run: 1, kind: 'local', name: t.name, ok: t.ok });
     if (answer) await output.pushMessage(args.room, answer);

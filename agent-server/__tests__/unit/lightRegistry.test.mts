@@ -165,4 +165,34 @@ describe('lightRegistry', () => {
       expect(lightRegistry.isCancelled('room2')).toBe(false);
     });
   });
+
+  // ★ 12-30 #701 の 5 (docs/18 §4.7): LH の便は止める合図 (AbortController) つき・作業場所のパスなしで登録する
+  describe('止める合図 (LH)', () => {
+    test('cancel で合図が立つ。作業場所のパスが無いので Windows でもプロセスの掃除は起動しない', () => {
+      setPlatform('win32');
+      const ac = new AbortController();
+      lightRegistry.register('room1', { controller: ac });
+
+      expect(lightRegistry.cancel('room1').was_running).toBe(true);
+      expect(ac.signal.aborted).toBe(true);
+      expect(lightRegistry.isCancelled('room1')).toBe(true);
+      expect(mockSpawn).not.toHaveBeenCalled();
+    });
+
+    test('合図を渡して unregister すると、自分の入れ物だけ消す (後から登録された別の便は消さない)', () => {
+      const first = new AbortController();
+      const second = new AbortController();
+      lightRegistry.register('room1', { controller: first });
+      lightRegistry.register('room1', { controller: second });
+
+      lightRegistry.unregister('room1', first);
+      expect(lightRegistry.isRunning('room1')).toBe(true);
+      lightRegistry.cancel('room1');
+      expect(second.signal.aborted).toBe(true);
+      expect(first.signal.aborted).toBe(false);
+
+      lightRegistry.unregister('room1', second);
+      expect(lightRegistry.isRunning('room1')).toBe(false);
+    });
+  });
 });

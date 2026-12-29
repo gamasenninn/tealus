@@ -20,12 +20,16 @@ import { splitMessage } from '../lib/splitMessage.mts';
 import { logger } from '../lib/logger.mts';
 import { assertGpuFree, gpuBusyDir, GpuBusyError, guardPort } from './gpuBusy.mts';
 import type { LightBackendArgs } from '../agents/lightBackendLoader.mts';
+import * as lightRegistry from '../agents/lightRegistry.mts';
+import { LhCancelledError, throwIfCancelled } from './cancel.mts';
 
 export interface RunLocalArgs { request: string; keyUrl: string; borrowed: Record<string, Record<string, unknown>>; dbKnowledge: boolean; /** ★ 12-20 対話の CLI: 道具を呼ぶ前に知らせる */ onToolCall?: (name: string, args: Record<string, unknown>) => void; /** ★ 12-20 対話の CLI: 起動のあいだ使い続ける置き場 (作るのも消すのも呼んだ側、docs/18 §5.4) */ workspace?: import('./shellBox.mts').Workspace;
   /** ★ 12-20 スキル (docs/18 §4.10): 部屋の ID・作業場所・人が書いた問い。どれも引数で受ける (依頼の文から拾わない)。questions が無ければスキルは使わない */
   roomId?: string; workspacePath?: string; questions?: string[];
   /** ★ 12-21 対話の CLI の /debug: ループの途中の知らせ */ onEvent?: (e: import('./localLoop.mts').LoopEvent) => void;
-  /** ★ 12-21 対話の CLI の /think: この依頼だけ考えを入れて聞く (LH_LOCAL_THINK より優先。undefined なら env のまま) */ think?: boolean }
+  /** ★ 12-21 対話の CLI の /think: この依頼だけ考えを入れて聞く (LH_LOCAL_THINK より優先。undefined なら env のまま) */ think?: boolean;
+  /** ★ 12-30 言葉の表が要る依頼か (v2 の knowledge。語彙を読む条件、docs/18 §4.11)。undefined は false */ knowledge?: boolean;
+  /** ★ 12-30 止めるボタンの合図 (docs/18 §4.7)。立ったら LhCancelledError で抜け、答えもファイルも返さない */ signal?: AbortSignal }
 
 /** ★ 12-21 /think: この依頼だけ LH_LOCAL_THINK を上書きした env (undefined ならそのまま。元の env は変えない) */
 export function envWithThink(env: NodeJS.ProcessEnv, think: boolean | undefined): NodeJS.ProcessEnv {
@@ -33,7 +37,7 @@ export function envWithThink(env: NodeJS.ProcessEnv, think: boolean | undefined)
 }
 
 /** 本物の部品をつないで手元の AI に答えさせる (重い部品は呼ぶときだけ読む) */
-export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onToolCall, onEvent, think, workspace, roomId, workspacePath, questions }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
+export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, knowledge, onToolCall, onEvent, think, workspace, roomId, workspacePath, questions, signal }: RunLocalArgs, env: NodeJS.ProcessEnv = process.env): Promise<LocalRunResult> {
   // ★ 12-23 GPU の札 (docs/18 §6.12): Whisper が GPU を使っている間は始めない (待たせずに断る。lh eval は呼ぶ前に待つ)
   assertGpuFree(gpuBusyDir(env), new Date(), (w) => logger.warn(w));
   const config = await import('../config.mts');
@@ -52,11 +56,22 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
   let lastBridge = null as { hiddenImages?: number } | null;   // 閉じた道具のつなぎ (見えない画像の数を読む)
   // ★ 12-18 A: 社内 DB の話なら organon の SQL の手引き (v2 と同じ条件・同じ文。ORGANON_INJECT が OFF なら空)。何を渡すかは表 (promptKnowledge の lhLocal) で決める
   const { loadOrganonPolysemeForPrompt } = await import('../lib/organonContext.mts');
-  const { partsFor } = await import('../lib/promptKnowledge.mts');
+  // ★ 12-30 部屋の指示・記憶・語彙 (docs/18 §4.11、LH_LOCAL_ROOM_KNOWLEDGE=1 のときだけ。既定 OFF は organon だけで今までどおり)。
+  //   何を読むかは表 (partsFor の lhLocal / lhLocalRoom) に聞き、並びと上限は roomKnowledge.mts。渡す先は依頼と同じ手元のモデルの口だけ
+  const { lhKnowledge } = await import('./roomKnowledge.mts');
+  const { readRoomConfig } = await import('../lib/roomConfigPaths.mts');
+  const { loadMemoryForPrompt } = await import('../memory/fileMemory.mts');
+  const { loadVocabForPrompt } = await import('../lib/vocabContext.mts');
+  const lk = lhKnowledge({
+    env, ...(workspacePath ? { workspacePath } : {}), knowledge: knowledge === true, dbKnowledge,
+    load: { roomPrompt: (ws) => readRoomConfig(ws, 'light_prompt.md'), memory: (ws) => loadMemoryForPrompt(ws), organon: () => loadOrganonPolysemeForPrompt(), vocab: () => loadVocabForPrompt() },
+    warn: (m) => logger.warn(m),
+  });
+  if (lk.route === 'lhLocalRoom') logger.info(`[LH] 部屋の知識: ${lk.parts.map((p) => `${p.name}=${p.chars}字${p.cut ? '(切った)' : ''}`).join(' ') || 'なし'}`);
   // ★ 12-19 シェルの箱 (docs/18 §4.8、LH_LOCAL_SHELL=1 のときだけ)。依頼ごとに置き場 (メモリの volume・200MB) を最初の run_python で作り、終わったらファイルを取り出して消す
   const box = env.LH_LOCAL_SHELL === '1' ? await import('./shellBox.mts') : null;
   const ws = box ? (workspace ?? box.newWorkspace()) : null;
-  const state = { ran: 0, removeFailed: false };
+  const state: import('./shellBox.mts').ShellState = { ran: 0, removeFailed: false };
   // ★ 12-20 スキル (docs/18 §4.10、LH_LOCAL_SKILLS=1 のときだけ。測るまで既定 OFF)。読むのは依頼のたび
   const sk = env.LH_LOCAL_SKILLS === '1' && questions?.length ? await import('./skills.mts') : null;
   const skillSet = sk ? sk.loadSkills({ ...(roomId ? { roomId } : {}), ...(workspacePath ? { workspacePath } : {}) }) : null;
@@ -84,9 +99,10 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
       vision: c.vision,   // ★ 12-19 目 (LH_LOCAL_VISION)。★ 12-23 LH_LOCAL_VISION_MODEL があれば画像の便だけ (modelChoice)   // ★ 12-18 部屋の目録の試し (測るまで既定 OFF)
       calculator: env.LH_LOCAL_CALC === '1',   // ★ 12-18 計算の道具の試し (測るまで既定 OFF)
       dbInventory: env.LH_LOCAL_DBINVENTORY === '1',   // ★ 12-18 DB の表と列の一覧の試し (測るまで既定 OFF)
-      ...(dbKnowledge && partsFor('lhLocal').includes('organon') ? { knowledge: loadOrganonPolysemeForPrompt() } : {}),
+      ...(lk.text ? { knowledge: lk.text } : {}),
+      ...(signal ? { signal } : {}),
       // ★ 12-20 案 A: keyUrl を渡すと部屋の添付を /work に置く道具が付く (頼んだ人の鍵の中継で取る)
-      ...(box && ws ? { shell: { ws, state, keyUrl, log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
+      ...(box && ws ? { shell: { ws, state, keyUrl, ...(signal ? { signal } : {}), log: (e) => { try { box.appendShellLog(e); } catch (err) { logger.warn(`[LH] シェルの記録を書けません: ${err instanceof Error ? err.message : String(err)}`); } } } } : {}),
       openBridge: async () => {
         const opened: Array<{ client: Awaited<ReturnType<typeof connectStdio>>; allow: readonly string[] }> = [];
         try {
@@ -113,12 +129,14 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
     } finally { release(); }
     };
     let r0 = await answerWith(choice);
+    throwIfCancelled(signal);   // ★ 12-30 止められた便はやり直さず、ファイルも取り出さない
     const hiddenImages = lastBridge?.hiddenImages ?? 0;
     const redo = imageRedo(choice, hiddenImages, state.ran > 0, env);
     if (redo) {
       logger.info(`[LH] 文字のモデル (${choice.model}) で見えない画像が ${hiddenImages} 枚あったので、${redo.model} でやり直します`);
       choice = redo;
       r0 = { ...(await answerWith(redo)), imageRedo: true };
+      throwIfCancelled(signal);
     }
     r0 = { ...r0, vision: choice.vision };
     const r = { ...r0, ...(skills ? { skills } : {}), ...(env.LH_SKILLS_NO_SPEC_HINTS === '1' ? { specHints: false as const } : {}) };
@@ -134,6 +152,8 @@ export async function runLocalReal({ request, keyUrl, borrowed, dbKnowledge, onT
     const answer = r.answer ? r.answer + box.missingFilesNote(box.claimedButMissing(r.answer, made, box.wantedKinds(askOrAll(request)), askOrAll(request)), out.files.map((f) => f.name)) : r.answer;
     return { ...r, answer, files: out.files, skippedFiles: out.skipped };
   } finally {
+    // ★ 12-30 止めるボタンで走っている run_python を待たずに抜けたときは、台本の箱が止まり終わる (名前で止めてある) のを待ってから片づける
+    if (state.running) await state.running;
     // ★ 監査 3 周目: 箱を止められなかった便は、まだ走っている箱が置き場を使っているので今は消さない (番の箱は 30 分で自分で終わり、起動時の掃除が消す)
     if (box && ws && state.removeFailed) {
       logger.warn(`[LH] 箱を止められなかったので依頼の置き場を残します (起動時の掃除で消す): ${ws.volume}`);
@@ -207,13 +227,22 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
     const botApi = await import('../lib/botApi.mts');
     out = { pushStatus: botApi.pushStatus, pushMessage: botApi.pushMessage, pushFile: (r, b, n, m) => botApi.pushFile(r, b, n, m) };
   }
+  // (登録は thinking を出す前。その間の止めるも効くように、v2 と同じ順)
+  const stop = new AbortController();
+  lightRegistry.register(roomId, { controller: stop });
   await out.pushStatus(roomId, 'thinking').catch(() => {});
+  // ★ 12-30 止めるボタン (docs/18 §4.7、#701 の 5): 合図つき・作業場所のパスなしで登録する (Windows だけのプロセスの掃除は使わない)。
+  //   止められた便は答えもファイルも失敗の知らせも出さない (「⏹ 応答を中断しました。」は /agent/cancel が出す。v2 と同じ)
   try {
     const d = deps ?? await realDeps();
     const requesterId = d.requester();
     if (!requesterId) throw new Error('頼んだ人が分からないので走らせません');
     // ★ 12-20 スキル: 部屋の ID・作業場所・素の問いは引数で渡す (依頼の文から拾わない、docs/18 §4.10)
-    const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge, roomId, ...(workspacePath ? { workspacePath } : {}), ...(question ? { questions: [question] } : {}) });
+    const r = await d.runLocal({ request: prompt, keyUrl: d.keyUrlFor(requesterId), borrowed: d.roomTools(workspacePath, roomId), dbKnowledge: knowledge && dbKnowledge, knowledge, roomId, ...(workspacePath ? { workspacePath } : {}), ...(question ? { questions: [question] } : {}), signal: stop.signal });
+    if (stop.signal.aborted) {
+      logger.info(`[LH] room=${roomId} cancelled: 答えを捨てる (${r.answer?.length ?? 0} chars, files=${r.files?.length ?? 0})`);
+      return null;
+    }
     const answer = r.answer?.trim() ? r.answer : null;
     logger.info(`[LH] room=${roomId} model=${r.model}${r.vision ? "(目)" : ""}${r.imageRedo ? "(画像でやり直し)" : ""} stopped=${r.loop.stopped} answer=${answer?.length ?? 0} chars first=${r.loop.steps[0] ? Math.round(r.loop.steps[0].seconds) + "s" : "-"} skills=${r.skills?.used.map((u) => u.name).join(",") || "なし"}${r.loop.error ? ` error=${r.loop.error.slice(0, 120)}` : ""}`);   // ★ 12-20 本番でスキルが選ばれたかを記録から見る ★ 12-21 first= は最初の 1 回の秒数 (時間切れ 180 秒で足りているかを見る、監査 13 周目の任意 3)
     // ★ 委譲 (部屋に出さない) ではファイルも出さない。答えにはそう書き添える (監査 1 周目の任意 5)
@@ -235,12 +264,17 @@ export async function processLightLH(args: LightBackendArgs & { output?: LhOutpu
     if (failed.length) await out.pushMessage(roomId, `出せなかったファイル: ${failed.join('、')}`);
     return answer;
   } catch (err) {
+    if (stop.signal.aborted || err instanceof LhCancelledError) {
+      logger.info(`[LH] room=${roomId} cancelled: 止めるボタンで止めた`);
+      return null;
+    }
     logger.error(`[LH] room=${roomId} failed: ${err instanceof Error ? err.message : String(err)}`);
     if (suppressAutoPost) throw err;
     // ★ 12-23 GPU の札で断ったときは、そのわけを部屋に出す (docs/18 §6.12)
     await out.pushMessage(roomId, err instanceof GpuBusyError ? err.message : LH_UNAVAILABLE_MESSAGE).catch(() => {});
     return null;
   } finally {
+    lightRegistry.unregister(roomId, stop);
     await out.pushStatus(roomId, 'idle').catch(() => {});
   }
 }

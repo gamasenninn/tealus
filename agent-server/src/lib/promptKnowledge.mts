@@ -47,7 +47,9 @@ export type RouteId =
   | 'synthesize'
   | 'conversation'
   // ★ 12-18 LH 段階 4 (docs/18 §7.0.2): CLI の --local。③ を手元の Ollama で。本番の入口ではない (試験だけ)
-  | 'lhLocal';
+  | 'lhLocal'
+  // ★ 12-30 LH が部屋の指示・記憶・語彙も読む形 (LH_LOCAL_ROOM_KNOWLEDGE=1、docs/18 §4.11)。札の部屋・/lh・差し替え口 lh・CLI の --local
+  | 'lhLocalRoom';
 
 /**
  * 使うか / 使わないか。★ **外すなら理由が要る。**
@@ -107,10 +109,22 @@ const CONVERSATION: Profile = {
  */
 const LH_LOCAL: Profile = {
   system: { use: false, reason: 'Light の指示文 (CORE_RULES) は Codex の道具の呼び方で書かれていて Ollama の道具の欄と食い違う。lh/localRun の短い専用の前置きを使う (段階 5 の前に CORE_RULES を切り分ける)' },
-  roomPrompt: { use: false, reason: '段階 4 の 1 周目は試験の部屋だけで流す (部屋の指示が無い)。段階 5 の前に入れる' },
-  memory: { use: false, reason: '依頼に直近 10 件が載っている。記憶は枠 (32k) を食うので、効くかを測ってから入れる' },
+  roomPrompt: { use: false, reason: '段階 4 の 1 周目は試験の部屋だけで流す (部屋の指示が無い)。★ 12-30 読む形は lhLocalRoom (LH_LOCAL_ROOM_KNOWLEDGE=1、既定 OFF。本番で ON にするかは測ってから、docs/18 §8 の 22)' },
+  memory: { use: false, reason: '依頼に直近 10 件が載っている。記憶は枠 (32k) を食うので、効くかを測ってから入れる (★ 12-30 読む形は lhLocalRoom)' },
   organon: { use: true },
-  vocab: { use: false, reason: '1 周目は社内 DB の手引き (organon) の効きだけを見る。語彙は枠を食うので測ってから入れる' },
+  vocab: { use: false, reason: '1 周目は社内 DB の手引き (organon) の効きだけを見る。語彙は枠を食うので測ってから入れる (★ 12-30 読む形は lhLocalRoom)' },
+};
+
+/**
+ * ★ 12-30 #701 の 5 (docs/18 §4.11): LH_LOCAL_ROOM_KNOWLEDGE=1 のときの LH。v2 と同じ部屋の指示・記憶・語彙を読む。
+ *   長さの上限と並べ方は lh/roomKnowledge.mts (ここで決めるのは「何を渡すか」だけ)
+ */
+const LH_LOCAL_ROOM: Profile = {
+  system: LH_LOCAL.system,   // ★ 外す理由は lhLocal と同じ (同じ object を指して、片方だけ直る事故を防ぐ)
+  roomPrompt: { use: true },
+  memory: { use: true },
+  organon: { use: true },
+  vocab: { use: true },
 };
 
 export const PROFILES: Record<RouteId, Profile> = {
@@ -123,6 +137,7 @@ export const PROFILES: Record<RouteId, Profile> = {
   synthesize: SYNTHESIZE,
   conversation: CONVERSATION,
   lhLocal: LH_LOCAL,
+  lhLocalRoom: LH_LOCAL_ROOM,
 };
 
 /** その経路で実際に渡す部品。 */

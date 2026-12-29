@@ -9,6 +9,7 @@
  * ★ モデルの口・道具はこのファイルの外から渡す (どのモデルか・どの道具かを知らない、§6.8)
  */
 import type { ChatMessage, ModelPort, ToolSpec } from './modelPort.mts';
+import { LhCancelledError, raceCancel, throwIfCancelled } from './cancel.mts';
 
 export interface LoopTools {
   specs: ToolSpec[];
@@ -103,6 +104,11 @@ export interface LoopOptions {
   onToolCall?: (name: string, args: Record<string, unknown>) => void;
   /** ★ 12-21 途中の知らせ (LoopEvent)。投げても止めない */
   onEvent?: (e: LoopEvent) => void;
+  /**
+   * ★ 12-30 止めるボタンの合図 (docs/18 §4.7、#701 の 5)。モデルを呼ぶ前・道具を呼ぶ前に見て、立っていれば LhCancelledError で抜ける。
+   * モデルの口にも渡す (走っている fetch を打ち切る)。走っている道具は待たない (片づけは呼んだ側の finally)。答えは返さない
+   */
+  signal?: AbortSignal;
 }
 
 /** 引数の並びによらない呼び出しの鍵 (同じ呼び出しのくり返しを見分ける) */
@@ -161,12 +167,14 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
   const note = (step: number, s: string) => emit({ kind: 'harness', step, note: s });
   /** モデルに 1 回聞く (聞く前・返事・落ちたを知らせる) */
   const ask = async (step: number, tools: ToolSpec[], timeoutMs: number, final: boolean) => {
+    throwIfCancelled(o.signal);
     emit({ kind: 'call', step, timeoutMs, final, messages: messages.slice() });
     try {
-      const r = await o.port.chat(messages, tools, timeoutMs);
+      const r = await o.port.chat(messages, tools, timeoutMs, o.signal);
       emit({ kind: 'reply', step, seconds: r.seconds, promptTokens: r.promptTokens, outputTokens: r.outputTokens, cut: !!r.cutByLength, toolCalls: r.message.tool_calls?.length ?? 0, text: r.message.content ?? '', ...(r.reasoning ? { reasoning: r.reasoning } : {}) });
       return r;
     } catch (err) {
+      if (o.signal?.aborted) throw err instanceof LhCancelledError ? err : new LhCancelledError();   // ★ 12-30 止められた (落ちたとは言わない)
       emit({ kind: 'error', step, message: err instanceof Error ? err.message : String(err) });
       throw err;
     }
@@ -196,17 +204,20 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       record(steps.length + 1, r, true);
       return { answer: withCut(text(r.message.content), !!r.cutByLength), stopped, steps, messages };
     } catch (err) {
+      if (err instanceof LhCancelledError) throw err;
       return { answer: null, stopped: 'error', steps, messages, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
   for (let n = 1; n <= maxSteps; n++) {
+    throwIfCancelled(o.signal);
     const room = left() - finalReserveMs;
     if (n > 1 && room <= 0) return finalAnswer('time');
     let r;
     try {
       r = await ask(n, o.tools.specs, nextTimeout(n === 1, room), false);
     } catch (err) {
+      if (err instanceof LhCancelledError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       return keptResult('answer', msg) ?? { answer: null, stopped: 'error', steps, messages, error: msg };
     }
@@ -279,6 +290,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
 
     messages.push({ role: 'assistant', content: r.message.content ?? '', tool_calls: calls });
     for (const c of calls) {
+      throwIfCancelled(o.signal);   // ★ 12-30 止められていたら次の道具を呼ばない
       const name = c.function?.name ?? '';
       const args = (c.function?.arguments ?? {}) as Record<string, unknown>;
       calledNames.add(name);
@@ -301,7 +313,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
       try { o.onToolCall?.(name, args); } catch { /* 知らせが落ちても進める */ }
       emit({ kind: 'tool', step: n, name, args });
       try {
-        const raw = await o.tools.call(name, args);
+        const raw = await raceCancel(o.tools.call(name, args), o.signal);   // ★ 12-30 止めたら走っている道具を待たない
         const out = o.annotate ? o.annotate(name, args, raw) : raw;
         const cut = out.length > maxToolChars ? `${out.slice(0, maxToolChars)}\n…(長いので ${maxToolChars} 字で切りました。全体は ${out.length} 字)` : out;
         s.tools.push({ name, ok: true, chars: out.length, args, head: out.slice(0, 300) });
@@ -315,6 +327,7 @@ export async function runLocalLoop(o: LoopOptions): Promise<LoopResult> {
           note(n, `画像 ${imgs.length} 枚を添える (次の 1 回は ${Math.round(firstStepTimeoutMs / 1000)} 秒まで待つ)`);
         }
       } catch (err) {
+        if (err instanceof LhCancelledError || o.signal?.aborted) throw err instanceof LhCancelledError ? err : new LhCancelledError();
         const msg = err instanceof Error ? err.message : String(err);
         s.tools.push({ name, ok: false, args });
         emit({ kind: 'result', step: n, name, ok: false, chars: 0, head: msg.slice(0, 300), images: 0 });

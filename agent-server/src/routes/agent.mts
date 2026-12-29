@@ -29,6 +29,7 @@ router.get('/identity', (req, res) => {
  *
  * Deep (#250) と Light (通常応答) の両方を見る。同一 room で両方が同時に走ることは無いので、
  * Deep → Light の順に試し、当たった方の文言を出す。
+ * ★ 12-30 LH (札の部屋・/lh・差し替え口 lh) も lightRegistry に止める合図つきで登録する (docs/18 §4.7)。文言は Light と同じ
  */
 router.post('/cancel', async (req, res) => {
   const { room_id } = (req.body || {}) as { room_id?: string };

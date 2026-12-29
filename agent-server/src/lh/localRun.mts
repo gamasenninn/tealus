@@ -453,7 +453,9 @@ export async function runLocalAnswer(o: {
   onToolCall?: (name: string, args: Record<string, unknown>) => void;
   /** ★ 12-21 対話の CLI の /debug: ループの途中の知らせ (依頼に足した物も harness で知らせる) */
   onEvent?: (e: LoopEvent) => void;
-  shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState; /** ★ 12-20 案 A: 部屋の添付を /work に置く道具 (頼んだ人の鍵の中継の URL) */ keyUrl?: string };
+  shell?: { ws: Workspace; log?: (e: ShellLogEntry) => void; state?: ShellState; /** ★ 12-20 案 A: 部屋の添付を /work に置く道具 (頼んだ人の鍵の中継の URL) */ keyUrl?: string; /** ★ 12-30 止めるボタンの合図 (台本の箱を名前で止める) */ signal?: AbortSignal };
+  /** ★ 12-30 止めるボタンの合図 (docs/18 §4.7)。ループとモデルの口に渡す。立ったら LhCancelledError */
+  signal?: AbortSignal;
 }): Promise<LocalRunResult> {
   // ★ 12-18: 計算の道具を足す (calc.mts。橋の外、手元で計算する)
   const opened = await o.openBridge();
@@ -508,6 +510,7 @@ export async function runLocalAnswer(o: {
       instructionsAfterRequest: true,
       ...(o.onToolCall ? { onToolCall: o.onToolCall } : {}),
       ...(o.onEvent ? { onEvent: o.onEvent } : {}),
+      ...(o.signal ? { signal: o.signal } : {}),
       // ★ 12-18: 依頼と違う日の投稿だと知らせる (dateNote)。依頼の言葉が出てこない投稿だと知らせる (wordNote、LH_LOCAL_WORDNOTE=1 の試し)
       annotate: ((d, w) => (n: string, a: Record<string, unknown>, out: string) => (w ? w(n, a, d(n, a, out)) : d(n, a, out)))(dateNote(o.request), o.wordNote ? wordNote(o.request, track) : null),
       // ★ 12-21: 読んだ投稿のどれにも出てこなかった言葉を、答えが断らずに使っていたら 1 回だけ書き直させる (wordNote と同じ旗)
@@ -520,7 +523,7 @@ export async function runLocalAnswer(o: {
       } : {}),
     });
     const base = { added, loop, model: o.port.model, refused: [...bridge.refused], shown: bridge.specs.map((t) => t.function.name) };
-    if (!o.check || !loop.answer || !loop.messages) return { answer: loop.answer, ...base };
+    if (!o.check || !loop.answer || !loop.messages || o.signal?.aborted) return { answer: loop.answer, ...base };
     try {
       const check = await checkAnswer({ request: o.request, answer: loop.answer, messages: loop.messages, port: o.port });
       return { answer: check.answer, check, ...base };

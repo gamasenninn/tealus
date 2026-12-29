@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import type { Bridge } from './toolBridge.mts';
+import { throwIfCancelled } from './cancel.mts';
 
 export const BOX_IMAGE = 'tealus-lh-box:1';
 export const BOX_PREFIX = 'lh-box-';
@@ -442,8 +443,13 @@ async function removeBox(docker: DockerRunner, name: string): Promise<boolean> {
   return false;
 }
 
-/** 箱を 1 つ立てて (/work は依頼の置き場)、台本を標準入力で渡して動かし、名前で消す */
-export async function runInBox(o: { code: string; ws: Workspace; step: number; docker?: DockerRunner; image?: string; limits?: BoxLimits; now?: () => number }): Promise<BoxRun> {
+/**
+ * 箱を 1 つ立てて (/work は依頼の置き場)、台本を標準入力で渡して動かし、名前で消す
+ * ★ 12-30 signal (docs/18 §4.7・§4.8、#701 の 5): 止めるボタンの合図。立っていれば箱を立てずに LhCancelledError、
+ *   走っている間に立ったら、この台本の箱を名前で止める (docker rm -f)。番の箱と置き場には触らない (片づけは便の終わりの closeWorkspace)
+ */
+export async function runInBox(o: { code: string; ws: Workspace; step: number; docker?: DockerRunner; image?: string; limits?: BoxLimits; now?: () => number; signal?: AbortSignal }): Promise<BoxRun> {
+  throwIfCancelled(o.signal);
   if (!o.ws.opened || !o.ws.volume.startsWith(VOLUME_PREFIX)) throw new Error(`作業の置き場が開いていないので箱を動かしません: ${o.ws.volume}`);
   const docker = o.docker ?? realDocker;
   // ★ 監査の任意 4: 置き場が消えていると、docker run が同じ名前で上限なしのふつうの volume を作る (C の側のディスク)。毎回 tmpfs のまま在るかを見る
@@ -453,15 +459,20 @@ export async function runInBox(o: { code: string; ws: Workspace; step: number; d
   const now = o.now ?? Date.now;
   // 名前に作った時刻 (秒) を入れる: 起動時の掃除が「古い箱」だけを選べるように
   const name = `${BOX_PREFIX}${Math.floor(Date.now() / 1000)}-${crypto.randomBytes(4).toString('hex')}-${o.step}`;
+  throwIfCancelled(o.signal);
   const started = now();
   let r: ExecResult;
+  const onCancel = () => { void removeBox(docker, name); };   // ★ 12-30 止めるボタン: この台本の箱を名前で止める
+  o.signal?.addEventListener('abort', onCancel, { once: true });
   try {
     r = await docker.exec(boxArgs({ name, volume: o.ws.volume, image: o.image ?? BOX_IMAGE, limits }), { timeoutMs: limits.timeoutMs + OUTER_GRACE_MS, maxChars: limits.maxOutputChars, input: o.code });
   } catch (err) {
+    o.signal?.removeEventListener('abort', onCancel);
     // 投げたときも消す。消せなければ印を付けて投げ直す (監査 2 周目の任意 3)
     const removed = await removeBox(docker, name);
     throw Object.assign(err instanceof Error ? err : new Error(String(err)), { removeFailed: !removed });
   }
+  o.signal?.removeEventListener('abort', onCancel);
   const ms = now() - started;   // ★ 監査 3 周目: 箱を消す時間は入れない
   const removed = await removeBox(docker, name);
   // 箱の中の timeout は 124 (止めた)・137 (-k で殺した) で終わる。★ 監査 2 周目: 137 はメモリの上限で殺されたときも出るので、上限の秒まで走ったときだけ時間切れ
@@ -642,19 +653,26 @@ export function missingFilesNote(missing: string[], made: string[]): string {
 
 export interface ShellLogEntry { at: string; workDir: string; name: string; step: number; code: string; exitCode: number | null; ms: number; timedOut: boolean; stdoutChars: number; stderrChars: number; truncated: boolean; removeFailed: boolean; /** ★ 終わった時点で /work が一杯だった */ workFull: boolean }
 /** 1 便の箱の様子 (runLocalReal が読む) */
-export interface ShellState { ran: number; removeFailed: boolean }
+export interface ShellState { ran: number; removeFailed: boolean; /** ★ 12-30 走っている run_python (止めるボタンで抜けた後、置き場を片づける前に待つ) */ running?: Promise<unknown> }
 
 function cut(s: string, n: number): string { return s.length > n ? `${s.slice(0, n)}\n…(${s.length - n} 字を省いた)` : s; }
 
 /** 橋にシェルの道具 run_python を足す (③ にだけ渡す。run_python は橋に渡さず箱で動かす)。置き場は最初の 1 回で開く */
-export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; /** ★ 案 C: 依頼が「式で」と言っている */ wantFormula?: boolean; state?: ShellState; /** ★ 12-20 false なら説明の 2 文を外す (スキルの測り) */ specHints?: boolean }): Bridge {
+export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRunner; image?: string; limits?: BoxLimits; log?: (e: ShellLogEntry) => void; wanted?: string[]; /** ★ 案 C: 依頼が「式で」と言っている */ wantFormula?: boolean; state?: ShellState; /** ★ 12-20 false なら説明の 2 文を外す (スキルの測り) */ specHints?: boolean; /** ★ 12-30 止めるボタンの合図 (runInBox に渡す) */ signal?: AbortSignal }): Bridge {
   let step = 0;
   const lim = o.limits ?? DEFAULT_LIMITS;
   const docker = o.docker ?? realDocker;
   return {
     ...bridge,
     specs: [...bridge.specs, o.specHints === false ? SPEC_NO_HINTS : SPEC],
-    async call(name, args) {
+    call(name, args) {
+      const p = callOne(name, args);
+      // ★ 12-30 止めるボタン: ループは走っている道具を待たずに抜けるので、置き場を片づける前に箱が止まり終わるのを待てるよう覚えておく
+      if (name === 'run_python' && o.state) o.state.running = p.catch(() => undefined);
+      return p;
+    },
+  };
+  async function callOne(name: string, args: Record<string, unknown>): Promise<string> {
       if (name !== 'run_python') return bridge.call(name, args);
       const code = typeof args.code === 'string' ? args.code : '';
       if (!code.trim()) return 'エラー: code (Python の台本) が空です';
@@ -669,7 +687,7 @@ export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRun
       if (o.state) o.state.ran++;
       let r: BoxRun;
       try {
-        r = await runInBox({ code, ws: o.ws, step, docker, image: o.image, limits: lim });
+        r = await runInBox({ code, ws: o.ws, step, docker, image: o.image, limits: lim, ...(o.signal ? { signal: o.signal } : {}) });
       } catch (err) {
         if ((err as { removeFailed?: boolean }).removeFailed && o.state) o.state.removeFailed = true;
         return `エラー: 箱を動かせませんでした (${err instanceof Error ? err.message : String(err)})`;
@@ -695,8 +713,7 @@ export function withShell(bridge: Bridge, o: { ws: Workspace; docker?: DockerRun
         PDF_NO_GLYPH.test(r.stderr) ? `★ PDF の字に日本語がありません。英語に書き換えず、pdf.add_font("IPAexG", fname="${IPAEX_TTF}") と pdf.set_font("IPAexG", size=12) で日本語の字を使って作り直すこと` : '',
         r.removeFailed ? '★ 箱を止められませんでした。この依頼ではもう箱を動かせず、ファイルも部屋に出しません。答えにそう書くこと' : '',
       ].filter(Boolean).join('\n');
-    },
-  };
+  }
 }
 
 /** 記録を 1 行足す (repo の外・本人だけ) */

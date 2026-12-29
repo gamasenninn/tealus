@@ -8,6 +8,8 @@
  *   (前置きが黙って切られたかも。§6.8 の「送った量と合うか」はトークンの数え方が手元に無いので、こちらの見方を先に使う)
  */
 
+import { LhCancelledError, raceCancel } from './cancel.mts';
+
 export interface ToolCall { function: { name: string; arguments: Record<string, unknown> } }
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -35,7 +37,24 @@ export interface ChatResult {
 
 export interface ModelPort {
   readonly model: string;
-  chat(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number): Promise<ChatResult>;
+  /** ★ 12-30 signal: 止めるボタンの合図 (docs/18 §4.7)。立ったら走っている fetch を打ち切り、列で待つ分は始めずに LhCancelledError */
+  chat(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number, signal?: AbortSignal): Promise<ChatResult>;
+}
+
+/** ★ 12-30 止める合図を、1 回の呼び出しの AbortController につなぐ。外すための関数を返す */
+function linkCancel(ac: AbortController, signal: AbortSignal | undefined): () => void {
+  if (!signal) return () => {};
+  if (signal.aborted) { ac.abort(); return () => {}; }
+  const onAbort = () => ac.abort();
+  signal.addEventListener('abort', onAbort, { once: true });
+  return () => signal.removeEventListener('abort', onAbort);
+}
+/** 列に並ぶ: 前の呼び出しが終わってから、止められていなければ始める */
+function enqueue<T>(tail: Promise<unknown>, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+  return tail.then(() => {
+    if (signal?.aborted) throw new LhCancelledError();
+    return run();
+  });
 }
 
 export interface OllamaPortOptions {
@@ -54,9 +73,10 @@ export function makeOllamaPort(o: OllamaPortOptions): ModelPort {
   const now = o.now ?? (() => Date.now());
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function once(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number): Promise<ChatResult> {
+  async function once(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number, signal?: AbortSignal): Promise<ChatResult> {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
+    const unlink = linkCancel(ac, signal);
     const t0 = now();
     try {
       const body = {
@@ -77,6 +97,7 @@ export function makeOllamaPort(o: OllamaPortOptions): ModelPort {
           signal: ac.signal,
         });
       } catch (err) {
+        if (signal?.aborted) throw new LhCancelledError();
         if (ac.signal.aborted) throw new Error(`モデルの口: 時間切れ (${Math.round(timeoutMs / 1000)} 秒、${o.model})`);
         throw err;
       }
@@ -92,21 +113,23 @@ export function makeOllamaPort(o: OllamaPortOptions): ModelPort {
         truncatedSuspect: promptTokens >= o.numCtx,
       };
     } catch (err) {
+      if (signal?.aborted) throw err instanceof LhCancelledError ? err : new LhCancelledError();
       if (ac.signal.aborted && !(err instanceof Error && /時間切れ/.test(err.message))) {
         throw new Error(`モデルの口: 時間切れ (${Math.round(timeoutMs / 1000)} 秒、${o.model})`);
       }
       throw err;
     } finally {
       clearTimeout(timer);
+      unlink();
     }
   }
 
   return {
     model: o.model,
-    chat(messages, tools, timeoutMs) {
-      const run = tail.then(() => once(messages, tools, timeoutMs));
+    chat(messages, tools, timeoutMs, signal) {
+      const run = enqueue(tail, signal, () => once(messages, tools, timeoutMs, signal));
       tail = run.catch(() => undefined);   // 前の失敗で列を止めない
-      return run;
+      return raceCancel(run, signal);   // ★ 12-30 列で待っている間に止められたら、前の呼び出しを待たずに返す
     },
   };
 }
@@ -188,9 +211,10 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
   const now = o.now ?? (() => Date.now());
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function once(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number): Promise<ChatResult> {
+  async function once(messages: ChatMessage[], tools: ToolSpec[], timeoutMs: number, signal?: AbortSignal): Promise<ChatResult> {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
+    const unlink = linkCancel(ac, signal);
     const t0 = now();
     try {
       const body = {
@@ -211,6 +235,7 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
           signal: ac.signal,
         });
       } catch (err) {
+        if (signal?.aborted) throw new LhCancelledError();
         if (ac.signal.aborted) throw new Error(`モデルの口: 時間切れ (${Math.round(timeoutMs / 1000)} 秒、${o.model})`);
         throw err;
       }
@@ -233,21 +258,23 @@ export function makeOpenAiPort(o: OpenAiPortOptions): ModelPort {
         ...(msg?.reasoning_content?.trim() ? { reasoning: msg.reasoning_content.trim() } : {}),
       };
     } catch (err) {
+      if (signal?.aborted) throw err instanceof LhCancelledError ? err : new LhCancelledError();
       if (ac.signal.aborted && !(err instanceof Error && /時間切れ/.test(err.message))) {
         throw new Error(`モデルの口: 時間切れ (${Math.round(timeoutMs / 1000)} 秒、${o.model})`);
       }
       throw err;
     } finally {
       clearTimeout(timer);
+      unlink();
     }
   }
 
   return {
     model: o.model,
-    chat(messages, tools, timeoutMs) {
-      const run = tail.then(() => once(messages, tools, timeoutMs));
+    chat(messages, tools, timeoutMs, signal) {
+      const run = enqueue(tail, signal, () => once(messages, tools, timeoutMs, signal));
       tail = run.catch(() => undefined);
-      return run;
+      return raceCancel(run, signal);
     },
   };
 }

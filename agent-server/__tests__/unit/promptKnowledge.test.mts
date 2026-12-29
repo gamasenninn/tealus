@@ -38,12 +38,13 @@ function gapViolations(gap: KnownGap): string[] {
 }
 
 describe('#439 Step 1 — 宣言表', () => {
-  it('経路を 8 本とも持つ', () => {
+  it('経路を 9 本とも持つ', () => {
     // ★ docs/07 と #439 の地図に載っている入口をすべて並べる。
     //   「表に無い経路」は取り残しの温床なので、数を固定する。
     // ★ 12-18 lhLocal (LH 段階 4、CLI の --local。本番の入口ではない) を足した
+    // ★ 12-30 lhLocalRoom (LH_LOCAL_ROOM_KNOWLEDGE=1 のときの LH、docs/18 §4.11) を足した
     expect(Object.keys(PROFILES).sort()).toEqual(
-      ['conversation', 'deep', 'delegateDeep', 'delegateLightV2', 'lhLocal', 'lightV1', 'lightV2', 'synthesize'].sort(),
+      ['conversation', 'deep', 'delegateDeep', 'delegateLightV2', 'lhLocal', 'lhLocalRoom', 'lightV1', 'lightV2', 'synthesize'].sort(),
     );
   });
 
