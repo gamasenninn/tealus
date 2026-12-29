@@ -915,7 +915,7 @@ describe('宛名欄 — 行頭から続く mention の並び (#393)', () => {
 
   test('★★ 並びの中の @cc- は全部宛先 (人の mention が前に付いても同報のまま)', () => {
     expect(extractCcProjects('@アシスタント @cc-a @cc-b 本題')).toEqual(['a', 'b']);
-    expect(extractCcProjects('@小野哲 @アシスタント @cc-tealus 本題')).toEqual(['tealus']);
+    expect(extractCcProjects('@佐藤誠 @アシスタント @cc-tealus 本題')).toEqual(['tealus']);
   });
 
   /**
@@ -926,7 +926,7 @@ describe('宛名欄 — 行頭から続く mention の並び (#393)', () => {
     const cases = [
       'AI班連絡へ送りました（msg `047b498f`・@cc-organon 起動）。',                   // kairos 2026-08-08
       'organon班へ申し送りました（AI班連絡・@cc-organon 起動）。',                    // kairos 2026-08-07
-      '君が書いてくれたPDFの内容をAI班連絡で@cc-organon あてにおくって',              // 小野哲 2026-08-09
+      '君が書いてくれたPDFの内容をAI班連絡で@cc-organon あてにおくって',              // 佐藤誠 2026-08-09
       '直近では、`@cc-tealus-apps 直近画像を変換保存して` の対応が完了しています。',   // アシスタント 2026-07-28
       '【Mac セッション → 本体班】★ `@cc-tealus-dev` で待機しています。',            // アシスタント 2026-08-09
       '✅ **`@cc-tealus-dev` で受信できました。** 改名後の初回です 🌱',                // アシスタント 2026-08-09
@@ -940,7 +940,7 @@ describe('宛名欄 — 行頭から続く mention の並び (#393)', () => {
 
   test('★★★ 並びは途切れたら終わり — 冒頭が mention でも、後段の @cc- は拾わない', () => {
     // 実データ 2026-05-08 (Claude 自身の返信)。★ 拾うと自己ループになる
-    const c = '@小野哲 こんにちは! `@Claude` mention が dispatcher 経由で wake しました。`@cc-tealus` と完全に同じ経路です';
+    const c = '@佐藤誠 こんにちは! `@Claude` mention が dispatcher 経由で wake しました。`@cc-tealus` と完全に同じ経路です';
     expect(extractCcProjects(c)).toEqual([]);
     expect(extractCcProject(c)).toBeNull();
   });
@@ -982,7 +982,7 @@ describe('宛名欄 — 行頭から続く mention の並び (#393)', () => {
       '@アシスタント @cc-a @cc-b 本題',
       '@cc-a @cc-b @cc-c 本題',
       'AI班連絡へ送りました（@cc-organon 起動）。',
-      '@小野哲 こんにちは! `@cc-tealus` の話',
+      '@佐藤誠 こんにちは! `@cc-tealus` の話',
     ]) {
       expect(extractCcProjects(c)[0] ?? null).toBe(extractCcProject(c));
     }

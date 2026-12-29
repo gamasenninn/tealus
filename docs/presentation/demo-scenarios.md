@@ -166,7 +166,7 @@ Phase 1+2+3+4 を圧縮、screen recording + ナレーション。LP に embed �
 
 ## Anonymize 方針 (将来 Phase 2)
 
-現在の Phase 1 (OSS 採用検討者向け pitch) は **リアル感覚で進める方針** (user 判断 A2、2026-04-30)。実 demo では実 user (小野哲)、実 organization の語彙 (ガマ、みこがい、田植機、ビレッジ側等) を使い、説得力を最大化する。
+現在の Phase 1 (OSS 採用検討者向け pitch) は **リアル感覚で進める方針** (user 判断 A2、2026-04-30)。実 demo では実 user (利用者)、実 organization の語彙 (ガマ、みこがい、田植機、ビレッジ側等) を使い、説得力を最大化する。
 
 **将来の Phase 2 以降** (audience 拡大、pitch 派生 v2 公開時) で anonymize を検討:
 

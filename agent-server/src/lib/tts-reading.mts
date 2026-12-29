@@ -8,7 +8,7 @@
  * ★★★★★ **一括置換は採らない。**
  *   記憶に「決定論の前段補正は精度≈0%」の実績がある。辞書には読みが 259 語ぶん在るが、
  *   ★ **全部入れると「文脈で読みが変わる固有名詞」を踏む** (★★ 大島=おーしま / 上谷=うえたに /
- *   三瓶=さんべ / 五月女=そうとめ —— 別の意味で同じ字が出たとき、固有名詞の読みを押し付ける)。
+ *   三瓶=さんべ / 東海林=しょうじ —— 別の意味で同じ字が出たとき、固有名詞の読みを押し付ける)。
  *   → ★★★ **聞いて「読み違える」と確かめた語だけ**を表に足す。★ 段 2 で 1 語ずつ広げる。
  *
  * ★★ これは tealus で **初めての「部分一致の置換器」**になる。
@@ -17,34 +17,63 @@
  *
  * @module lib/tts-reading
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import { logger } from './logger.mts';
 
 /**
  * ★★★★ 置換表 —— **聞いて読み違えると確かめた語だけ** (#446)。
  *
  * ★ 足してよいのは「**実際に聞いて読み違えると確かめた語**」だけ。★★ 推測で足さない。
- *   ★★★ 一覧はテストで固定してある (`ttsReading.test.mts` の「既定の表は…」) ので、
- *   ★ **黙って増やすとテストが落ちる。** 増やすときはテストも一緒に直すこと (= 意識的に増やす)。
+ *
+ * ★★★ 表の中身は**その会社の人名・地名**なので repo に置かない (2026-12-30、全体監査。この repo は PUBLIC)。
+ *   実物は `agent-server/config/tts-reading.json` (gitignore 済み)、形の見本は `tts-reading.example.json`。
+ *   置き場は `TTS_READING_HINTS_PATH` で替えられる。★ ファイルが無ければ表は空 (= 何も置き換えない)。
+ *   ★ 読むのは起動のとき 1 回だけ。足したら agent-server の再起動で効く。
  *
  * ★★ 2026-09-17 段 2 の実測が効いた —— ★★★★ **字面の難しさと 読み違えは一致しない**:
  * ```
  * ★ 候補 19 語 (bot の投稿 30 日で出現する上位 30 語のうち漢字を含むもの = 出現の 66%)
- * ★★ 読み違えたのは **4 語だけ** (小川朱美 / 五月女 / 小野哲 / 清野) = ★ 21%
- * ★★★ 「難しそう」と予想した 舟太 (しゅうた) / 田部井 (たべい) は **正しく読めていた**
- * ★★★★ 逆に 清野 (きよの) は **予想していなかったのに 読み違えていた**
+ * ★★ 読み違えたのは **4 語だけ** (人名 3・姓 1) = ★ 21%
+ * ★★★ 「難しそう」と予想した語 (珍しい読みの名前 2 つ) は **正しく読めていた**
+ * ★★★★ 逆に、予想していなかった姓 1 つが **読み違えていた**
  * ★★★★★ → 予想で足さない。**聞いてから足す** の根拠がこれ
  * ```
  */
-export const READING_HINTS: Record<string, string> = {
-  // ★ 2026-09-17 段 1: 利用者が聞いて確認
-  鹿沼: 'カヌマ',
-  // ★★ 2026-09-17 段 2: 候補 19 語を聞いてもらい、★ 読み違えた 4 語だけを足した
-  //   ★★★ 候補は「bot の投稿 30 日で出現する上位 30 語のうち漢字を含むもの」(= 出現の 66%)。
-  //   ★ 残り 15 語は **正しく読めていたので触らない**。
-  小川朱美: 'オガワアケミ',
-  五月女: 'ソウトメ',
-  小野哲: 'オノサトシ',
-  清野: 'キヨノ',
-};
+export const READING_HINTS_PATH = process.env.TTS_READING_HINTS_PATH
+  || path.join(import.meta.dirname, '../../config/tts-reading.json');
+
+/**
+ * 表をファイルから読む。★ 無い・壊れている・形が違う → 空の表 (読み上げは止めない)。
+ * ★ 値が文字列の組だけを残す (`_comment` などの説明の欄は捨てる)。
+ */
+export function loadReadingHints(file: string = READING_HINTS_PATH): Record<string, string> {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    return {};   // ★ 無いのは普通 (採用者の既定)。黙って空の表
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      logger.warn(`[tts-reading] 読みの表の形が違うので使いません (語と読みの組の JSON にする): ${file}`);
+      return {};
+    }
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (k.startsWith('_')) continue;
+      if (typeof v === 'string' && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    logger.warn(`[tts-reading] 読みの表が JSON として読めないので使いません: ${file}`);
+    return {};
+  }
+}
+
+export const READING_HINTS: Record<string, string> = loadReadingHints();
+if (Object.keys(READING_HINTS).length) logger.info(`[tts-reading] 読みの表 ${Object.keys(READING_HINTS).length} 語`);
 
 /**
  * ★ 形で当てる規則 (2026-09-26)。★★ 語の表 (READING_HINTS) と同じく **聞いて確かめたものだけ**。

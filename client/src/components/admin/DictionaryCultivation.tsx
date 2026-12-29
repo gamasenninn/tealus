@@ -94,7 +94,7 @@ function AliasView() {
 
       <form onSubmit={submitAdd} style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '0 0 12px', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, color: '#555' }}>手動追加:</span>
-        <input value={addTerm} onChange={(e) => setAddTerm(e.target.value)} placeholder="正しい語（例 五月女）" style={{ padding: '6px 10px', fontSize: 14 }} />
+        <input value={addTerm} onChange={(e) => setAddTerm(e.target.value)} placeholder="正しい語（例 東海林）" style={{ padding: '6px 10px', fontSize: 14 }} />
         <span style={{ color: '#888' }}>←</span>
         <input value={addAlias} onChange={(e) => setAddAlias(e.target.value)} placeholder="崩れ（例 ソフトメイ）" style={{ padding: '6px 10px', fontSize: 14 }} />
         <button type="submit" className="admin-create-btn" disabled={!addTerm.trim() || !addAlias.trim()}>追加</button>
@@ -202,7 +202,7 @@ function TermView() {
 
       <form onSubmit={createTerm} style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '0 0 12px', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, color: '#555' }}>新規語:</span>
-        <input value={nt.term} onChange={(e) => setNt({ ...nt, term: e.target.value })} placeholder="語（例 五月女）" style={{ padding: '6px 10px', fontSize: 14 }} />
+        <input value={nt.term} onChange={(e) => setNt({ ...nt, term: e.target.value })} placeholder="語（例 東海林）" style={{ padding: '6px 10px', fontSize: 14 }} />
         <input value={nt.reading} onChange={(e) => setNt({ ...nt, reading: e.target.value })} placeholder="読み（空なら自動）" style={{ padding: '6px 10px', fontSize: 14, width: 130 }} />
         <select value={nt.category} onChange={(e) => setNt({ ...nt, category: e.target.value })} style={{ padding: '6px 8px', fontSize: 14 }}>
           {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}

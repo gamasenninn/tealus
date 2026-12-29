@@ -238,7 +238,12 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
 
 ### → 次の版 (未リリース、main の先頭)
 
-(まだありません)
+- ★ **読み上げの読みの表がファイルになった** (2026-12-30)。前は `agent-server/src/lib/tts-reading.mts` に語が書いてあったが、その会社の人名・地名なので repo から出した。
+  上げると表は**空**になる (何も置き換えない)。読み違えを直していた語があるなら、`agent-server/config/tts-reading.example.json` を見本に
+  `agent-server/config/tts-reading.json` を置いて agent-server を再起動する (置き場は `TTS_READING_HINTS_PATH` で替えられる。gitignore 済み)
+- ★ **補正の指示 (luna 系) の 1 行目から業種の言葉を外した** (2026-12-30)。`ORGANON_AI_MODEL` に luna 系を使っていて前と同じ指示にしたいなら、
+  文字起こしの guideline (`TRANSCRIPTION_GUIDELINE_PATH` が指すファイル) に `"business_context": "〇〇の"` を足す (見本は `transcription_guideline.example.json`)。
+  無ければ「あなたは業務用トランシーバーの…」になる。luna 系でなければ何も変わらない
 
 ### → v0.16.0（ローカルハーネス (LH) / 「外に出さない」部屋の札 / マルチトークの自由な置き方）
 

@@ -22,3 +22,7 @@ if (!process.env.OPENAI_API_KEY) process.env.OPENAI_API_KEY = 'dummy-key-for-ci'
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgresql://tealus_test:tealus_test@127.0.0.1:5433/tealus_test';
 
 // ★ 受け箱 (CC_QUEUE_DIR) と CC_INTAKE の固定は 2026-12-02 に外した。agent-server は受け箱を書かなくなった (docs/14、受け付けは本体)
+
+// ★ 2026-12-30 読み上げの読みの表は gitignore のファイル (config/tts-reading.json) になった。
+//   試しは手元の実物に頼らず、repo の試し用の表を指す (CI・採用者の手元と同じ条件、docs/05)
+process.env.TTS_READING_HINTS_PATH = require('path').join(__dirname, '__tests__/fixtures/tts-reading.json');

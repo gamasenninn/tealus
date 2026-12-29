@@ -1,0 +1,4 @@
+{
+  "_comment": "試しで使う読みの表 (jest.setup.js が TTS_READING_HINTS_PATH で指す)。本番の表 (config/tts-reading.json) には頼らない (docs/05)",
+  "鹿沼": "カヌマ"
+}

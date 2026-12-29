@@ -127,6 +127,8 @@ if ($Parts -contains 'secrets') { try {
     #   いまは無い (毎日「無いので飛ばした」と出るのは正しい)。作ったときに写るよう残す
     #   (2026-11-08 に「古い名前」と取り違えて一度外した)
     'agent-server\config\system_prompt.md',
+    # 2026-12-30: 読み上げの読みの表を repo の外に出した (人名・地名なので公開 repo に置かない)
+    'agent-server\config\tts-reading.json',
     # 2026-11-08: cc-queue の役割別の設定を足した
     '.claude\cc-tealus.tealus.json', '.claude\cc-tealus.support.json',
     'server\config\room-triggers.json', 'server\config\watchdogs.json',

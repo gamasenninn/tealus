@@ -83,6 +83,8 @@ coverage/
 agent-server/agent-workspaces/
 agent-server/test-mcp.js
 agent-server/config/system_prompt.md
+# #446 読み上げの読みの表: 中身はその会社の人名・地名。見本 tts-reading.example.json だけコミットする (2026-12-30 全体監査)
+agent-server/config/tts-reading.json
 
 # Internal reports
 report/
@@ -112,3 +114,13 @@ e2e/playwright-report/
 backups/
 upgrade-report.txt
 .upgrade-done
+
+# 2026-12-30 全体監査: この repo は PUBLIC。画面写し・設定の控えは実在の人の名前・社内の名前を持つことがある
+#   README が使う screenshot/readme/ だけコミットする。設定の控え (*.bak*) は場所を問わず入れない
+screenshot/*
+!screenshot/readme/
+*.bak
+*.bak-*
+*.bak.*
+test-watch/
+logo/Originals/

@@ -88,8 +88,8 @@ describe('#439 Step 0 — buildLightPrompt の特性化', () => {
   });
 
   it('★ 依頼した人の行は、ルーム ID の直後・返信先の前に入る (2026-12-04 監査 3)', () => {
-    expect(buildLightPrompt('R1', 'Q1', ' / 返信先: X', '\n依頼した人: 小野哲')).toBe(
-      '現在のルーム ID: R1\n依頼した人: 小野哲 / 返信先: X\n\nユーザーの質問: Q1',
+    expect(buildLightPrompt('R1', 'Q1', ' / 返信先: X', '\n依頼した人: 佐藤誠')).toBe(
+      '現在のルーム ID: R1\n依頼した人: 佐藤誠 / 返信先: X\n\nユーザーの質問: Q1',
     );
   });
 
@@ -112,7 +112,7 @@ describe('#439 Step 0 — buildDeepPrompt の特性化', () => {
   });
 
   it('★ Deep にも依頼した人の行が入る', () => {
-    expect(buildDeepPrompt('R1', 'Q1', '', '\n依頼した人: 小野哲')).toContain('現在のルーム ID: R1\n依頼した人: 小野哲\n');
+    expect(buildDeepPrompt('R1', 'Q1', '', '\n依頼した人: 佐藤誠')).toContain('現在のルーム ID: R1\n依頼した人: 佐藤誠\n');
   });
 
   it('★ Deep にも部屋の直近が入る (ルーム ID の行の続き)', () => {
@@ -168,7 +168,7 @@ Tealus MCP ツール（tealus サーバー）を使って情報を取得し、�
 
 議事録 / 業務記録 生成時は、後述する organon polyseme entries (= 業務語彙 + alias + mapping) を参照し、以下の方針で **必ず** 出力してください:
 
-1. **alias 訂正 (= 確信度高)**: 既知 entry の alias 完全一致は正規名に訂正 (例: 「マサ→山崎整備長」「ソートメ→五月女」「三平→三瓶」)。元音声を残す必要なし。
+1. **alias 訂正 (= 確信度高)**: 既知 entry の alias 完全一致は正規名に訂正 (例: 「マサ→山崎整備長」「ショージ→東海林」「三平→三瓶」)。元音声を残す必要なし。
 2. **推測可能 alias (= 確信度中)**: organon entry に類似 alias / sub-family pattern (= 「マ」prefix / 漢字頭部置換 / 業務句 hallucination 等) があれば、本文に **[要確認: 推測正規名 か、音声上は「元音声」]** 形式で記載 (例: 「[要確認: 山崎整備長 か、音声上は「上山」]」「[要確認: 三瓶 か、音声上は「三平」]」)。
 3. **未登録 / 確信度低**: 本文に **[要確認: 音声上「元音声」]** marker のみ (= 推測なし)。
 4. **末尾 section 必須**: 本文に [要確認] が 1 つでもあれば、議事録末尾に **「## organon 記法 注意事項」** section を **必ず** 追加してください。各 [要確認] 項目の reasoning (= 該当 organon entry / alias family / sub-family pattern / 揺らぎ pattern / 推測根拠 等) を集約。[要確認] が 0 件なら section 省略 OK。

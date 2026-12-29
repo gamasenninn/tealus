@@ -119,7 +119,7 @@ export interface SplitResult {
  *   ② **末尾の敬称を 1 つ外す** —— 射影 (`foldRedundantAliases`) が敬称つきの別名を
  *      **意図して畳んでいる**ので、台帳には `田部井さん` が無く `田部井` しかない。
  *      ★★ 実測: これを入れないと 59 箇所 (40 語) が「台帳に無い」側へ落ちた
- *      (`田部井さん` 7 / `五月女さん` 4 / `保坂さん` 4 …)。
+ *      (`田部井さん` 7 / `東海林さん` 4 / `保坂さん` 4 …)。
  */
 export function buildLedgerLookup(surfaces: Set<string>): (token: string) => boolean {
   return (token: string): boolean => {

@@ -50,8 +50,8 @@ describe('CORE_RULES — 共通の決まり', () => {
 
 describe('requesterLine — 誰が頼んだか・どの投稿が依頼か', () => {
   it('表示名・投稿 ID・投稿時刻 (日本時間) を 1 行で', () => {
-    const line = requesterLine({ id: 'MSG-1', created_at: '2026-12-04T03:37:39.541Z', sender: { id: 'U1', display_name: '小野哲' } });
-    expect(line).toContain('依頼した人: 「小野哲」');
+    const line = requesterLine({ id: 'MSG-1', created_at: '2026-12-04T03:37:39.541Z', sender: { id: 'U1', display_name: '佐藤誠' } });
+    expect(line).toContain('依頼した人: 「佐藤誠」');
     expect(line).toContain('MSG-1');
     expect(line).toContain('2026-12-04 12:37');
     expect(line.startsWith('\n')).toBe(true);

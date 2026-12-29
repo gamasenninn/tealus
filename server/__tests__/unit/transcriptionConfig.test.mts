@@ -238,15 +238,15 @@ describe('buildWhisperPrompt', () => {
   test('vocab inject + 新世代 model で whisper_context 冒頭が保持される (slice(0, N))', () => {
     // 旧実装 slice(-200) では whisper_context 冒頭が削れていた問題の regression
     const prompt = configModule.buildWhisperPrompt({
-      whisper_context: 'これは農機販売店の業務無線です。',
+      whisper_context: 'これは販売店の業務無線です。',
       vocabulary: Array.from({ length: 37 }, (_, i) => ({ term: `用語${i}` })),
     }, 'gpt-4o-mini-transcribe');
-    expect(prompt.startsWith('これは農機販売店の業務無線です。')).toBe(true);
+    expect(prompt.startsWith('これは販売店の業務無線です。')).toBe(true);
   });
 
   test('vocab inject 全 37 term が 2000 char 上限内に収まる (実 dataset 想定)', () => {
     const prompt = configModule.buildWhisperPrompt({
-      whisper_context: 'これは農機販売店の業務無線の音声記録です。',
+      whisper_context: 'これは販売店の業務無線の音声記録です。',
       vocabulary: Array.from({ length: 37 }, (_, i) => ({ term: `用語${i}` })),
     }, 'gpt-4o-mini-transcribe');
     expect(prompt).toContain('用語0');
@@ -288,42 +288,42 @@ describe('isWhisperPromptHallucination (#269 Bug 1 fix)', () => {
   });
 
   test('true: raw_text が prompt 全体と完全一致 (基本 case)', () => {
-    const prompt = 'これは農機販売店の業務無線の音声記録です。 用語: ガマ、ビレッジ';
+    const prompt = 'これは販売店の業務無線の音声記録です。 用語: ガマ、ビレッジ';
     expect(isWhisperPromptHallucination(prompt, prompt)).toBe(true);
   });
 
   test('true: raw_text が prompt の whisper_context 部分のみと一致 (vocab 部分が echo されない場合)', () => {
-    const prompt = 'これは農機販売店の業務無線の音声記録です。 用語: ガマ、ビレッジ';
-    const raw = 'これは農機販売店の業務無線の音声記録です。';
+    const prompt = 'これは販売店の業務無線の音声記録です。 用語: ガマ、ビレッジ';
+    const raw = 'これは販売店の業務無線の音声記録です。';
     expect(isWhisperPromptHallucination(raw, prompt)).toBe(true);
   });
 
   test('true: raw_text が whisper_context のみで vocab inject なし', () => {
-    const prompt = 'これは農機販売店の業務無線の音声記録です。';
-    const raw = 'これは農機販売店の業務無線の音声記録です。';
+    const prompt = 'これは販売店の業務無線の音声記録です。';
+    const raw = 'これは販売店の業務無線の音声記録です。';
     expect(isWhisperPromptHallucination(raw, prompt)).toBe(true);
   });
 
   test('true: raw_text が prompt の prefix (10 char 以上)', () => {
-    const prompt = 'これは農機販売店の業務無線の音声記録です。 用語: ガマ';
-    const raw = 'これは農機販売店の業務無線の';  // 14 chars, prompt の prefix
+    const prompt = 'これは販売店の業務無線の音声記録です。 用語: ガマ';
+    const raw = 'これは販売店の業務無線の';  // 14 chars, prompt の prefix
     expect(isWhisperPromptHallucination(raw, prompt)).toBe(true);
   });
 
   test('false: raw_text が prompt の prefix でも < 10 chars (短すぎる prefix は normal speech 可能)', () => {
-    const prompt = 'これは農機販売店の業務無線の音声記録です。';
+    const prompt = 'これは販売店の業務無線の音声記録です。';
     const raw = 'これは';  // 3 chars, prefix だが短すぎる
     expect(isWhisperPromptHallucination(raw, prompt)).toBe(false);
   });
 
   test('false: 正常な転写は hallucination 判定されない', () => {
-    const prompt = 'これは農機販売店の業務無線の音声記録です。 用語: ガマ';
+    const prompt = 'これは販売店の業務無線の音声記録です。 用語: ガマ';
     expect(isWhisperPromptHallucination('斉藤くん、どこにいますか？', prompt)).toBe(false);
     expect(isWhisperPromptHallucination('はい、了解です。', prompt)).toBe(false);
   });
 
   test('false: prompt と無関係な文', () => {
-    const prompt = 'これは農機販売店の業務無線です。';
+    const prompt = 'これは販売店の業務無線です。';
     expect(isWhisperPromptHallucination('全然関係ない文章', prompt)).toBe(false);
   });
 });
@@ -608,6 +608,30 @@ describe('buildOrganonCorrectionPrompt (organon 補正段の system prompt)', ()
       expect(p).toContain('役職語と愛称は、転写ブレ例にあっても置き換えずに');
       // luna 以外の指示には入れない (系統ごとに測ってから)
       expect(configModule.buildOrganonCorrectionPrompt(cfg, 'gpt-5.4-mini')).not.toContain('愛称ではなく音声認識の崩れ');
+    });
+
+    // ★ 2026-12-30 全体監査: luna 用の指示の 1 行目に業種 (その会社の事情) が書き込まれていた (この repo は PUBLIC、採用者は別の業種)。
+    //   業種の一言は guideline の business_context から入れる。★ 無ければ業種なしの文。本番は guideline に今の一言を置くので出力は 1 字も変わらない
+    test('luna 系の 1 行目の業種は guideline の business_context から入る (無ければ業種なし)', () => {
+      const none = configModule.buildOrganonCorrectionPrompt(cfg, 'gpt-6-luna');
+      expect(none.startsWith('あなたは業務用トランシーバーの音声認識(生テキスト)を')).toBe(true);
+      const withCtx = configModule.buildOrganonCorrectionPrompt({ ...cfg, business_context: '架空の工具店の' }, 'gpt-6-luna');
+      expect(withCtx.startsWith('あなたは架空の工具店の業務用トランシーバーの音声認識(生テキスト)を')).toBe(true);
+      // 1 行目のほかは同じ
+      expect(withCtx.replace('架空の工具店の', '')).toBe(none);
+      // 文字列でない・空白だけは無いのと同じ
+      expect(configModule.buildOrganonCorrectionPrompt({ ...cfg, business_context: '  ' } as never, 'gpt-6-luna')).toBe(none);
+      expect(configModule.buildOrganonCorrectionPrompt({ ...cfg, business_context: 3 } as never, 'gpt-6-luna')).toBe(none);
+      // luna 以外の指示には効かない
+      expect(configModule.buildOrganonCorrectionPrompt({ ...cfg, business_context: '架空の工具店の' }, 'gpt-5.4-mini'))
+        .toBe(configModule.buildOrganonCorrectionPrompt(cfg, 'gpt-5.4-mini'));
+    });
+
+    test('business_context は guideline のファイルから読まれ、luna の 1 行目に入る', () => {
+      fs.writeFileSync(tmpFile, JSON.stringify({ version: 1, business_context: '架空の工具店の', vocabulary: [], guidelines: [] }));
+      const g = configModule.loadGuideline();
+      expect(g.business_context).toBe('架空の工具店の');
+      expect(configModule.buildOrganonCorrectionPrompt(g, 'gpt-6-luna').startsWith('あなたは架空の工具店の業務用トランシーバーの')).toBe(true);
     });
 
     test('vocab 空でも luna 用の指示を返す', () => {

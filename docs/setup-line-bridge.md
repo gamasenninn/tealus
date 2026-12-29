@@ -467,7 +467,7 @@ psql -U tealus -d tealus -c "SELECT vt.message_id, vt.status, vt.transcription F
 
 ### 背景
 
-- 起点: 2026-06-02 業務メモ 10:47-10:49 (= 4 連続 voice memo) by 小野哲
+- 起点: 2026-06-02 業務メモ 10:47-10:49 (= 4 連続 voice memo) by 利用者
 - 親 vision: organon paradigm 自動 pipeline (= v0.3.0 release marker) の外部 channel 拡張第 1 例
 - 関連 release: [v0.3.0](https://github.com/gamasenninn/tealus/releases/tag/v0.3.0)
 

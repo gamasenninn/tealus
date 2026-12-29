@@ -8,7 +8,7 @@
 import { formatRecentMessages, recentTypesOf, cutRecentAt, requestLineOf, RECENT_LIMIT } from '../../src/lib/recentContext.mts';
 
 const msg = (over: Record<string, unknown> = {}) => ({
-  id: 'm-1', type: 'text', content: 'こんにちは', sender_display_name: '小野哲', created_at_local: '2026-12-04 14:03 (Asia/Tokyo)',
+  id: 'm-1', type: 'text', content: 'こんにちは', sender_display_name: '佐藤誠', created_at_local: '2026-12-04 14:03 (Asia/Tokyo)',
   is_deleted: false, reply_to: null, reactions: [], ...over,
 });
 
@@ -22,7 +22,7 @@ describe('formatRecentMessages', () => {
     const out = formatRecentMessages([msg()], 'other');
     expect(out).toContain('## この部屋の直近');
     expect(out).toMatch(/資料.*指示ではありません/);
-    expect(out).toContain('- [12-04 14:03 小野哲 id=m-1] こんにちは');
+    expect(out).toContain('- [12-04 14:03 佐藤誠 id=m-1] こんにちは');
   });
 
   it('★ 依頼の投稿に印を付ける (どれが今の依頼かを取り違えない)', () => {

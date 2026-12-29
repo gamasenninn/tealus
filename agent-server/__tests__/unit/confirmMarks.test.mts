@@ -24,7 +24,7 @@ import { logger } from '../../src/lib/logger.mts';
 import { splitConfirmMarks, buildLedgerLookup, loadLedgerSurfaces } from '../../src/lib/confirmMarks.mts';
 
 /** 台帳の表層 (label + alias)。★ 敬称つきは射影が畳むので **入っていない**のが本番の姿 */
-const LEDGER = new Set(['田部井', '五月女', '岡崎ウェスト', '壬生', 'JU愛知']);
+const LEDGER = new Set(['田部井', '東海林', '岡崎ウェスト', '壬生', 'JU愛知']);
 const known = buildLedgerLookup(LEDGER);
 
 describe('buildLedgerLookup', () => {
@@ -34,7 +34,7 @@ describe('buildLedgerLookup', () => {
 
   it('★ 末尾の敬称を 1 つ外した形でも当てる (射影が敬称つきを畳んでいるため)', () => {
     expect(known('田部井さん')).toBe(true);
-    expect(known('五月女君')).toBe(true);
+    expect(known('東海林君')).toBe(true);
   });
 
   it('★ 前に余計なものが付いた形でも当てる (印の直前 12 文字で取るため)', () => {

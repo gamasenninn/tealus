@@ -145,7 +145,7 @@ export function loadOrganonPolysemeForPrompt(options: { organonPath?: string } =
     '',
     '以下の業務語彙 ↔ alias / mapping を参照してください。複数 use case で活用:',
     '- **DB 検索 / SQL 生成**: 業務語 (例: 「納品」「売上」) を SQL の column 値 / WHERE 条件に展開する時、organon entry の sql_mapping field を ground truth として使う',
-    '- **議事録 / 業務記録生成**: 人物名揺らぎ訂正 (= alias 適用、例: 「マサ→山崎」「ソートメ→五月女」) + 業務語 mapping 反映',
+    '- **議事録 / 業務記録生成**: 人物名揺らぎ訂正 (= alias 適用、例: 「マサ→山崎」「ショージ→東海林」) + 業務語 mapping 反映',
     '- **alias 訂正方針**: 既知 entry に alias 確定済なら正規名に訂正、未登録 / 確信度低い推測は [要確認] marker で残し、議事録末尾に 「## organon 記法 注意事項」 section で reasoning を集約',
     '',
     'entries:',

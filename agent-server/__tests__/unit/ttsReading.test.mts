@@ -13,7 +13,10 @@
  *   ③ 数字だけの語は対象外 (★★★ 「44」が term として登録されており 30 日で 292 回当たっていた)
  *   ④ 何をいくつ置換したかを返す (★ 黙って書き換えない)
  */
-import { applyReadingHints, READING_HINTS, READING_PATTERNS } from '../../src/lib/tts-reading.mts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { applyReadingHints, loadReadingHints, READING_PATTERNS } from '../../src/lib/tts-reading.mts';
 
 describe('applyReadingHints — ★ 読みを当てる', () => {
   test('★ 表に在る語が読みに置き換わる', () => {
@@ -60,22 +63,51 @@ describe('applyReadingHints — ★ 読みを当てる', () => {
     expect(applyReadingHints(null as unknown as string, { 鹿沼: 'カヌマ' }).text).toBe('');
   });
 
-  test('★★★★ 既定の表は **聞いて確かめた語だけ** (★ 事後に黙って増やさないことを固定する)', () => {
-    // ★ この一覧が黙って増えていたら、★★ 測らずに足されたということ。
-    //   ★★★ 増やすときは **必ずここも直す** = 意識的に増やす形にしてある。
-    //
-    // ★ 2026-09-17 段 2 の実測: 候補 19 語を聞いて、★★ 読み違えたのは 4 語だけだった (21%)。
-    //   ★★★ 正しく読めていた 15 語は入れない (= 触る理由が無い)。
-    expect(Object.keys(READING_HINTS).sort()).toEqual(
-      ['五月女', '小川朱美', '小野哲', '清野', '鹿沼'].sort(),
-    );
-    expect(READING_HINTS['鹿沼']).toBe('カヌマ');
-    expect(READING_HINTS['五月女']).toBe('ソウトメ');
+  test('★ 渡す表が空なら 1 文字も変わらない (ファイルが無い採用者の既定)', () => {
+    const got = applyReadingHints('架空町の現場に行きます', {});
+    expect(got.text).toBe('架空町の現場に行きます');
+    expect(got.applied).toEqual([]);
+  });
+});
+
+/**
+ * 2026-12-30 全体監査 — 表の中身はその会社の人名・地名なので repo に置かず、ファイルから読む。
+ * ★ ここで固定したい性質: ① ファイルの組を読む ② 無い・壊れた・形違いは空の表 ③ 説明の欄 (_ で始まる) と文字列でない値は捨てる
+ *   ④ repo の見本は架空の語だけで、読める形になっている
+ * ★★ このマシンの実物 (config/tts-reading.json) には頼らない (docs/05: 試しはマシンに依らない)
+ */
+describe('loadReadingHints — ★ 表をファイルから読む', () => {
+  let dir: string;
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-reading-')); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  test('★ ファイルの組を読む (BOM 付きでも)', () => {
+    const f = path.join(dir, 'hints.json');
+    fs.writeFileSync(f, String.fromCharCode(0xfeff) + JSON.stringify({ 架空町: 'カクウチョウ' }));
+    expect(loadReadingHints(f)).toEqual({ 架空町: 'カクウチョウ' });
   });
 
-  test('★ 既定の表を使うと 鹿沼 が カヌマ になる', () => {
-    const got = applyReadingHints('鹿沼店の在庫を見てください');
-    expect(got.text).toBe('カヌマ店の在庫を見てください');
+  test('★★ 無い・壊れた・配列 → 空の表 (読み上げは止めない)', () => {
+    expect(loadReadingHints(path.join(dir, 'none.json'))).toEqual({});
+    const broken = path.join(dir, 'broken.json');
+    fs.writeFileSync(broken, '{ 壊れている');
+    expect(loadReadingHints(broken)).toEqual({});
+    const arr = path.join(dir, 'arr.json');
+    fs.writeFileSync(arr, '["a"]');
+    expect(loadReadingHints(arr)).toEqual({});
+  });
+
+  test('★ 説明の欄 (_ で始まる) と、文字列でない・空の値は捨てる', () => {
+    const f = path.join(dir, 'hints.json');
+    fs.writeFileSync(f, JSON.stringify({ _comment: '説明', 架空町: 'カクウチョウ', 数: 1, 空: '' }));
+    expect(loadReadingHints(f)).toEqual({ 架空町: 'カクウチョウ' });
+  });
+
+  test('★★★ repo の見本は読める形で、架空の語だけ (この repo は PUBLIC)', () => {
+    const example = path.join(import.meta.dirname, '../../config/tts-reading.example.json');
+    const hints = loadReadingHints(example);
+    expect(Object.keys(hints).sort()).toEqual(['山田太郎', '架空町'].sort());
+    expect(applyReadingHints('架空町の山田太郎さん', hints).text).toBe('カクウチョウのヤマダタロウさん');
   });
 });
 

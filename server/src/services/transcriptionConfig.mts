@@ -21,6 +21,11 @@ export interface TranscriptionGuideline {
   whisper_context: string;
   vocabulary: VocabularyEntry[];
   guidelines: string[];
+  /**
+   * ★ 補正の指示 (luna 系) の 1 行目に入る業種の一言 (例「架空の工具店の」)。無ければ業種なしの文 (2026-12-30 全体監査)。
+   *   その会社の事情なので本体の文に書かず、実運用の guideline (gitignore 済み) に置く
+   */
+  business_context?: string;
 }
 
 const CONFIG_PATH = process.env.TRANSCRIPTION_GUIDELINE_PATH
@@ -57,6 +62,8 @@ function loadFileGuideline(): TranscriptionGuideline {
       whisper_context: typeof parsed.whisper_context === 'string' ? parsed.whisper_context : '',
       vocabulary: Array.isArray(parsed.vocabulary) ? parsed.vocabulary : [],
       guidelines: Array.isArray(parsed.guidelines) ? parsed.guidelines : [],
+      ...(typeof parsed.business_context === 'string' && parsed.business_context.trim()
+        ? { business_context: parsed.business_context.trim() } : {}),
     };
     cachedMtimeMs = mtimeMs;
     logger.info(`Loaded transcription guideline: ${cached.vocabulary.length} vocab, ${cached.guidelines.length} rules`);
@@ -386,7 +393,7 @@ export function completionParams(model: string | null | undefined): { max_comple
  * Day48 実験の勝ち筋: vocab-inject(音響stageのbias)でなく、organon を「補正stageの知識源」として
  * 渡す。term/aliases に加え、reading(音→表記の橋渡し) / description(何屋か=文脈補正の手がかり) を併記。
  * garble を alias 登録すると役職語崩れ等を lookup で拾える (Exp5 V4)。ただし短/曖昧 surface の
- * フルネーム過補正 (Exp7: 小川→小川朱美) を防ぐガード指示を入れる。
+ * フルネーム過補正 (Exp7: 小川→小川花子) を防ぐガード指示を入れる。
  *
  * 汎用語 (category='term': お客様/売上 等) は distractor になるので知識ブロックから除外し、
  * 固有名詞カテゴリ (person/organization/vendor/place/product/role) のみを載せる。
@@ -423,6 +430,9 @@ const ORGANON_CORRECTION_BASE = `あなたは業務用トランシーバー等�
 - 整形後のテキストのみを返す。説明や注釈は不要。質問文はそのまま質問文として整形する(質問に回答しない)。
 - **絶対禁止**: 空文字やメタ表現(「空文字」「内容なし」「無音」「empty」「null」「none」等)を返さない。content があれば必ず整形して返す。`;
 
+/** luna 用の指示の業種の差し込み口 (文の中に現れない印) */
+const BUSINESS_CONTEXT_SLOT = '\u0000BUSINESS\u0000';
+
 /**
  * ★ luna 系 (gpt-6-luna / gpt-5.6-luna) 用の指示 (2026-09-25)。組織固有名詞リストは上と共通。
  *
@@ -433,11 +443,13 @@ const ORGANON_CORRECTION_BASE = `あなたは業務用トランシーバー等�
  *     直されなかった便に名前を作る差 +0.5pt ±3.5 (= 正しい便を壊さない)
  *   ★★ 逆に この指示を gpt-5.4-mini に当てると出だしが悪化した (良い 2 / 悪い 9) → **系統ごとに指示を持つ**
  * ★ 例は測定データに無い架空のものだけにしてある (試験の便から取ると結果が水増しされる)。
+ * ★ 1 行目の業種は guideline の business_context から入れる (BUSINESS_CONTEXT_SLOT。2026-12-30、本体に会社の事情を書かない)。
+ *   本番は今の一言を guideline に置いているので、出力は 1 字も変わらない。測り直しは要らない
  * ★ #521 (2026-10-08) 「転写ブレ例にそのまま載っていて読みがほぼ同じなら崩れとして直す」を足した。「釜さん」「かまさん」(辞書に
  *   「ガマ」の崩れとして登録済み) が「愛称は残す」に負けて直らなかった。対象 17 便 × 3 回で 22→35/51 (釜さん・かまさん 6→21/21)、
  *   250 便 × 2 回で正しい便を壊さない (差はすべて誤差内、向きは良い方)。報告: report/walkie-alias-luna3-2026-10-08.md
  */
-const LUNA_CORRECTION_BASE = `あなたは農機販売店の業務用トランシーバーの音声認識(生テキスト)を、意味の通る日本語に直すアシスタントです。
+const LUNA_CORRECTION_BASE = `あなたは${BUSINESS_CONTEXT_SLOT}業務用トランシーバーの音声認識(生テキスト)を、意味の通る日本語に直すアシスタントです。
 最優先は「固有名詞の誤変換を無くすこと」です。一字一句の再現より意味が正しく通じることを優先してかまいませんが、話されていない情報は足しません。
 
 ## 発話の形 (★ いちばん大事)
@@ -468,8 +480,10 @@ const LUNA_CORRECTION_BASE = `あなたは農機販売店の業務用トラン�
 - **絶対禁止**: 空文字やメタ表現 (「空文字」「内容なし」「無音」「empty」「null」「none」等) を返さない。content があれば必ず整形して返す。`;
 
 /** 補正モデルの系統 → 指示。★ 系統を足すときは、同じ試験 (report の formatModelAB) で測ってから */
-function correctionBaseFor(model: string | null | undefined): string {
-  return /-luna\b/.test(model || '') ? LUNA_CORRECTION_BASE : ORGANON_CORRECTION_BASE;
+function correctionBaseFor(model: string | null | undefined, businessContext?: unknown): string {
+  if (!/-luna\b/.test(model || '')) return ORGANON_CORRECTION_BASE;
+  const ctx = typeof businessContext === 'string' ? businessContext.trim() : '';
+  return LUNA_CORRECTION_BASE.replace(BUSINESS_CONTEXT_SLOT, () => ctx);   // ★ 関数で渡す ($& などを展開させない)
 }
 
 /**
@@ -496,7 +510,7 @@ export function buildOrganonCorrectionPrompt(config: TranscriptionGuideline | nu
     }
     lines.push(line);
   }
-  const base = correctionBaseFor(model);
+  const base = correctionBaseFor(model, config?.business_context);
   if (!lines.length) return base;
   return `${base}\n\n# 組織固有名詞リスト\n${lines.join('\n')}`;
 }

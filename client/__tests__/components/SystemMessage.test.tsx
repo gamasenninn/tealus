@@ -2,7 +2,7 @@
  * system メッセージを LINE のように中央に小さく出す (2026-10-02、利用者の提案)
  *
  * ★ それまでは普通の吹き出しで、送り手のアイコン・名前つきで出ていた。
- *   「小野哲がアシスタントを追加しました」を送り手がボットの吹き出しで出すなど、誰の発言かが紛らわしかった
+ *   「佐藤誠がアシスタントを追加しました」を送り手がボットの吹き出しで出すなど、誰の発言かが紛らわしかった
  * ★ 出すのは本文と時刻だけ。アイコン・名前・既読・吹き出しは出さない
  * ★ 偽装 (人やボットの口から system を名乗る) はサーバで止めてある (services/messageTypes.mts)。
  *   見た目を「公式の記録」らしくするのは、その後でないと偽物が本物らしく見える
@@ -13,9 +13,9 @@ import SystemMessage from '../../src/components/chat/SystemMessage';
 import type { Message } from '../../src/types';
 
 const msg = (over: Partial<Message> = {}): Message => ({
-  id: 'm1', room_id: 'r1', sender_id: 'u1', content: '📞 小野哲 が通話を開始しました', type: 'system',
+  id: 'm1', room_id: 'r1', sender_id: 'u1', content: '📞 佐藤誠 が通話を開始しました', type: 'system',
   reply_to: null, is_deleted: false, created_at: '2026-10-02T05:14:51.084Z', updated_at: '2026-10-02T05:14:51.084Z',
-  sender_display_name: '小野哲', sender_avatar_url: null, ...over,
+  sender_display_name: '佐藤誠', sender_avatar_url: null, ...over,
 } as Message);
 
 describe('SystemMessage', () => {
@@ -23,7 +23,7 @@ describe('SystemMessage', () => {
     render(<SystemMessage message={msg()} />);
     const note = screen.getByRole('note');
     expect(note).toHaveClass('system-message');
-    expect(note).toHaveTextContent('📞 小野哲 が通話を開始しました');
+    expect(note).toHaveTextContent('📞 佐藤誠 が通話を開始しました');
   });
   it('時刻を添える', () => {
     render(<SystemMessage message={msg()} />);

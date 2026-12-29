@@ -30,14 +30,14 @@ describe('selectStaleTerms', () => {
   const rows: ActiveTermRow[] = [
     { term: '重久', source: 'organon', seenAt: old(55) },
     { term: '古澤', source: 'organon', seenAt: old(34) },
-    { term: '五月女', source: 'organon', seenAt: old(0) }, // 今回の pull で触られた
+    { term: '東海林', source: 'organon', seenAt: old(0) }, // 今回の pull で触られた
     { term: '手で足した語', source: 'manual', seenAt: old(90) },
   ];
   // ★ 基準は「K 回前の pull の時刻」。日数ではない (下の回帰テスト参照)。
   const cutoff = old(3);
 
   it('射影に無く、かつ K 回前の pull より前で止まっている organon の語だけを対象にする', () => {
-    const got = selectStaleTerms(['五月女'], rows, cutoff);
+    const got = selectStaleTerms(['東海林'], rows, cutoff);
     expect(got.map((r) => r.term)).toEqual(['重久', '古澤']);
   });
 

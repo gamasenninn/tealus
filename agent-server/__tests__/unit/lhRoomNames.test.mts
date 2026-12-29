@@ -8,7 +8,7 @@ import { mentionedRooms, roomNamesNote } from '../../src/lh/localRun.mts';
 const LIST = JSON.stringify({ rooms: [
   { id: 'r-radio', name: 'トランシーバー履歴' },
   { id: 'r-memo', name: '業務メモ' },
-  { id: 'r-dm', name: null, partner_display_name: '小野哲' },
+  { id: 'r-dm', name: null, partner_display_name: '佐藤誠' },
   { id: 'r-x', name: 'X' },
   { id: 'r-here', name: '内部エージェント改善' },
 ] });
@@ -24,7 +24,7 @@ describe('mentionedRooms', () => {
   });
 
   test('名前の無い部屋 (1 対 1) と 1 文字の名前は使わない', () => {
-    expect(mentionedRooms(LIST, 'X と 小野哲 のやりとり')).toEqual([]);
+    expect(mentionedRooms(LIST, 'X と 佐藤誠 のやりとり')).toEqual([]);
   });
 
   test('今の部屋は除く', () => {

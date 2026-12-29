@@ -13,22 +13,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const projected: ProjectedTerm[] = [
-  { term: '五月女', category: 'person', aliases: ['ソウトメ', '早乙女'] },
+  { term: '東海林', category: 'person', aliases: ['ショウジ', '庄司'] },
   { term: '神山', category: 'person', aliases: ['上山'] },
 ];
 
 describe('selectPrunableAliases', () => {
   it('射影に含まれない organon の alias を削除対象にする', () => {
     const rows: AliasRow[] = [
-      { term: '五月女', alias: '五月女', source: 'organon' }, // 恒等 = 射影が落とす
-      { term: '五月女', alias: 'ソウトメさん', source: 'organon' }, // 敬称重複 = 射影が落とす
+      { term: '東海林', alias: '東海林', source: 'organon' }, // 恒等 = 射影が落とす
+      { term: '東海林', alias: 'ショウジさん', source: 'organon' }, // 敬称重複 = 射影が落とす
     ];
     expect(selectPrunableAliases(projected, rows)).toEqual(rows);
   });
 
   it('★ auto / manual の alias は、射影に無くても削除しない', () => {
     const rows: AliasRow[] = [
-      { term: '五月女', alias: 'ソソメ', source: 'auto' },
+      { term: '東海林', alias: 'ショジ', source: 'auto' },
       { term: '神山', alias: 'カミヤマ', source: 'manual' },
     ];
     expect(selectPrunableAliases(projected, rows)).toEqual([]);
@@ -36,7 +36,7 @@ describe('selectPrunableAliases', () => {
 
   it('射影に含まれる organon の alias は残す', () => {
     const rows: AliasRow[] = [
-      { term: '五月女', alias: 'ソウトメ', source: 'organon' },
+      { term: '東海林', alias: 'ショウジ', source: 'organon' },
       { term: '神山', alias: '上山', source: 'organon' },
     ];
     expect(selectPrunableAliases(projected, rows)).toEqual([]);
@@ -49,7 +49,7 @@ describe('selectPrunableAliases', () => {
 
   it('同じ alias 文字列でも、用語が違えば別々に判定する', () => {
     const rows: AliasRow[] = [
-      { term: '五月女', alias: '上山', source: 'organon' }, // 五月女 の射影に 上山 は無い
+      { term: '東海林', alias: '上山', source: 'organon' }, // 東海林 の射影に 上山 は無い
       { term: '神山', alias: '上山', source: 'organon' }, // 神山 の射影には有る
     ];
     expect(selectPrunableAliases(projected, rows)).toEqual([rows[0]]);
@@ -89,11 +89,11 @@ describe('formatPrunableAliases', () => {
   it('撤去対象を term ← alias の形で 1 行ずつ出す', () => {
     const rows: AliasRow[] = [
       { term: '飛行船', alias: '飛行船アグリ', source: 'organon' },
-      { term: '五月女', alias: 'ソウトメさん', source: 'organon' },
+      { term: '東海林', alias: 'ショウジさん', source: 'organon' },
     ];
     expect(formatPrunableAliases(rows)).toEqual([
       '  - 飛行船 ← 飛行船アグリ',
-      '  - 五月女 ← ソウトメさん',
+      '  - 東海林 ← ショウジさん',
     ]);
   });
 
