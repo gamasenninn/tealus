@@ -39,11 +39,14 @@ const renderPage = () => render(<MemoryRouter><TaskPage /></MemoryRouter>);
 
 describe('TaskPage', () => {
   beforeEach(() => {
+    // ★ 2027-01-01 年が変わって 3 本落ちた: 日付は今年なら「月/日」、違う年なら「年/月/日」(utils/taskDue)。既定の「今日」を 2026-11-30 に留める
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 30, 10, 0));
     api.listTasks.mockReset().mockResolvedValue({ tasks: TASKS });
     api.listSharedTasks.mockReset().mockResolvedValue({ tasks: [] });
     api.updateTask.mockClear(); api.addTask.mockClear(); navigate.mockClear();
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it('部屋の見出し → 区分 → 1 件。部屋なしは最後に「部屋なし」', async () => {
     renderPage();
@@ -653,7 +656,7 @@ describe('TaskPage', () => {
     });
 
     it('★ 部屋のアプリとして開いているときは、見えている間 30 秒ごとに引き直す (会話の下でいつも見えているので)', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });   // 間隔のタイマーは開いたときに仕掛けるので、開く前から偽の時計にする
+      vi.useRealTimers(); vi.useFakeTimers({ shouldAdvanceTime: true });   // 間隔のタイマーは開いたときに仕掛けるので、開く前から偽の時計にする
       render(<MemoryRouter initialEntries={['/tasks?room=r1']}><TaskPage /></MemoryRouter>);
       await screen.findByText('ビルドしてよいか');
       const before = api.listTasks.mock.calls.length;
@@ -669,7 +672,7 @@ describe('TaskPage', () => {
       const heard = vi.fn();
       window.addEventListener(TASKS_CHANGED, heard);
       try {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
+        vi.useRealTimers(); vi.useFakeTimers({ shouldAdvanceTime: true });
         render(<MemoryRouter initialEntries={['/tasks?room=r1']}><TaskPage /></MemoryRouter>);
         await screen.findByText('ビルドしてよいか');
         api.listTasks.mockResolvedValue({ tasks: [...TASKS, { ...base, id: 't8', number: 8, title: 'AI が足した', section: 'do', room_id: 'r1', room_name: '開発' }] });
@@ -682,7 +685,7 @@ describe('TaskPage', () => {
     });
 
     it('ふつうのタスクの画面は、時間では引き直さない (今までどおり)', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });   // 開く前から偽の時計に (開いたあとに替えると、仕掛けた間隔が鳴らず、壊しても通る)
+      vi.useRealTimers(); vi.useFakeTimers({ shouldAdvanceTime: true });   // 開く前から偽の時計に (開いたあとに替えると、仕掛けた間隔が鳴らず、壊しても通る)
       renderPage();
       await screen.findByText('ビルドしてよいか');
       const before = api.listTasks.mock.calls.length;
