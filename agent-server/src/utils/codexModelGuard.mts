@@ -48,6 +48,9 @@
  * 2026-12-15  gpt-6.2-sol / gpt-6.2-astra  ○  同じく 0.177.4 でだけ通る
  * 2026-12-15  gpt-5.6-sol    ○  0.177.4 でも通る。★ ただしモデル一覧では「隠す」扱いになった (外される前ぶれかもしれない)
  * 2026-12-15  gpt-6.3 / gpt-6.3-sol / gpt-6.3-luna  ✗  0.162.1 / 0.177.4 とも not supported (OpenAI の発表の名前は gpt-6.3-astra)
+ * 2027-01-01  gpt-5.6-sol    ✗  ★ 外された (0.177.4 で not supported)。モデル一覧からも消えた (12-15 の「隠す」は前ぶれだった)
+ * 2027-01-01  gpt-6          ✗  0.177.4 で not supported (同じ日に別の班が実測)
+ * 2027-01-01  gpt-6.2-sol    ○  0.177.4 で通る (→ 推奨をこれに)
  * ```
  * ★★ **「使える」は変わる** —— 9-10 に ○ だった gpt-5.5 が 10-14 に外された。推奨を変えたら下の日付も変える
  * ★ **mini は系統ごと不可。★★ 「新しければ良い」でもない** —— `gpt-5.6` は駄目で
@@ -61,13 +64,15 @@ export const KNOWN_UNSUPPORTED_CODEX_MODELS: readonly string[] = [
   'gpt-5.5-mini',
   'gpt-5.6',
   'gpt-5.5',
+  'gpt-5.6-sol',
+  'gpt-6',
 ];
 
 /** いま使えると実測できているもの (★ 警告文で案内する先) */
-export const RECOMMENDED_CODEX_MODEL = 'gpt-5.6-sol';
+export const RECOMMENDED_CODEX_MODEL = 'gpt-6.2-sol';
 
 /** 実測した日付 (★ モデルの可否は変わるので、いつの情報かを警告に載せる) */
-const MEASURED_ON = '2026-10-15';
+const MEASURED_ON = '2027-01-01';
 
 export interface CodexModelGuardInput {
   /** DEEP_AGENT_PROVIDER (既定 'claude') */

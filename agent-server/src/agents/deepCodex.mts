@@ -486,7 +486,8 @@ export async function processDeepCodex({ roomId, prompt, workspacePath, agentId,
     const codexHome = prepareCodexHome(workspacePath, finalMcpServers);
 
     const useSubscription = (config.DEEP_CODEX_AUTH || 'subscription') === 'subscription';
-    const model = config.AGENT_DEEP_CODEX_MODEL || 'gpt-5.4';
+    // ★ 既定は config.mts の 1 か所だけ (ここに別の値を持つと、既定を上げたときに取り残される。2027-01-01 まで gpt-5.4 が残っていた)
+    const model = config.AGENT_DEEP_CODEX_MODEL;
     const args = buildCodexExecArgs({ workspacePath, model });
     const spawnEnv = buildCodexExecEnv({
       codexHomePath: codexHome,

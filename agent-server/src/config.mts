@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { logger } from './lib/logger.mts';
 import { resolveCodexBin } from './lib/codexBin.mts';
+import { DEFAULT_AGENT_LIGHT_MODEL, DEFAULT_AGENT_ROUTER_MODEL, DEFAULT_AGENT_DEEP_CODEX_MODEL } from './lib/modelDefaults.mts';
 
 // ★ テスト中 (Jest の中) は本番の .env を読まない (構造的なレビュー 2-3、2026-12-02。本体の #468 と同じ形)。
 //   以前は無条件に読み、外部 API の鍵・本番の DB の口座など 36 項目がテストから見えていた。
@@ -125,8 +126,9 @@ export const GOOGLE_API_KEY = process.env.GOOGLE_API_KEY;
 // ★ 既定は mini。成立の基準① (2 秒) が mini で落ちたら flagship (gpt-realtime-2.1) で測り直す、
 //   が R0 の分岐なので env で差し替えられるようにしてある。料金は約 4 倍違う。
 export const REALTIME_MODEL = process.env.REALTIME_MODEL || 'gpt-realtime-2.1-mini';
-export const AGENT_LIGHT_MODEL = process.env.AGENT_LIGHT_MODEL || 'gpt-5.4-mini';
-export const AGENT_ROUTER_MODEL = process.env.AGENT_ROUTER_MODEL || 'gpt-5.4-mini';
+// ★ Light / Router の既定はわざと API key 経路の既定 (mini)。LIGHTV2_AUTH=subscription では使えないので AGENT_LIGHT_MODEL を設定する (2027-01-01)
+export const AGENT_LIGHT_MODEL = process.env.AGENT_LIGHT_MODEL || DEFAULT_AGENT_LIGHT_MODEL;
+export const AGENT_ROUTER_MODEL = process.env.AGENT_ROUTER_MODEL || DEFAULT_AGENT_ROUTER_MODEL;
 
 // Light v2 auth path (#258):
 // - undefined / 'api-key' (default): OPENAI_API_KEY を渡す (production 向き)
@@ -156,7 +158,8 @@ export const DEEP_CODEX_AUTH = process.env.DEEP_CODEX_AUTH || 'subscription';
 // ★★★★ 2026-10-15: gpt-5.5 は 10-14 19:00 UTC に ChatGPT アカウントの Codex から外された → gpt-5.6-sol
 //   (gpt-5.6-sol も OpenAI の案内の gpt-6.1-sol も codex 0.128 では不可。codex-sdk 0.162.1 でどちらも通る)
 //   ★ 2026-12-15 codex-sdk 0.177.4 に上げ、本家の Deep は .env で gpt-6.3-astra (0.162.1 では不可)。ライトは gpt-5.6-sol のまま
-export const AGENT_DEEP_CODEX_MODEL = process.env.AGENT_DEEP_CODEX_MODEL || 'gpt-5.6-sol';
+// ★★★★ 2027-01-01: gpt-5.6-sol も ChatGPT アカウントの Codex から外された (gpt-6 も不可) → gpt-6.2-sol (codex 0.177.4 で実測)
+export const AGENT_DEEP_CODEX_MODEL = process.env.AGENT_DEEP_CODEX_MODEL || DEFAULT_AGENT_DEEP_CODEX_MODEL;
 
 // Tavily
 export const TAVILY_API_KEY = process.env.TAVILY_API_KEY;

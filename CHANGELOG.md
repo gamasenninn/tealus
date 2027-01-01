@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### Changed
+- ★★ **Codex のモデルの既定を `gpt-5.6-sol` → `gpt-6.2-sol` に** (agent-server、2027-01-01 実測) — `gpt-5.6-sol` は ChatGPT アカウントの Codex から外された (`gpt-6` も使えない。`gpt-6.2-sol` は codex 0.177.4 で通る)。★ **ChatGPT アカウントで Codex を使っている環境** (`LIGHTV2_AUTH=subscription` / `DEEP_AGENT_PROVIDER=codex`) は、`agent-server/.env` の `AGENT_LIGHT_MODEL` / `AGENT_DEEP_CODEX_MODEL` が `gpt-5.6-sol` なら `gpt-6.2-sol` に替えて agent-server を再起動する (替えないと Light / Deep が止まる)(codex 0.177.4 以上。`AGENT_CODEX_BIN` でグローバルの codex を指す環境はそちらも)。起動時の warn (`[model-guard]`) も `gpt-5.6-sol` と `gpt-6` を使えないものとして案内する。★ `DEEP_AGENT_PROVIDER=codex` + `DEEP_CODEX_AUTH=api-key` でモデルを書いていない環境も Deep は `gpt-6.2-sol` になる (API キーの経路では実測していない。前と同じにしたいなら `.env` に書く)。Light・Router の既定 (`gpt-5.4-mini`、API key 経路向け) は変えない
+- doctor (起動時と `npm run doctor`) は、モデルが未設定なら実際に使われる既定で照合する — 前は `LIGHTV2_AUTH=subscription` で `AGENT_LIGHT_MODEL` を書かない環境が、既定の mini で落ちても警告しなかった
+
 ## [0.16.0] - 2026-12-22
 
 ★ **ローカルハーネス (LH) の試せる形・「外に出さない」部屋の札・マルチトークの自由な置き方** — v0.15.0 から 4 日・38 コミット (リリースのコミットを含む)。アシスタントを社内の手元の AI (llama.cpp など) で動かす LH (docs/18) を、既定 OFF の試せる形でまとめた。部屋に「外に出さない」の札を付けられるようにした (migration 058、システム管理者だけ)。

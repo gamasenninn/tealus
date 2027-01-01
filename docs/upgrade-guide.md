@@ -249,6 +249,7 @@ agent-server は `agent-server/.env` の `DB_USER=tealus_agent`・`DB_PASSWORD=<
   本体の webhook と agent-server の両方に同じ `WEBHOOK_SECRET` を入れる (入れないと `@アシスタント` が返事をしなくなる = 403)。手順は `docs/setup-ai-agent.md`。
   鍵を入れてある所・同じ機械で動かしている所は何も変わらない
 - doctor の `cc-main-heartbeat` の項目を外した (送り手が居なくなっていて毎回 warn だった)
+- ★★ **ChatGPT アカウントで Codex を使っている環境は、`agent-server/.env` の `AGENT_LIGHT_MODEL` / `AGENT_DEEP_CODEX_MODEL` を `gpt-5.6-sol` → `gpt-6.2-sol` に替えて agent-server を再起動する** (2027-01-01。`gpt-5.6-sol` は外され、`gpt-6` も使えない)(codex 0.177.4 以上。`AGENT_CODEX_BIN` でグローバルの codex を指す環境はそちらも)。既定も `gpt-6.2-sol` になった。★ `DEEP_AGENT_PROVIDER=codex` + `DEEP_CODEX_AUTH=api-key` で `AGENT_DEEP_CODEX_MODEL` を書いていない環境も、Deep のモデルが `gpt-6.2-sol` に変わる (API キーの経路では実測していない。前と同じにしたいなら `.env` にモデルを書く)。`.env` で別の使えるモデル (例 `gpt-6.3-astra`) を指している所と、Light / Router の既定 (`gpt-5.4-mini`) は変わらない
 
 ### → v0.16.0（ローカルハーネス (LH) / 「外に出さない」部屋の札 / マルチトークの自由な置き方）
 
@@ -312,7 +313,7 @@ cd server && npm run migrate      # 053〜057 の 5 本が流れる (v0.14.0 は
 #### 2. ★ 依存の入れ直し・client の再ビルド・再起動
 
 - client は基本の手順 4 (`cd client && npm run build`) で作り直す
-- ★ **agent-server の `@openai/codex-sdk` が 0.162.1 → 0.177.4 に上がりました。`cd agent-server && npm install` をしてから再起動してください。** Deep に新しいモデル (`gpt-6.3-astra`) を使うには、`agent-server/.env` に `AGENT_DEEP_CODEX_MODEL=gpt-6.3-astra` (既定の `gpt-5.6-sol` のままなら変更不要。`gpt-6.3` / `gpt-6.3-sol` / `gpt-6.3-luna` は使えません)
+- ★ **agent-server の `@openai/codex-sdk` が 0.162.1 → 0.177.4 に上がりました。`cd agent-server && npm install` をしてから再起動してください。** Deep に新しいモデル (`gpt-6.3-astra`) を使うには、`agent-server/.env` に `AGENT_DEEP_CODEX_MODEL=gpt-6.3-astra` (既定の `gpt-5.6-sol` のままなら変更不要 (次の版で既定は `gpt-6.2-sol`)。`gpt-6.3` / `gpt-6.3-sol` / `gpt-6.3-luna` は使えません)
 - ★ **rtc-server・agent-server・server とも `npm install` のし直し** (ws などの既知の弱点を直した版に上がります)
 - ★ **rtc-server (通話・トランシーバー) は再起動してください。** 通り道は 1 人 4 本まで・通話の開始は 1 人 1 分 6 回まで・通話中も 30 秒ごとに部屋にいてよいかを本体に聞き直します (本体に届かないときは切りません)。Ctrl+C で必ず終わるようになり、口 3100 が使用中のときは記録に理由が残ります。★ 古い rtc-server が口 3100 を持ったまま残っていないか (`netstat` などで) 確かめてから起動し直す
 - ★★ **`shared/` (repo 直下の新しいフォルダ)**: 敬称・BOM 除去・Android の案内・役職語の表を、server・client・agent-server・rtc-server・courier が共有します。`git pull` / タグの取得ならそのままです。**パッケージごとにフォルダを写して動かしている所 (自前の Dockerfile・コピーのスクリプト) は `shared/` も写してください。無いと `ERR_MODULE_NOT_FOUND` で起動しません。** 同梱の Dockerfile (server・agent-server・rtc-server) は直してあります。rtc-server の Dockerfile は、以前の順では `npm ci` が落ちてイメージが作れなかったので、ソースと `shared/` を先に写す順に替えました
@@ -634,6 +635,8 @@ npx -y github:gamasenninn/tealus-mcp#v0.17.0 < /dev/null     # ★ 最後まで�
 > 一覧は [CHANGELOG](../CHANGELOG.md) の v0.11.0。
 
 #### 1. ★★★ Codex のモデルと codex-sdk（ChatGPT アカウントで使っている環境）
+
+> ★ **2027-01-01 からは下の `gpt-5.6-sol` でなく `gpt-6.2-sol` を使ってください** (codex 0.177.4 以上。`gpt-5.6-sol` は外されました)。上の「→ 次の版」の注を参照。下はその時点の記録として残しています
 
 2026-10-14 19:00 UTC に、OpenAI が **gpt-5.5 を ChatGPT アカウントの Codex から外しました**。そのままだと議事録などの Light v2 と Deep Codex が止まります
 (画面: 「そのモデルは ChatGPT アカウントの codex では使えません…」/ ログ: `The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account`)。

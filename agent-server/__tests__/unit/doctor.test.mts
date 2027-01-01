@@ -162,3 +162,26 @@ describe('doctor — webhook の鍵 (2026-10-01)', () => {
     expect(f.find((x) => x.id === 'credentials')!.detail).toContain('WEBHOOK_SECRET: len=');
   });
 });
+
+describe('doctor — env が未設定なら既定のモデルで照合する (2027-01-01)', () => {
+  // ★ 照合に env の生の値を渡していたので、LIGHTV2_AUTH=subscription で AGENT_LIGHT_MODEL を書かない環境は
+  //   実際に使われる既定 (API key 経路向けの mini) で落ちるのに、警告が出なかった
+  it('★ LIGHTV2_AUTH=subscription だけで AGENT_LIGHT_MODEL 未設定 → Light の警告が出る', () => {
+    const hit = runDoctor({ LIGHTV2_AUTH: 'subscription' }).find((x) => x.id === 'codex-model');
+    expect(hit?.fix).toContain('AGENT_LIGHT_MODEL');
+  });
+
+  it('★ 空文字も未設定と同じに扱う (config と同じ `||`)', () => {
+    const hit = runDoctor({ LIGHTV2_AUTH: 'subscription', AGENT_LIGHT_MODEL: '' }).find((x) => x.id === 'codex-model');
+    expect(hit?.fix).toContain('AGENT_LIGHT_MODEL');
+  });
+
+  it('★★ 全部未設定 (既定のまま) なら警告は出ない', () => {
+    expect(runDoctor({}).find((x) => x.id === 'codex-model')).toBeUndefined();
+  });
+
+  it('★★ Deep を codex + subscription にしてモデル未設定 → 既定は使えるモデルなので警告は出ない', () => {
+    const f = runDoctor({ DEEP_AGENT_PROVIDER: 'codex', DEEP_CODEX_AUTH: 'subscription' });
+    expect(f.find((x) => x.id === 'codex-model')).toBeUndefined();
+  });
+});

@@ -37,7 +37,7 @@ describe('codex 経路に入っているかの判定', () => {
   });
 
   test('★ 使えるモデルなら警告しない', () => {
-    const r = checkCodexModels({ deepProvider: 'codex', deepAuth: 'subscription', deepModel: 'gpt-5.6-sol' });
+    const r = checkCodexModels({ deepProvider: 'codex', deepAuth: 'subscription', deepModel: 'gpt-6.2-sol' });
     expect(r).toHaveLength(0);
   });
 });
@@ -71,15 +71,24 @@ describe('★★ Light v2 も同じ経路を通る', () => {
 
 describe('★★★ 既知の使えないモデル (実測ベース)', () => {
   // ★ 2026-10-15: gpt-5.5 は 10-14 19:00 UTC に ChatGPT アカウントの Codex から外された (朝礼の議事録が model_not_supported で失敗)
-  test.each(['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.5-mini', 'gpt-5.6', 'gpt-5.5'])('%s は使えないものとして載っている', (m) => {
+  // ★ 2027-01-01: gpt-5.6-sol も外された (codex 0.177.4 で not supported)。gpt-6 も不可 (同じ日に別の班が実測)
+  test.each(['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.5-mini', 'gpt-5.6', 'gpt-5.5', 'gpt-5.6-sol', 'gpt-6'])('%s は使えないものとして載っている', (m) => {
     expect(KNOWN_UNSUPPORTED_CODEX_MODELS).toContain(m);
   });
 
   test('★ 使えると実測したものは載せない', () => {
-    expect(KNOWN_UNSUPPORTED_CODEX_MODELS).not.toContain('gpt-5.6-sol');
+    expect(KNOWN_UNSUPPORTED_CODEX_MODELS).not.toContain('gpt-6.2-sol');
+    expect(KNOWN_UNSUPPORTED_CODEX_MODELS).not.toContain('gpt-6.3-astra');
     // ★ gpt-6.1-sol は codex 0.162.1 で通る (0.154 以前は不可)。版しだいなので「使えない」には入れない
     expect(KNOWN_UNSUPPORTED_CODEX_MODELS).not.toContain('gpt-6.1-sol');
     expect(KNOWN_UNSUPPORTED_CODEX_MODELS).not.toContain('gpt-5.6-luna');
+  });
+
+  test('★★★★ gpt-6 と gpt-6.2-sol を混同しない (★ 前方一致で判定していたら落ちる)', () => {
+    const bad = checkCodexModels({ deepProvider: 'codex', deepAuth: 'subscription', deepModel: 'gpt-6' });
+    const ok = checkCodexModels({ deepProvider: 'codex', deepAuth: 'subscription', deepModel: 'gpt-6.2-sol' });
+    expect(bad).toHaveLength(1);
+    expect(ok).toHaveLength(0);
   });
 
   test('★★★★ gpt-5.6 と gpt-5.6-luna を混同しない (★ 前方一致で判定していたら落ちる)', () => {
@@ -94,7 +103,7 @@ describe('★★★★★ 警告の中身 — ★ 再ログインへ誤誘導さ
   const one = () => checkCodexModels({ deepProvider: 'codex', deepAuth: 'subscription', deepModel: 'gpt-5.4' })[0];
 
   test('★ 何を設定すればよいかを書く', () => {
-    expect(one().message).toContain('AGENT_DEEP_CODEX_MODEL=gpt-5.6-sol');
+    expect(one().message).toContain('AGENT_DEEP_CODEX_MODEL=gpt-6.2-sol');
   });
 
   test('★★ 認証の問題ではないと明示する (★★★ 表示が auth failed になるため)', () => {

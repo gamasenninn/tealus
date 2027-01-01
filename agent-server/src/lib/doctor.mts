@@ -29,6 +29,7 @@
  */
 import crypto from 'node:crypto';
 import { checkCodexModels } from '../utils/codexModelGuard.mts';
+import { DEFAULT_AGENT_LIGHT_MODEL, DEFAULT_AGENT_DEEP_CODEX_MODEL } from './modelDefaults.mts';
 import { scanWorkspaceSecrets } from '../../scripts/scan-workspace-secrets.mts';
 import { errorText } from './logFormat.mts';
 
@@ -106,13 +107,15 @@ export function runDoctor(env: DoctorEnv): Finding[] {
   try {
     // ★ 既知の使えないモデル表との照合は f8ac2f1 の実装を使う (作り直さない)。
     //   ★★ 片方で打ち切らず、当てはまるものを全部返す = 「Deep を直したので終わり」を防ぐ。
+    //   ★ モデルが未設定 (空を含む) なら、実際に使われる既定で照合する (config.mts と同じ `||`、2027-01-01)。
+    //     生の値のままだと、LIGHTV2_AUTH=subscription で AGENT_LIGHT_MODEL を書かない環境が既定の mini で落ちても黙っていた
     const warns = checkCodexModels({
       deepProvider: env.DEEP_AGENT_PROVIDER,
       deepAuth: env.DEEP_CODEX_AUTH,
-      deepModel: env.AGENT_DEEP_CODEX_MODEL,
+      deepModel: env.AGENT_DEEP_CODEX_MODEL || DEFAULT_AGENT_DEEP_CODEX_MODEL,
       lightBackend: env.AGENT_LIGHT_BACKEND,
       lightAuth: env.LIGHTV2_AUTH,
-      lightModel: env.AGENT_LIGHT_MODEL,
+      lightModel: env.AGENT_LIGHT_MODEL || DEFAULT_AGENT_LIGHT_MODEL,
     });
     if (warns.length > 0) {
       out.push({
